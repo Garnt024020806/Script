@@ -18,6 +18,23 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
+-- Executor helpers live in the global environment, not in _G. loadstring is
+-- nil in a normal Roblox script, so both of these stay false there.
+local function executorValue(name: string): any
+	local loader = loadstring :: any
+	if type(loader) ~= "function" then
+		return nil
+	end
+	local compiled, chunk = pcall(loader, `return {name}`)
+	if not compiled or type(chunk) ~= "function" then
+		return nil
+	end
+	local ran, value = pcall(chunk)
+	return if ran then value else nil
+end
+
+local isExecutor = executorValue("getgenv") ~= nil
+
 local RemoteSpy = {}
 
 RemoteSpy.enabled = true
@@ -360,11 +377,29 @@ local function makeButton(parent: Instance, text: string, width: number): TextBu
 	return button
 end
 
-local function buildUi()
+-- The executor gives gethui(), which stays above game GUIs. A normal client
+-- falls back to PlayerGui.
+local function uiParent(): Instance?
+	local getHui = executorValue("gethui")
+	if getHui then
+		local ok, container = pcall(getHui)
+		if ok and typeof(container) == "Instance" then
+			return container
+		end
+	end
+
 	local player = Players.LocalPlayer
 	if not player then
+		return nil
+	end
+	return player:FindFirstChild("PlayerGui") or player:WaitForChild("PlayerGui", 5)
+end
+
+local function buildUi()
+	local parent = uiParent()
+	if not parent then
 		-- This is the usual reason "nothing shows up": a server script has no screen.
-		warn(`{PREFIX} showUi() works only on the client. Put it in a LocalScript.`)
+		warn(`{PREFIX} no place for the UI. Run this on the client, not on the server.`)
 		return
 	end
 
@@ -373,7 +408,7 @@ local function buildUi()
 		ResetOnSpawn = false,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		DisplayOrder = 50,
-	}, player:WaitForChild("PlayerGui"))
+	}, parent)
 
 	-- Floating open button. 52 px is a good touch target on phones.
 	local openButton = make("TextButton", {
@@ -706,7 +741,12 @@ end
 
 function RemoteSpy.showUi()
 	if not ui then
-		buildUi()
+		-- An error here used to disappear into the caller's pcall. Report it.
+		local ok, err = pcall(buildUi)
+		if not ok then
+			warn(`{PREFIX} UI build failed: {err}`)
+			return
+		end
 	end
 	if ui then
 		ui.showPanel()
@@ -721,5 +761,15 @@ end
 
 -- Printed once when the module is first required, so you know it loaded.
 print(`{PREFIX} loaded on the {side()}, require ok`)
+
+-- In an executor: expose the module and open the panel, so one loadstring line
+-- shows the UI without a second call.
+if isExecutor then
+	local ok, env = pcall(executorValue("getgenv"))
+	if ok and type(env) == "table" then
+		env.RemoteSpy = RemoteSpy
+	end
+	task.defer(RemoteSpy.showUi)
+end
 
 return RemoteSpy
