@@ -719,4 +719,7 @@ function RemoteSpy.hideUi()
 	end
 end
 
+-- Printed once when the module is first required, so you know it loaded.
+print(`{PREFIX} loaded on the {side()}, require ok`)
+
 return RemoteSpy
