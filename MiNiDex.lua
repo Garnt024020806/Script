@@ -1,274 +1,1563 @@
 --[[
-  Mini Dex (TH/EN)
-  - ซ้าย: ต้นไม้ instance ของเกม (กดเพื่อเลือก/กางดู children)
-  - ขวา: properties ของที่เลือก (แตะค่า string/number/boolean/Vector3/Color3 เพื่อแก้)
-  - ช่องค้นหา: ค้นตามชื่อ (สูงสุด 300 ผลลัพธ์)
-  - ปุ่ม TH/EN มุมบนสลับภาษา
-  - ปุ่มล่าง: คัดลอก path / ลบ / รีเฟรช / ส่งออก Tree / ส่งออก Props
-  - Export ไปที่ workspace/MiniDex/ (ต้อง executor รองรับ writefile)
-  หมายเหตุ: แก้ค่าได้เฉพาะฝั่ง client ของเรา
-  วิธีแก้ Vector3/Color3: พิมพ์ "1, 2, 3" (Color3 ใช้ค่า 0-1)
+  Dex Lite (TH/EN) - UI สไตล์ Dark Dex เขียนเอง ไม่พึ่ง UI library ภายนอก
+  - แผง Explorer (ต้นไม้ + ค้นหา) และ Properties ครบตาม API จริงของ Roblox
+  - แตะ/คลิกของในเกม -> กรอบสีฟ้า + เปิดต้นไม้ไปที่ชิ้นนั้นให้เอง
+  - ปุ่ม: วาร์ปไปหา / Clone / คัดลอก Path / ลบ / ล้างการเลือก / รีเฟรช
+  - ค้นหา: ชื่อ | class:Part | isa:BasePart | regex:^Ore  (คั่นหลายคำด้วย |)
+  - มือถือ: จอเตี้ยจะเปลี่ยนเป็นโหมดแท็บ (Explorer / Properties) ปัดสลับได้
+  - ปุ่ม DEX ลอยข้างแผง กดเพื่อซ่อน/แสดง
+  - Properties โหลดรายชื่อจาก Roblox API dump ครั้งแรกครั้งเดียวแล้วเก็บแคชใน workspace
+  หมายเหตุ: ลบ / แก้ค่า / Clone มีผลเฉพาะฝั่ง client (เซิร์ฟเวอร์ไม่รู้)
 ]]
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
+local LP = Players.LocalPlayer
+local genv = (getgenv and getgenv()) or _G
+
+-- ถ้ารันซ้ำ เก็บกวาดของรอบก่อน (รวมสคริปต์รุ่นเก่าด้วย) กันซ้อนกัน
+if genv.X2ZU_PICKER_CLEANUP then pcall(genv.X2ZU_PICKER_CLEANUP) end
+if genv.X2ZU_DEX_CLEANUP then pcall(genv.X2ZU_DEX_CLEANUP) end
+
+---------------- ค่าคงที่ ----------------
+local VERSION = "1.0"
+local MINI_URL = "https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/roblox/Mini-API-Dump.json"
+local CACHE_DIR = "X2ZU_Dex"
+local CACHE_FILE = "X2ZU_Dex/props_v1.json"
+local TREE_ROW = 30      -- ความสูงแถวในต้นไม้
+local PROP_ROW = 32      -- ความสูงแถว property
+local HEADER, ACT, SPLIT, TAB = 38, 46, 14, 32
 
 ---------------- ภาษา / Language ----------------
-local LANG = "TH"
-local TXT = {
-	TH = {title = "Mini Dex", search = "ค้นหาชื่อ...", props = "Properties", copy = "คัดลอก path",
-		del = "ลบ", refresh = "รีเฟรช", copied = "คัดลอกแล้ว", nosel = "ยังไม่ได้เลือกอะไร",
-		noclip = "ไม่รองรับ setclipboard",
-		exptree = "ส่งออก Tree", expprops = "ส่งออก Props", exported = "บันทึกแล้ว", nofs = "ไม่รองรับ writefile"},
-	EN = {title = "Mini Dex", search = "Search name...", props = "Properties", copy = "Copy path",
-		del = "Delete", refresh = "Refresh", copied = "Copied", nosel = "Nothing selected",
-		noclip = "setclipboard not supported",
-		exptree = "Export Tree", expprops = "Export Props", exported = "Saved", nofs = "writefile not supported"},
-}
-local function L(k) return TXT[LANG][k] end
+local LANG = genv.X2ZU_LANG or "TH" -- "TH" หรือ "EN"
 
----------------- ตัวช่วยสร้าง UI ----------------
-local function new(class, props, parent)
+local TXT = {
+	TH = {
+		pick = "แตะเลือก", model = "ทั้งก้อน",
+		tabExp = "Explorer", tabProps = "Properties",
+		expTitle = "EXPLORER", search = "ค้นหา  (ชื่อ | class:Part | isa:BasePart)",
+		nosel = "ยังไม่ได้เลือกอะไร", propsEmpty = "แตะของในเกม หรือเลือกใน Explorer\nเพื่อดู Properties",
+		tp = "วาร์ป", clone = "โคลน", path = "Path", del = "ลบ", clear = "ล้าง", refresh = "รีเฟรช",
+		confirmDel = "ลบ \"%s\" ออกจากเกม?\n(ลบเฉพาะฝั่งเรา เซิร์ฟเวอร์ไม่รู้)",
+		yes = "ลบเลย", no = "ยกเลิก", pickValue = "เลือกค่า",
+		needSel = "ยังไม่ได้เลือกอะไร", noChar = "ไม่เจอตัวละคร", noClip = "ไม่รองรับ setclipboard",
+		copied = "คัดลอก Path แล้ว", cloned = "Clone แล้ว", cloneFail = "Clone ไม่ได้",
+		deleted = "ลบแล้ว", tpDone = "วาร์ปแล้ว", noPV = "ชิ้นนี้ไม่มีตำแหน่งให้วาร์ป",
+		terrain = "เลือก Terrain ไม่ได้", editFail = "แก้ค่าไม่ได้ / รูปแบบผิด",
+		searching = "กำลังค้นหา...", noResult = "ไม่พบรายการ",
+		apiLoading = "API: กำลังโหลด", apiReady = "API: พร้อม", apiLimited = "API: แบบย่อ",
+		loadedFresh = "โหลด API สำเร็จ (เก็บแคชแล้ว)",
+	},
+	EN = {
+		pick = "Tap pick", model = "Model",
+		tabExp = "Explorer", tabProps = "Properties",
+		expTitle = "EXPLORER", search = "Search  (name | class:Part | isa:BasePart)",
+		nosel = "Nothing selected", propsEmpty = "Tap something in the game or pick one\nin Explorer to see its Properties",
+		tp = "TP", clone = "Clone", path = "Path", del = "Delete", clear = "Clear", refresh = "Refresh",
+		confirmDel = "Delete \"%s\" from the game?\n(Client-side only, the server won't know)",
+		yes = "Delete", no = "Cancel", pickValue = "Choose value",
+		needSel = "Nothing selected", noChar = "Character not found", noClip = "setclipboard not supported",
+		copied = "Path copied", cloned = "Cloned", cloneFail = "Can't clone this",
+		deleted = "Deleted", tpDone = "Teleported", noPV = "This item has no position to teleport to",
+		terrain = "Can't select Terrain", editFail = "Can't set value / bad format",
+		searching = "Searching...", noResult = "No results",
+		apiLoading = "API: loading", apiReady = "API: ready", apiLimited = "API: basic",
+		loadedFresh = "API loaded (cached)",
+	},
+}
+local function T(k) return TXT[LANG][k] or k end
+
+---------------- สี / ฟอนต์ ----------------
+local C = {
+	bg = Color3.fromRGB(37, 37, 40),
+	panel = Color3.fromRGB(48, 48, 53),
+	header = Color3.fromRGB(29, 29, 32),
+	hover = Color3.fromRGB(66, 66, 73),
+	border = Color3.fromRGB(70, 70, 78),
+	text = Color3.fromRGB(228, 228, 232),
+	sub = Color3.fromRGB(150, 150, 162),
+	accent = Color3.fromRGB(34, 167, 240),   -- สีฟ้าแบบ Dex
+	danger = Color3.fromRGB(150, 52, 58),
+	tpBtn = Color3.fromRGB(34, 96, 146),
+}
+local FONT, FONT_B = Enum.Font.GothamMedium, Enum.Font.GothamBold
+
+---------------- ตัวช่วย UI ----------------
+local function mk(class, props, parent)
 	local o = Instance.new(class)
 	for k, v in pairs(props) do o[k] = v end
 	o.Parent = parent
 	return o
 end
+local function corner(o, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r)
+	c.Parent = o
+	return c
+end
+local function stroke(o, col, th, tr)
+	local s = Instance.new("UIStroke")
+	s.Color = col
+	s.Thickness = th or 1
+	s.Transparency = tr or 0
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = o
+	return s
+end
+local function pad(o, l, r)
+	local p = Instance.new("UIPadding")
+	p.PaddingLeft = UDim.new(0, l)
+	p.PaddingRight = UDim.new(0, r or l)
+	p.Parent = o
+	return p
+end
+local function tween(o, t, props, style, dir)
+	local tw = TweenService:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
+	tw:Play()
+	return tw
+end
+-- ใส่ GUI ไว้ที่ gethui (ซ่อนจากเกม) ไม่ได้ก็ CoreGui ไม่ได้ก็ PlayerGui
+local function safeParent(inst)
+	pcall(function() inst.Parent = (gethui and gethui()) or CoreGui end)
+	if not inst.Parent then inst.Parent = LP:WaitForChild("PlayerGui") end
+end
 
-local BG, PANEL, BTN, TXTC = Color3.fromRGB(30,30,34), Color3.fromRGB(40,40,46), Color3.fromRGB(60,60,70), Color3.fromRGB(235,235,235)
+---------------- ข้อความที่สลับภาษาได้ ----------------
+local langBinds = {}
+local function bind(inst, prop, key)
+	inst[prop] = T(key)
+	langBinds[#langBinds + 1] = {inst, prop, key}
+end
 
+---------------- สถานะหลัก ----------------
+local selected = nil           -- ชิ้นที่เลือกอยู่
+local pickEnabled = true       -- โหมดแตะเลือกในเกม
+local wholeModel = false       -- เลือกทั้ง Model
+local expanded = {}            -- instance ที่กางอยู่ในต้นไม้
+local sortCache = setmetatable({}, {__mode = "k"}) -- cache ลูกที่เรียงแล้ว
+local flat, flatIndex = {}, {} -- รายการแถวของต้นไม้ (แบนแล้ว)
+local searchResults = nil      -- nil = ไม่ได้ค้นหาอยู่
+local dirty = false            -- เกมมีของเพิ่ม/ลด ต้องสร้างต้นไม้ใหม่
+local conns = {}               -- เก็บ event ไว้ตัดตอน cleanup
+local ancestryConn
+local API = nil                -- ข้อมูล property ของแต่ละ class
+local apiKey = "apiLoading"
+local dockShown = true
+local mode, tab, ratio = "split", "explorer", 0.5
+local collapsedCat = {
+	Permissions = true, ["Derived Data"] = true, ["Surface Inputs"] = true, Surface = true,
+	Localization = true, Attributes = true, Performance = true, Camera = true,
+}
+
+---------------- GUI หลัก ----------------
 local gui = Instance.new("ScreenGui")
-gui.Name = "MiniDex"
+gui.Name = "X2ZU_Dex"
 gui.ResetOnSpawn = false
--- ลองใส่ gethui ก่อน (ซ่อนจากเกม) ไม่มีก็ CoreGui ไม่ได้ก็ PlayerGui
-pcall(function() gui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end)
-if not gui.Parent then gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui") end
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 50
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+safeParent(gui)
 
-local main = new("Frame", {Size = UDim2.new(0,520,0,360), Position = UDim2.new(0.5,-260,0.5,-180),
-	BackgroundColor3 = BG, BorderSizePixel = 0}, gui)
+-- กรอบสีฟ้าครอบชิ้นที่เลือก
+local box = Instance.new("SelectionBox")
+box.Name = "X2ZU_SelectBox"
+box.Color3 = C.accent
+box.SurfaceColor3 = C.accent
+box.LineThickness = 0.06
+box.SurfaceTransparency = 0.85
+box.Parent = gui
 
-local top = new("Frame", {Size = UDim2.new(1,0,0,28), BackgroundColor3 = PANEL, BorderSizePixel = 0}, main)
-local title = new("TextLabel", {Size = UDim2.new(1,-90,1,0), Position = UDim2.new(0,8,0,0), BackgroundTransparency = 1,
-	TextColor3 = TXTC, TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBold, TextSize = 14}, top)
-local langBtn = new("TextButton", {Size = UDim2.new(0,40,0,22), Position = UDim2.new(1,-82,0,3), BackgroundColor3 = BTN,
-	TextColor3 = TXTC, Font = Enum.Font.Gotham, TextSize = 13, BorderSizePixel = 0}, top)
-local closeBtn = new("TextButton", {Size = UDim2.new(0,30,0,22), Position = UDim2.new(1,-38,0,3), BackgroundColor3 = Color3.fromRGB(170,50,50),
-	Text = "X", TextColor3 = TXTC, Font = Enum.Font.GothamBold, TextSize = 13, BorderSizePixel = 0}, top)
+local function dockWidth()
+	local cam = workspace.CurrentCamera
+	local vpx = cam and cam.ViewportSize.X or 800
+	return math.clamp(math.floor(vpx * 0.46), 300, 440)
+end
+local dockW = dockWidth()
 
-local search = new("TextBox", {Size = UDim2.new(1,-8,0,24), Position = UDim2.new(0,4,0,32), BackgroundColor3 = PANEL,
-	TextColor3 = TXTC, PlaceholderColor3 = Color3.fromRGB(150,150,150), Text = "", ClearTextOnFocus = false,
-	Font = Enum.Font.Gotham, TextSize = 13, BorderSizePixel = 0}, main)
+-- forward declare (ฟังก์ชันที่เรียกข้ามกัน)
+local treeList, propList
+local setSelected, rebuildFlat, buildPropItems, updateHeader, refreshRowValue
+local toast, openPicker, openConfirm, layout, setTab, setDock
 
-local tree = new("ScrollingFrame", {Size = UDim2.new(0.55,-6,1,-92), Position = UDim2.new(0,4,0,60), BackgroundColor3 = PANEL,
-	BorderSizePixel = 0, ScrollBarThickness = 5, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.XY}, main)
-new("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder}, tree)
+---------------- Dock (แผงขวาแบบ Dex) ----------------
+local dock = mk("Frame", {
+	Name = "Dock", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0),
+	Size = UDim2.new(0, dockW, 1, 0), BackgroundColor3 = C.bg, BorderSizePixel = 0,
+	Active = true, ClipsDescendants = true,   -- Active = กินอินพุต เวลาแตะแผงจะไม่ไปเลือกของในเกม
+}, gui)
+mk("Frame", {Size = UDim2.new(0, 1, 1, 0), BackgroundColor3 = C.border, BorderSizePixel = 0}, dock)
 
-local props = new("ScrollingFrame", {Size = UDim2.new(0.45,-6,1,-92), Position = UDim2.new(0.55,2,0,60), BackgroundColor3 = PANEL,
-	BorderSizePixel = 0, ScrollBarThickness = 5, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y}, main)
-new("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder}, props)
+-- ปุ่มลอย DEX (ซ่อน/แสดงแผง)
+local toggleBtn = mk("TextButton", {
+	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -(dockW + 10), 0.5, 0),
+	Size = UDim2.fromOffset(46, 46), BackgroundColor3 = C.header, AutoButtonColor = false,
+	Text = "DEX", Font = FONT_B, TextSize = 13, TextColor3 = C.accent, BorderSizePixel = 0,
+}, gui)
+corner(toggleBtn, 12)
+stroke(toggleBtn, C.accent, 1, 0.4)
 
-local bottom = new("Frame", {Size = UDim2.new(1,-8,0,26), Position = UDim2.new(0,4,1,-30), BackgroundTransparency = 1}, main)
-new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0,4)}, bottom)
--- ปุ่มล่าง 5 ปุ่ม กว้างปุ่มละ 20% ของแถบ
-local function bbtn() return new("TextButton", {Size = UDim2.new(0.2,-4,1,0), BackgroundColor3 = BTN, TextColor3 = TXTC,
-	Font = Enum.Font.Gotham, TextSize = 12, BorderSizePixel = 0}, bottom) end
-local copyBtn, delBtn, refBtn, expTreeBtn, expPropBtn = bbtn(), bbtn(), bbtn(), bbtn(), bbtn()
-
----------------- ลากหน้าต่าง (เมาส์/นิ้ว) ----------------
+---- ส่วนหัว ----
+local header = mk("Frame", {Size = UDim2.new(1, 0, 0, HEADER), BackgroundColor3 = C.header, BorderSizePixel = 0}, dock)
+mk("TextLabel", {
+	Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(0, 36, 1, 0), BackgroundTransparency = 1,
+	Text = "DEX", Font = FONT_B, TextSize = 17, TextColor3 = C.accent, TextXAlignment = Enum.TextXAlignment.Left,
+}, header)
+mk("TextLabel", {
+	Position = UDim2.new(0, 48, 0, 0), Size = UDim2.new(0, 30, 1, 0), BackgroundTransparency = 1,
+	Text = "v" .. VERSION, Font = FONT, TextSize = 11, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left,
+}, header)
+local headRight = mk("Frame", {
+	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.new(0, 220, 0, 26), BackgroundTransparency = 1,
+}, header)
 do
-	local dragging, startPos, startInput
-	top.InputBegan:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			dragging, startInput, startPos = true, i.Position, main.Position
+	local l = Instance.new("UIListLayout")
+	l.FillDirection = Enum.FillDirection.Horizontal
+	l.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	l.VerticalAlignment = Enum.VerticalAlignment.Center
+	l.Padding = UDim.new(0, 6)
+	l.SortOrder = Enum.SortOrder.LayoutOrder
+	l.Parent = headRight
+end
+
+-- ปุ่มสลับแบบ pill (เปิด = สีฟ้า)
+local function pill(parent, w, order, key, init, onChange)
+	local b = mk("TextButton", {
+		Size = UDim2.new(0, w, 0, 26), LayoutOrder = order, AutoButtonColor = false, Font = FONT, TextSize = 11,
+		Text = "", BorderSizePixel = 0, BackgroundColor3 = C.hover, TextColor3 = C.sub,
+	}, parent)
+	corner(b, 13)
+	if key then bind(b, "Text", key) end
+	local on = init
+	local function paint(animate)
+		local col = on and C.accent or C.hover
+		local tcol = on and Color3.new(1, 1, 1) or C.sub
+		if animate then
+			tween(b, 0.15, {BackgroundColor3 = col, TextColor3 = tcol})
+		else
+			b.BackgroundColor3, b.TextColor3 = col, tcol
 		end
+	end
+	paint(false)
+	b.Activated:Connect(function()
+		on = not on
+		paint(true)
+		if onChange then onChange(on) end
 	end)
-	UIS.InputChanged:Connect(function(i)
-		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-			local d = i.Position - startInput
-			main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+	return b
+end
+pill(headRight, 64, 1, "pick", true, function(v) pickEnabled = v end)
+pill(headRight, 64, 2, "model", false, function(v) wholeModel = v end)
+local langBtn = pill(headRight, 36, 3, nil, true, nil)
+langBtn.Text = LANG
+local hideBtn = pill(headRight, 28, 4, nil, false, nil)
+hideBtn.Text = "-"
+hideBtn.TextSize = 16
+
+---- แท็บ (ใช้เฉพาะโหมดจอเตี้ย) ----
+local tabBar = mk("Frame", {Position = UDim2.new(0, 0, 0, HEADER), Size = UDim2.new(1, 0, 0, TAB), BackgroundColor3 = C.header, BorderSizePixel = 0, Visible = false}, dock)
+local tabExpBtn = mk("TextButton", {Size = UDim2.new(0.5, 0, 1, -2), BackgroundTransparency = 1, Text = "", Font = FONT_B, TextSize = 13, TextColor3 = C.text, AutoButtonColor = false}, tabBar)
+local tabPropBtn = mk("TextButton", {Position = UDim2.new(0.5, 0, 0, 0), Size = UDim2.new(0.5, 0, 1, -2), BackgroundTransparency = 1, Text = "", Font = FONT_B, TextSize = 13, TextColor3 = C.sub, AutoButtonColor = false}, tabBar)
+bind(tabExpBtn, "Text", "tabExp")
+bind(tabPropBtn, "Text", "tabProps")
+local tabLine = mk("Frame", {Position = UDim2.new(0, 0, 1, -2), Size = UDim2.new(0.5, 0, 0, 2), BackgroundColor3 = C.accent, BorderSizePixel = 0}, tabBar)
+
+---------------- Virtual list (แสดงเฉพาะแถวที่เห็น เลื่อนลื่นแม้มีหลายพันชิ้น) ----------------
+local function VList(parent, rowH, makeRow, bindRow)
+	local self = {items = {}, pool = {}, stamp = 0}
+	local sf = mk("ScrollingFrame", {
+		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4,
+		ScrollBarImageColor3 = C.sub, ScrollBarImageTransparency = 0.35,
+		CanvasSize = UDim2.new(0, 0, 0, 0), ScrollingDirection = Enum.ScrollingDirection.Y,
+		Active = true, ClipsDescendants = true,
+	}, parent)
+	self.frame = sf
+
+	function self:Update()
+		local ps = #self.pool
+		local need = math.ceil(sf.AbsoluteSize.Y / rowH) + 3
+		if need > ps then
+			for _ = ps + 1, need do
+				local r = makeRow(sf)
+				r.idx, r.stamp = 0, -1
+				r.root.Visible = false
+				self.pool[#self.pool + 1] = r
+			end
+			self.stamp = self.stamp + 1 -- จำนวนแถวเปลี่ยน ต้อง bind ใหม่ทั้งหมด
+			ps = #self.pool
 		end
+		if ps == 0 then return end
+		local n = #self.items
+		local first = math.max(1, math.floor(sf.CanvasPosition.Y / rowH) + 1)
+		for i = first, first + ps - 1 do
+			local r = self.pool[(i - 1) % ps + 1]
+			if i <= n then
+				if r.idx ~= i or r.stamp ~= self.stamp then
+					r.idx, r.stamp = i, self.stamp
+					r.root.Position = UDim2.new(0, 0, 0, (i - 1) * rowH)
+					r.root.Visible = true
+					bindRow(r, self.items[i], i)
+				end
+			elseif r.idx ~= 0 then
+				r.idx = 0
+				r.root.Visible = false
+			end
+		end
+	end
+	function self:SetItems(items)
+		self.items = items
+		sf.CanvasSize = UDim2.new(0, 0, 0, #items * rowH + 6)
+		self.stamp = self.stamp + 1
+		self:Update()
+	end
+	function self:Invalidate()
+		self.stamp = self.stamp + 1
+		self:Update()
+	end
+	function self:ScrollTo(i, animate)
+		local viewH = sf.AbsoluteSize.Y
+		local y = (i - 1) * rowH - (viewH - rowH) / 2
+		local maxY = math.max(0, #self.items * rowH + 6 - viewH)
+		y = math.clamp(y, 0, maxY)
+		if animate then
+			tween(sf, 0.3, {CanvasPosition = Vector2.new(0, y)}, Enum.EasingStyle.Quint)
+		else
+			sf.CanvasPosition = Vector2.new(0, y)
+		end
+	end
+	sf:GetPropertyChangedSignal("CanvasPosition"):Connect(function() self:Update() end)
+	sf:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() self:Update() end)
+	return self
+end
+
+---------------- ไอคอนตาม class (ตัวอักษร + สี) ----------------
+local styleCache = {}
+local function classStyle(inst)
+	if inst.Parent == game then return Color3.fromRGB(150, 100, 210), "•" end -- service
+	local cn = inst.ClassName
+	local s = styleCache[cn]
+	if s then return s[1], s[2] end
+	local col, ch
+	if inst:IsA("BasePart") then col, ch = Color3.fromRGB(66, 128, 228), "P"
+	elseif inst:IsA("Model") then col, ch = Color3.fromRGB(76, 168, 98), "M"
+	elseif inst:IsA("LuaSourceContainer") then col, ch = Color3.fromRGB(214, 176, 56), "S"
+	elseif inst:IsA("Folder") then col, ch = Color3.fromRGB(128, 128, 140), "F"
+	elseif inst:IsA("GuiBase2d") then col, ch = Color3.fromRGB(56, 186, 198), "G"
+	elseif inst:IsA("ValueBase") then col, ch = Color3.fromRGB(228, 138, 58), "V"
+	elseif inst:IsA("Humanoid") then col, ch = Color3.fromRGB(226, 98, 148), "H"
+	elseif inst:IsA("Sound") or inst:IsA("SoundGroup") then col, ch = Color3.fromRGB(156, 108, 218), "A"
+	elseif inst:IsA("Light") or inst:IsA("PostEffect") then col, ch = Color3.fromRGB(235, 200, 80), "L"
+	elseif inst:IsA("Attachment") or inst:IsA("Constraint") then col, ch = Color3.fromRGB(110, 190, 150), "C"
+	else
+		local h = 0
+		for i = 1, #cn do h = (h * 31 + cn:byte(i)) % 360 end
+		col, ch = Color3.fromHSV(h / 360, 0.42, 0.74), cn:sub(1, 1)
+	end
+	styleCache[cn] = {col, ch}
+	return col, ch
+end
+
+---------------- Explorer ----------------
+local explorer = mk("Frame", {Name = "Explorer", BackgroundTransparency = 1, ClipsDescendants = true}, dock)
+
+local expTitle = mk("TextLabel", {
+	Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(0.5, -12, 0, 26), BackgroundTransparency = 1,
+	Font = FONT_B, TextSize = 11, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left, Text = "",
+}, explorer)
+bind(expTitle, "Text", "expTitle")
+local apiLabel = mk("TextLabel", {
+	Position = UDim2.new(0.5, 0, 0, 0), Size = UDim2.new(0.5, -12, 0, 26), BackgroundTransparency = 1,
+	Font = FONT, TextSize = 11, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Right, Text = "",
+}, explorer)
+
+local searchRow = mk("Frame", {Position = UDim2.new(0, 8, 0, 26), Size = UDim2.new(1, -16, 0, 32), BackgroundColor3 = C.panel, BorderSizePixel = 0}, explorer)
+corner(searchRow, 8)
+local searchStroke = stroke(searchRow, C.border, 1, 0.3)
+local searchBox = mk("TextBox", {
+	Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, -30, 1, 0), BackgroundTransparency = 1, Text = "", ClearTextOnFocus = false,
+	Font = FONT, TextSize = 13, TextColor3 = C.text, PlaceholderColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left,
+	TextTruncate = Enum.TextTruncate.AtEnd, PlaceholderText = "",
+}, searchRow)
+pad(searchBox, 10, 4)
+bind(searchBox, "PlaceholderText", "search")
+local clearSearch = mk("TextButton", {
+	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -4, 0.5, 0), Size = UDim2.fromOffset(24, 24),
+	BackgroundTransparency = 1, Text = "x", Font = FONT_B, TextSize = 14, TextColor3 = C.sub, Visible = false, AutoButtonColor = false,
+}, searchRow)
+searchBox.Focused:Connect(function() tween(searchStroke, 0.15, {Color = C.accent, Transparency = 0}) end)
+searchBox.FocusLost:Connect(function() tween(searchStroke, 0.15, {Color = C.border, Transparency = 0.3}) end)
+
+-- แถวในต้นไม้
+local function makeTreeRow(parent)
+	local root = mk("TextButton", {
+		Size = UDim2.new(1, -6, 0, TREE_ROW), BackgroundColor3 = C.hover, BackgroundTransparency = 1,
+		AutoButtonColor = false, Text = "", BorderSizePixel = 0,
+	}, parent)
+	local bar = mk("Frame", {Position = UDim2.new(0, 0, 0, 5), Size = UDim2.new(0, 3, 1, -10), BackgroundColor3 = C.accent, BorderSizePixel = 0, Visible = false}, root)
+	corner(bar, 2)
+	local arrow = mk("TextButton", {
+		Size = UDim2.new(0, 28, 1, 0), BackgroundTransparency = 1, Text = ">", Font = FONT_B, TextSize = 13,
+		TextColor3 = C.sub, AutoButtonColor = false,
+	}, root)
+	local icon = mk("Frame", {Size = UDim2.fromOffset(18, 18), AnchorPoint = Vector2.new(0, 0.5), BorderSizePixel = 0}, root)
+	corner(icon, 5)
+	local iconTxt = mk("TextLabel", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Font = FONT_B, TextSize = 11, TextColor3 = Color3.new(1, 1, 1), Text = ""}, icon)
+	local nameL = mk("TextLabel", {
+		BackgroundTransparency = 1, Font = FONT, TextSize = 14, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd, Text = "",
+	}, root)
+	local subL = mk("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 0), BackgroundTransparency = 1, Font = FONT, TextSize = 11,
+		TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd, Text = "",
+	}, root)
+	local row = {root = root, bar = bar, arrow = arrow, icon = icon, iconTxt = iconTxt, nameL = nameL, subL = subL}
+	root.MouseEnter:Connect(function()
+		if not row.sel then tween(root, 0.1, {BackgroundTransparency = 0.6}) end
 	end)
-	UIS.InputEnded:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragging = false end
+	root.MouseLeave:Connect(function()
+		if not row.sel then tween(root, 0.15, {BackgroundTransparency = 1}) end
+	end)
+	return row
+end
+
+local onTreeTap, toggleExpand -- ประกาศก่อน ใช้ใน bindTreeRow
+
+local function bindTreeRow(row, node)
+	local inst = node.inst
+	row.node = node
+	local searching = searchResults ~= nil
+	local indent = searching and 4 or node.depth * 14 + 2
+	local hasKids = (not searching) and inst:FindFirstChildWhichIsA("Instance") ~= nil
+	row.arrow.Visible = hasKids
+	row.arrow.Position = UDim2.new(0, indent, 0, 0)
+	row.arrow.Rotation = (hasKids and expanded[inst]) and 90 or 0
+	local ix = indent + (searching and 0 or 26)
+	local col, ch = classStyle(inst)
+	row.icon.Position = UDim2.new(0, ix, 0.5, 0)
+	row.icon.BackgroundColor3 = col
+	row.iconTxt.Text = ch
+	local subW = searching and 130 or 84
+	row.nameL.Position = UDim2.new(0, ix + 24, 0, 0)
+	row.nameL.Size = UDim2.new(1, -(ix + 24 + subW + 8), 1, 0)
+	row.nameL.Text = inst.Name
+	row.subL.Size = UDim2.new(0, subW, 1, 0)
+	if searching then
+		local p = inst.Parent
+		row.subL.Text = p and p.Name or ""
+	else
+		row.subL.Text = inst.ClassName
+	end
+	local sel = (inst == selected)
+	row.sel = sel
+	row.bar.Visible = sel
+	if sel then
+		row.root.BackgroundColor3 = C.accent
+		row.root.BackgroundTransparency = 0.78
+	else
+		row.root.BackgroundColor3 = C.hover
+		row.root.BackgroundTransparency = 1
+	end
+	row.nameL.TextColor3 = sel and Color3.new(1, 1, 1) or C.text
+end
+
+local function bindTreeRowEvents(row)
+	row.root.Activated:Connect(function()
+		if row.node then onTreeTap(row.node) end
+	end)
+	row.arrow.Activated:Connect(function()
+		if row.node then toggleExpand(row.node.inst) end
 	end)
 end
 
----------------- Properties ----------------
--- รายการ property ที่พบบ่อย (ไม่มี API ดึงทั้งหมดแบบเป็นกลางทุก executor)
--- อยากให้โชว์อันไหนเพิ่ม เติมชื่อในลิสต์นี้ได้เลย
-local PROP_LIST = {"Name","ClassName","Parent","Position","Size","CFrame","Anchored","CanCollide","Transparency","Color",
-	"Material","Text","Visible","Value","Enabled","Disabled","Health","MaxHealth","WalkSpeed","JumpPower",
-	"Archivable","Locked","Massless","BackgroundColor3","TextColor3","Image","SoundId","Volume","Looped","Playing"}
-local READONLY = {ClassName = true, Parent = true}
+treeList = VList(explorer, TREE_ROW, function(parent)
+	local r = makeTreeRow(parent)
+	bindTreeRowEvents(r)
+	return r
+end, bindTreeRow)
+treeList.frame.Position = UDim2.new(0, 0, 0, 62)
+treeList.frame.Size = UDim2.new(1, 0, 1, -62)
 
-local selected
+local emptyExp = mk("TextLabel", {
+	Position = UDim2.new(0, 0, 0, 62), Size = UDim2.new(1, 0, 0, 60), BackgroundTransparency = 1,
+	Font = FONT, TextSize = 13, TextColor3 = C.sub, Text = "", Visible = false,
+}, explorer)
+local emptyKey = "searching"
 
-local function renderProps()
-	for _, c in ipairs(props:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
-	if not selected then
-		new("TextLabel", {Size = UDim2.new(1,0,0,22), BackgroundTransparency = 1, Text = L("nosel"), TextColor3 = TXTC,
-			Font = Enum.Font.Gotham, TextSize = 13}, props)
-		return
+---------------- Properties panel ----------------
+local props = mk("Frame", {Name = "Props", BackgroundTransparency = 1, ClipsDescendants = true}, dock)
+local propsHead = mk("Frame", {Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = C.panel, BorderSizePixel = 0}, props)
+local propsName = mk("TextLabel", {
+	Position = UDim2.new(0, 12, 0, 4), Size = UDim2.new(1, -24, 0, 22), BackgroundTransparency = 1, Font = FONT_B, TextSize = 15,
+	TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = "",
+}, propsHead)
+local propsSub = mk("TextLabel", {
+	Position = UDim2.new(0, 12, 0, 25), Size = UDim2.new(1, -24, 0, 16), BackgroundTransparency = 1, Font = FONT, TextSize = 11,
+	TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = "",
+}, propsHead)
+
+-- ตัวช่วยฟอร์แมต / แปลงค่า property
+local function fmtNum(n)
+	if n ~= n then return "nan" end
+	if n == math.huge then return "inf" elseif n == -math.huge then return "-inf" end
+	if math.abs(n) >= 1e15 then return tostring(n) end
+	if n == math.floor(n) then return tostring(math.floor(n)) end
+	local s = string.format("%.3f", n)
+	s = s:gsub("0+$", "")
+	s = s:gsub("%.$", "")
+	return s
+end
+local function fmt(v)
+	local t = typeof(v)
+	if v == nil then return "nil" end
+	if t == "number" then return fmtNum(v)
+	elseif t == "boolean" then return tostring(v)
+	elseif t == "string" then return v
+	elseif t == "Vector3" then return fmtNum(v.X) .. ", " .. fmtNum(v.Y) .. ", " .. fmtNum(v.Z)
+	elseif t == "Vector2" then return fmtNum(v.X) .. ", " .. fmtNum(v.Y)
+	elseif t == "Color3" then
+		return math.floor(v.R * 255 + 0.5) .. ", " .. math.floor(v.G * 255 + 0.5) .. ", " .. math.floor(v.B * 255 + 0.5)
+	elseif t == "CFrame" then
+		local rx, ry, rz = v:ToOrientation()
+		return fmtNum(v.X) .. ", " .. fmtNum(v.Y) .. ", " .. fmtNum(v.Z) .. "  |  "
+			.. fmtNum(math.deg(rx)) .. ", " .. fmtNum(math.deg(ry)) .. ", " .. fmtNum(math.deg(rz))
+	elseif t == "UDim2" then
+		return fmtNum(v.X.Scale) .. ", " .. fmtNum(v.X.Offset) .. ", " .. fmtNum(v.Y.Scale) .. ", " .. fmtNum(v.Y.Offset)
+	elseif t == "UDim" then return fmtNum(v.Scale) .. ", " .. fmtNum(v.Offset)
+	elseif t == "Rect" then return fmtNum(v.Min.X) .. ", " .. fmtNum(v.Min.Y) .. ", " .. fmtNum(v.Max.X) .. ", " .. fmtNum(v.Max.Y)
+	elseif t == "NumberRange" then return fmtNum(v.Min) .. ", " .. fmtNum(v.Max)
+	elseif t == "EnumItem" then return v.Name
+	elseif t == "BrickColor" then return v.Name
+	elseif t == "Instance" then return v.Name .. "  [" .. v.ClassName .. "]"
 	end
-	for _, p in ipairs(PROP_LIST) do
-		local ok, val = pcall(function() return selected[p] end) -- ไม่มี property นี้ใน class = error = ข้าม
-		if ok then
-			local row = new("Frame", {Size = UDim2.new(1,0,0,22), BackgroundTransparency = 1}, props)
-			new("TextLabel", {Size = UDim2.new(0.4,0,1,0), BackgroundTransparency = 1, Text = " " .. p, TextColor3 = Color3.fromRGB(170,170,190),
-				TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.Gotham, TextSize = 12, TextTruncate = Enum.TextTruncate.AtEnd}, row)
-			local box = new("TextBox", {Size = UDim2.new(0.6,0,1,0), Position = UDim2.new(0.4,0,0,0), BackgroundColor3 = BG,
-				Text = tostring(val), TextColor3 = TXTC, TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false,
-				Font = Enum.Font.Gotham, TextSize = 12, BorderSizePixel = 0, TextTruncate = Enum.TextTruncate.AtEnd}, row)
-			local t = typeof(val)
-			local editable = not READONLY[p] and (t == "string" or t == "number" or t == "boolean" or t == "Vector3" or t == "Color3")
-			if editable then
-				box.FocusLost:Connect(function()
-					local newVal = box.Text
-					if t == "number" then
-						newVal = tonumber(newVal)
-					elseif t == "boolean" then
-						newVal = (newVal == "true")
-					elseif t == "Vector3" or t == "Color3" then
-						-- พิมพ์แบบ "1, 2, 3" (Color3 ใช้ค่า 0-1)
-						local a, b2, c = newVal:match("(%-?[%d%.]+)%s*,%s*(%-?[%d%.]+)%s*,%s*(%-?[%d%.]+)")
-						if a then
-							newVal = (t == "Vector3") and Vector3.new(tonumber(a), tonumber(b2), tonumber(c))
-								or Color3.new(tonumber(a), tonumber(b2), tonumber(c))
-						else newVal = nil end
-					end
-					if newVal ~= nil then pcall(function() selected[p] = newVal end) end
-					renderProps()
+	return tostring(v)
+end
+
+local EDITABLE = {
+	bool = true, int = true, int64 = true, float = true, double = true, string = true, Content = true, ContentId = true,
+	Vector3 = true, Vector2 = true, Color3 = true, BrickColor = true, CFrame = true, UDim2 = true, UDim = true, Rect = true, NumberRange = true,
+}
+-- p = {ชื่อ, หมวด, ชนิด, ประเภทชนิด(P/D/E/C), readonly(0/1)}
+local function isEditable(p)
+	if p[5] ~= 0 then return false end
+	if p[4] == "E" then return true end
+	return EDITABLE[p[3]] == true
+end
+
+local function parseValue(text, ty, cur)
+	local function nums(n)
+		local t = {}
+		for s in text:gmatch("[-+]?%d*%.?%d+") do t[#t + 1] = tonumber(s) end
+		if #t >= n then return t end
+		return nil
+	end
+	if ty == "string" or ty == "Content" or ty == "ContentId" then return text
+	elseif ty == "int" or ty == "int64" then
+		local n = tonumber(text)
+		if n then return math.floor(n) end
+	elseif ty == "float" or ty == "double" then return tonumber(text)
+	elseif ty == "Vector3" then
+		local t = nums(3)
+		if t then return Vector3.new(t[1], t[2], t[3]) end
+	elseif ty == "Vector2" then
+		local t = nums(2)
+		if t then return Vector2.new(t[1], t[2]) end
+	elseif ty == "Color3" then
+		if text:sub(1, 1) == "#" then
+			local ok, c = pcall(Color3.fromHex, text)
+			if ok then return c end
+			return nil
+		end
+		local t = nums(3)
+		if t then
+			if math.max(t[1], t[2], t[3]) <= 1 then return Color3.new(t[1], t[2], t[3]) end
+			return Color3.fromRGB(math.clamp(t[1], 0, 255), math.clamp(t[2], 0, 255), math.clamp(t[3], 0, 255))
+		end
+	elseif ty == "BrickColor" then
+		local ok, b = pcall(BrickColor.new, text)
+		if ok and b then return b end
+	elseif ty == "CFrame" then
+		local t6 = nums(6)
+		if t6 then
+			return CFrame.new(t6[1], t6[2], t6[3]) * CFrame.fromOrientation(math.rad(t6[4]), math.rad(t6[5]), math.rad(t6[6]))
+		end
+		local t = nums(3)
+		if t then
+			if typeof(cur) == "CFrame" then return CFrame.new(t[1], t[2], t[3]) * (cur - cur.Position) end
+			return CFrame.new(t[1], t[2], t[3])
+		end
+	elseif ty == "UDim2" then
+		local t = nums(4)
+		if t then return UDim2.new(t[1], t[2], t[3], t[4]) end
+	elseif ty == "UDim" then
+		local t = nums(2)
+		if t then return UDim.new(t[1], t[2]) end
+	elseif ty == "Rect" then
+		local t = nums(4)
+		if t then return Rect.new(t[1], t[2], t[3], t[4]) end
+	elseif ty == "NumberRange" then
+		local t = nums(2)
+		if t then return NumberRange.new(t[1], t[2]) end
+	end
+	return nil
+end
+
+-- เขียนค่ากลับเข้า instance
+local function applyEdit(item, v)
+	local ok = pcall(function() item.inst[item.def[1]] = v end)
+	if not ok then toast(T("editFail")) end
+	if item.def[1] == "Name" then
+		treeList:Invalidate()
+		updateHeader()
+	end
+	return ok
+end
+
+-- แถว property
+local function makePropRow(parent)
+	local root = mk("Frame", {Size = UDim2.new(1, -6, 0, PROP_ROW), BackgroundColor3 = C.header, BackgroundTransparency = 1, BorderSizePixel = 0}, parent)
+	mk("Frame", {Position = UDim2.new(0, 0, 1, -1), Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = C.border, BackgroundTransparency = 0.6, BorderSizePixel = 0}, root)
+
+	-- แบบหัวข้อหมวด
+	local catBtn = mk("TextButton", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Visible = false}, root)
+	local catArrow = mk("TextLabel", {Position = UDim2.new(0, 6, 0, 0), Size = UDim2.new(0, 24, 1, 0), BackgroundTransparency = 1, Text = ">", Font = FONT_B, TextSize = 13, TextColor3 = C.sub}, catBtn)
+	local catLabel = mk("TextLabel", {
+		Position = UDim2.new(0, 30, 0, 0), Size = UDim2.new(1, -36, 1, 0), BackgroundTransparency = 1, Font = FONT_B, TextSize = 13,
+		TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, Text = "",
+	}, catBtn)
+
+	-- แบบ property
+	local nameL = mk("TextLabel", {
+		Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(0.42, -14, 1, 0), BackgroundTransparency = 1, Font = FONT, TextSize = 13,
+		TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = "",
+	}, root)
+	local holder = mk("Frame", {Position = UDim2.new(0.42, 0, 0, 4), Size = UDim2.new(0.58, -10, 1, -8), BackgroundTransparency = 1}, root)
+	local function styleBox(o)
+		o.BackgroundColor3 = C.panel
+		o.BorderSizePixel = 0
+		o.Font = FONT
+		o.TextSize = 13
+		o.TextColor3 = C.text
+		o.TextXAlignment = Enum.TextXAlignment.Left
+		o.TextTruncate = Enum.TextTruncate.AtEnd
+		corner(o, 6)
+		pad(o, 8, 6)
+	end
+	local valBox = mk("TextBox", {Size = UDim2.new(1, 0, 1, 0), ClearTextOnFocus = false, Text = "", PlaceholderText = ""}, holder)
+	styleBox(valBox)
+	local valBtn = mk("TextButton", {Size = UDim2.new(1, 0, 1, 0), Text = "", AutoButtonColor = false, Visible = false}, holder)
+	styleBox(valBtn)
+	local track = mk("TextButton", {Size = UDim2.fromOffset(42, 22), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Text = "", AutoButtonColor = false, BackgroundColor3 = C.hover, BorderSizePixel = 0, Visible = false}, holder)
+	corner(track, 11)
+	local knob = mk("Frame", {Size = UDim2.fromOffset(16, 16), Position = UDim2.new(0, 3, 0, 3), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0}, track)
+	corner(knob, 8)
+	local swatch = mk("Frame", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(20, 20), BorderSizePixel = 0, Visible = false}, holder)
+	corner(swatch, 5)
+	stroke(swatch, C.border, 1, 0)
+
+	local row = {root = root, catBtn = catBtn, catArrow = catArrow, catLabel = catLabel, nameL = nameL, holder = holder,
+		valBox = valBox, valBtn = valBtn, track = track, knob = knob, swatch = swatch}
+
+	-- แตะหัวข้อหมวด = พับ/กาง
+	catBtn.Activated:Connect(function()
+		local item = row.item
+		if item and item.kind == "cat" then
+			collapsedCat[item.name] = not collapsedCat[item.name] or nil
+			tween(catArrow, 0.15, {Rotation = collapsedCat[item.name] and 0 or 90})
+			buildPropItems(true)
+		end
+	end)
+	-- แก้ค่าด้วยการพิมพ์
+	valBox.Focused:Connect(function() tween(valBox, 0.12, {BackgroundColor3 = C.hover}) end)
+	valBox.FocusLost:Connect(function()
+		tween(valBox, 0.12, {BackgroundColor3 = C.panel})
+		local item = row.item
+		if not item or item.kind ~= "prop" then return end
+		local p = item.def
+		if not isEditable(p) then refreshRowValue(row) return end
+		local _, cur = pcall(function() return item.inst[p[1]] end)
+		local nv = parseValue(valBox.Text, p[3], cur)
+		if nv == nil then
+			toast(T("editFail"))
+		else
+			applyEdit(item, nv)
+		end
+		refreshRowValue(row)
+	end)
+	-- สวิตช์ bool
+	track.Activated:Connect(function()
+		local item = row.item
+		if not item or item.kind ~= "prop" then return end
+		local ok, cur = pcall(function() return item.inst[item.def[1]] end)
+		if ok and type(cur) == "boolean" then
+			applyEdit(item, not cur)
+			refreshRowValue(row)
+		end
+	end)
+	-- Enum (เปิดรายการ) / Instance (กระโดดไปเลือก)
+	valBtn.Activated:Connect(function()
+		local item = row.item
+		if not item or item.kind ~= "prop" then return end
+		local p = item.def
+		local ok, cur = pcall(function() return item.inst[p[1]] end)
+		if not ok then return end
+		if p[4] == "C" then
+			if typeof(cur) == "Instance" then setSelected(cur, true, false) end
+		elseif p[4] == "E" and isEditable(p) then
+			local okE, enumType = pcall(function() return Enum[p[3]] end)
+			if okE and enumType then
+				local opts = {}
+				for _, it in ipairs(enumType:GetEnumItems()) do opts[#opts + 1] = {label = it.Name, value = it} end
+				openPicker(p[1], opts, cur, function(opt)
+					applyEdit(item, opt.value)
+					refreshRowValue(row)
 				end)
-			else
-				box.TextEditable = false
 			end
 		end
+	end)
+	return row
+end
+
+local function bindPropRow(row, item)
+	row.item = item
+	row.lastBool = nil
+	if item.kind == "cat" then
+		row.catBtn.Visible = true
+		row.nameL.Visible, row.holder.Visible = false, false
+		row.catLabel.Text = item.name .. "   " .. item.count
+		row.catArrow.Rotation = collapsedCat[item.name] and 0 or 90
+		row.root.BackgroundColor3 = C.panel
+		row.root.BackgroundTransparency = 0.35
+		return
+	end
+	row.catBtn.Visible = false
+	row.nameL.Visible, row.holder.Visible = true, true
+	row.root.BackgroundTransparency = 1
+	local p = item.def
+	row.nameL.Text = p[1]
+	local editable = isEditable(p)
+	local useBtn = (p[4] == "C") or (p[4] == "E" and editable)
+	local useSwitch = (p[3] == "bool") and editable
+	row.valBtn.Visible = useBtn
+	row.valBox.Visible = (not useBtn) and (not useSwitch)
+	row.track.Visible = useSwitch
+	local colorish = (p[3] == "Color3" or p[3] == "BrickColor")
+	row.swatch.Visible = colorish
+	local w = colorish and UDim2.new(1, -26, 1, 0) or UDim2.new(1, 0, 1, 0)
+	row.valBox.Size, row.valBtn.Size = w, w
+	row.valBox.TextEditable = editable
+	row.valBox.TextColor3 = editable and C.text or C.sub
+	row.valBtn.TextColor3 = (p[4] == "C") and C.accent or C.text
+	refreshRowValue(row, true)
+end
+
+function refreshRowValue(row, force)
+	local item = row.item
+	if not item or item.kind ~= "prop" then return end
+	local p, inst = item.def, item.inst
+	local ok, v = pcall(function() return inst[p[1]] end)
+	if not ok then return end
+	local text = fmt(v)
+	if row.valBox.Visible then
+		if not row.valBox:IsFocused() then row.valBox.Text = text end
+	end
+	if row.valBtn.Visible then row.valBtn.Text = text end
+	if row.track.Visible and type(v) == "boolean" then
+		if row.lastBool ~= v then
+			local goal = {Position = v and UDim2.new(0, 23, 0, 3) or UDim2.new(0, 3, 0, 3)}
+			local col = v and C.accent or C.hover
+			if force or row.lastBool == nil then
+				row.knob.Position = goal.Position
+				row.track.BackgroundColor3 = col
+			else
+				tween(row.knob, 0.15, goal)
+				tween(row.track, 0.15, {BackgroundColor3 = col})
+			end
+			row.lastBool = v
+		end
+	end
+	if row.swatch.Visible then
+		if typeof(v) == "Color3" then row.swatch.BackgroundColor3 = v
+		elseif typeof(v) == "BrickColor" then row.swatch.BackgroundColor3 = v.Color end
 	end
 end
 
----------------- Tree ----------------
-local expanded, MAX_ROWS = {}, 1500
+propList = VList(props, PROP_ROW, makePropRow, bindPropRow)
+propList.frame.Position = UDim2.new(0, 0, 0, 46)
+propList.frame.Size = UDim2.new(1, 0, 1, -46)
+local propsEmpty = mk("TextLabel", {
+	Position = UDim2.new(0, 16, 0, 70), Size = UDim2.new(1, -32, 0, 60), BackgroundTransparency = 1,
+	Font = FONT, TextSize = 13, TextColor3 = C.sub, TextWrapped = true, Text = "",
+}, props)
+bind(propsEmpty, "Text", "propsEmpty")
 
-local function clearTree()
-	for _, c in ipairs(tree:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
+---------------- โหลดรายชื่อ property (API) ----------------
+-- สำรองแบบย่อ ใช้ตอนโหลด API ไม่ได้ / ระหว่างรอโหลดครั้งแรก
+local FALLBACK_ORDER = {"Instance", "PVInstance", "BasePart", "Model", "Humanoid", "GuiObject", "TextLabel", "Sound", "Light"}
+local FALLBACK = {
+	Instance = {s = "Object", p = {
+		{"Name", "Data", "string", "P", 0}, {"ClassName", "Data", "string", "P", 1}, {"Parent", "Data", "Instance", "C", 1}, {"Archivable", "Behavior", "bool", "P", 0},
+	}},
+	PVInstance = {s = "Instance", p = {}},
+	BasePart = {s = "PVInstance", p = {
+		{"Anchored", "Behavior", "bool", "P", 0}, {"CanCollide", "Behavior", "bool", "P", 0}, {"CanTouch", "Behavior", "bool", "P", 0},
+		{"CanQuery", "Behavior", "bool", "P", 0}, {"Massless", "Part", "bool", "P", 0}, {"Locked", "Behavior", "bool", "P", 0},
+		{"CastShadow", "Appearance", "bool", "P", 0}, {"Color", "Appearance", "Color3", "D", 0}, {"Material", "Appearance", "Material", "E", 0},
+		{"Reflectance", "Appearance", "float", "P", 0}, {"Transparency", "Appearance", "float", "P", 0}, {"Size", "Part", "Vector3", "D", 0},
+		{"Position", "Data", "Vector3", "D", 0}, {"Orientation", "Data", "Vector3", "D", 0}, {"CFrame", "Data", "CFrame", "D", 0},
+	}},
+	Model = {s = "PVInstance", p = {{"PrimaryPart", "Data", "BasePart", "C", 0}}},
+	Humanoid = {s = "Instance", p = {
+		{"Health", "Data", "float", "P", 0}, {"MaxHealth", "Data", "float", "P", 0}, {"WalkSpeed", "Data", "float", "P", 0},
+		{"JumpPower", "Data", "float", "P", 0}, {"JumpHeight", "Data", "float", "P", 0}, {"HipHeight", "Data", "float", "P", 0},
+	}},
+	GuiObject = {s = "Instance", p = {
+		{"Visible", "Appearance", "bool", "P", 0}, {"Active", "Behavior", "bool", "P", 0}, {"BackgroundColor3", "Appearance", "Color3", "D", 0},
+		{"BackgroundTransparency", "Appearance", "float", "P", 0}, {"Position", "Layout", "UDim2", "D", 0}, {"Size", "Layout", "UDim2", "D", 0}, {"ZIndex", "Layout", "int", "P", 0},
+	}},
+	TextLabel = {s = "GuiObject", p = {{"Text", "Data", "string", "P", 0}, {"TextColor3", "Appearance", "Color3", "D", 0}, {"TextSize", "Appearance", "int", "P", 0}}},
+	Sound = {s = "Instance", p = {{"Volume", "Data", "float", "P", 0}, {"Playing", "Data", "bool", "P", 0}, {"Looped", "Data", "bool", "P", 0}, {"SoundId", "Data", "Content", "D", 0}}},
+	Light = {s = "Instance", p = {{"Brightness", "Data", "float", "P", 0}, {"Color", "Data", "Color3", "D", 0}, {"Enabled", "Data", "bool", "P", 0}}},
+}
+
+-- ดึง property ทั้งสายตระกูล class ของ inst (ใช้ API จริงถ้ามี)
+local function collectProps(inst)
+	local out, seen = {}, {}
+	if API then
+		local cn = inst.ClassName
+		while cn and API[cn] do
+			for _, p in ipairs(API[cn].p) do
+				if not seen[p[1]] then
+					seen[p[1]] = true
+					out[#out + 1] = p
+				end
+			end
+			cn = API[cn].s
+		end
+	else
+		for _, key in ipairs(FALLBACK_ORDER) do
+			local ok, isa = pcall(inst.IsA, inst, key)
+			if ok and isa then
+				for _, p in ipairs(FALLBACK[key].p) do
+					if not seen[p[1]] then
+						seen[p[1]] = true
+						out[#out + 1] = p
+					end
+				end
+			end
+		end
+	end
+	return out
 end
 
-local function addRow(inst, depth)
-	local hasKids = #inst:GetChildren() > 0
-	local arrow = hasKids and (expanded[inst] and "v " or "> ") or "  "
-	local b = new("TextButton", {Size = UDim2.new(1,0,0,20), BackgroundColor3 = (inst == selected) and BTN or PANEL, BorderSizePixel = 0,
-		Text = string.rep("   ", depth) .. arrow .. inst.Name .. "  [" .. inst.ClassName .. "]", TextColor3 = TXTC,
-		TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.Gotham, TextSize = 12}, tree)
-	b.MouseButton1Click:Connect(function()
-		selected = inst
-		if hasKids then expanded[inst] = not expanded[inst] end
-		renderTree()
-		renderProps()
+local CAT_FIRST = {Data = 1, Appearance = 2, Behavior = 3}
+function buildPropItems(keepScroll)
+	local inst = selected
+	local items = {}
+	if inst then
+		local groups, order = {}, {}
+		for _, p in ipairs(collectProps(inst)) do
+			local ok = pcall(function() return inst[p[1]] end) -- อ่านไม่ได้ในชิ้นนี้ = ข้าม
+			if ok then
+				local g = groups[p[2]]
+				if not g then
+					g = {}
+					groups[p[2]] = g
+					order[#order + 1] = p[2]
+				end
+				g[#g + 1] = p
+			end
+		end
+		table.sort(order, function(a, b)
+			local oa, ob = CAT_FIRST[a] or 50, CAT_FIRST[b] or 50
+			if oa ~= ob then return oa < ob end
+			return a < b
+		end)
+		for _, cat in ipairs(order) do
+			local g = groups[cat]
+			table.sort(g, function(a, b)
+				if a[1] == "Name" then return b[1] ~= "Name" end
+				if b[1] == "Name" then return false end
+				return a[1] < b[1]
+			end)
+			items[#items + 1] = {kind = "cat", name = cat, count = #g}
+			if not collapsedCat[cat] then
+				for _, p in ipairs(g) do items[#items + 1] = {kind = "prop", def = p, inst = inst} end
+			end
+		end
+	end
+	propsEmpty.Visible = (inst == nil)
+	local keepY = propList.frame.CanvasPosition
+	propList:SetItems(items)
+	if keepScroll then propList.frame.CanvasPosition = keepY end
+end
+
+local function loadAPI()
+	-- 1) แคชในเครื่อง (เร็ว)
+	local hasFs = (type(isfile) == "function") and (type(readfile) == "function") and (type(writefile) == "function")
+	if hasFs then
+		local okF, exists = pcall(isfile, CACHE_FILE)
+		if okF and exists then
+			local ok, data = pcall(function() return HttpService:JSONDecode(readfile(CACHE_FILE)) end)
+			if ok and type(data) == "table" and data.Instance then return data, false end
+		end
+	end
+	-- 2) โหลดจากเน็ตครั้งแรก แล้วย่อให้เหลือเฉพาะ property ที่อ่านได้
+	local ok, raw = pcall(function() return game:HttpGet(MINI_URL) end)
+	if not ok or type(raw) ~= "string" then return nil end
+	local ok2, dump = pcall(function() return HttpService:JSONDecode(raw) end)
+	raw = nil
+	if not ok2 or type(dump) ~= "table" or not dump.Classes then return nil end
+	local comp = {}
+	for _, cls in ipairs(dump.Classes) do
+		local list = {}
+		for _, m in ipairs(cls.Members) do
+			if m.MemberType == "Property" then
+				local tags, bad = {}, false
+				for _, t in ipairs(m.Tags or {}) do
+					if type(t) == "string" then
+						tags[t] = true
+						if t == "Deprecated" or t == "Hidden" or t == "NotScriptable" then bad = true end
+					end
+				end
+				local sec = m.Security
+				local rd = (type(sec) == "table") and sec.Read or sec
+				local wr = (type(sec) == "table") and sec.Write or sec
+				if (not bad) and rd == "None" then
+					local ro = (tags.ReadOnly or wr ~= "None") and 1 or 0
+					list[#list + 1] = {m.Name, m.Category or "Other", m.ValueType.Name, m.ValueType.Category:sub(1, 1), ro}
+				end
+			end
+		end
+		comp[cls.Name] = {s = cls.Superclass, p = list}
+	end
+	dump = nil
+	if hasFs then
+		pcall(function()
+			if makefolder and not (isfolder and isfolder(CACHE_DIR)) then makefolder(CACHE_DIR) end
+			writefile(CACHE_FILE, HttpService:JSONEncode(comp))
+		end)
+	end
+	return comp, true
+end
+
+---------------- Explorer: สร้างต้นไม้ / ค้นหา ----------------
+local SERVICE_ORDER = {Workspace = 1, Players = 2, Lighting = 3, ReplicatedFirst = 4, ReplicatedStorage = 5, StarterGui = 6, StarterPack = 7, StarterPlayer = 8}
+local function sortedChildren(inst)
+	local c = sortCache[inst]
+	if c then return c end
+	c = inst:GetChildren()
+	if inst == game then
+		table.sort(c, function(a, b)
+			local oa, ob = SERVICE_ORDER[a.ClassName] or 50, SERVICE_ORDER[b.ClassName] or 50
+			if oa ~= ob then return oa < ob end
+			return a.Name:lower() < b.Name:lower()
+		end)
+	else
+		table.sort(c, function(a, b)
+			local na, nb = a.Name:lower(), b.Name:lower()
+			if na ~= nb then return na < nb end
+			return a.ClassName < b.ClassName
+		end)
+	end
+	sortCache[inst] = c
+	return c
+end
+
+function rebuildFlat()
+	local list, index = {}, {}
+	local function add(inst, depth)
+		local n = #list + 1
+		list[n] = {inst = inst, depth = depth}
+		index[inst] = n
+		if expanded[inst] then
+			local kids = sortedChildren(inst)
+			for i = 1, #kids do add(kids[i], depth + 1) end
+		end
+	end
+	local roots = sortedChildren(game)
+	for i = 1, #roots do add(roots[i], 0) end
+	flat, flatIndex = list, index
+	if not searchResults then treeList:SetItems(flat) end
+end
+
+local function parseSearch(text)
+	local checks = {}
+	for token in text:gmatch("[^|]+") do
+		token = token:match("^%s*(.-)%s*$")
+		if token ~= "" then
+			local key, val = token:match("^(%a+):%s*(.+)$")
+			key = key and key:lower()
+			if key == "class" then
+				local v = val:lower()
+				checks[#checks + 1] = function(o) return o.ClassName:lower() == v end
+			elseif key == "isa" then
+				checks[#checks + 1] = function(o)
+					local ok, r = pcall(o.IsA, o, val)
+					return ok and r
+				end
+			elseif key == "regex" or key == "re" then
+				checks[#checks + 1] = function(o)
+					local ok, r = pcall(string.find, o.Name, val)
+					return ok and r ~= nil
+				end
+			else
+				local v = token:lower()
+				checks[#checks + 1] = function(o) return o.Name:lower():find(v, 1, true) ~= nil end
+			end
+		end
+	end
+	return checks
+end
+
+local searchToken = 0
+local function setEmpty(key)
+	emptyKey = key
+	emptyExp.Text = key and T(key) or ""
+	emptyExp.Visible = key ~= nil
+end
+local function runSearch(text)
+	searchToken = searchToken + 1
+	local my = searchToken
+	if text == "" then
+		searchResults = nil
+		setEmpty(nil)
+		treeList:SetItems(flat)
+		return
+	end
+	local checks = parseSearch(text)
+	setEmpty("searching")
+	task.spawn(function()
+		local results = {}
+		local ok, desc = pcall(function() return game:GetDescendants() end)
+		if not ok then return end
+		for i = 1, #desc do
+			if my ~= searchToken then return end
+			local d = desc[i]
+			for c = 1, #checks do
+				if checks[c](d) then
+					if not d:IsDescendantOf(gui) then results[#results + 1] = {inst = d, depth = 0} end
+					break
+				end
+			end
+			if #results >= 600 then break end
+			if i % 2500 == 0 then task.wait() end
+		end
+		if my ~= searchToken then return end
+		searchResults = results
+		treeList:SetItems(results)
+		setEmpty(#results == 0 and "noResult" or nil)
 	end)
 end
 
-function renderTree()
-	clearTree()
-	local count = 0
-	local q = search.Text:lower()
-	if q ~= "" then
-		-- โหมดค้นหา: แสดงผลแบบลิสต์เรียบ
-		for _, d in ipairs(game:GetDescendants()) do
-			if d.Name:lower():find(q, 1, true) then
-				count += 1
-				addRow(d, 0)
-				if count >= 300 then break end
-			end
-		end
-		return
+local searchTick = 0
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+	clearSearch.Visible = searchBox.Text ~= ""
+	searchTick = searchTick + 1
+	local my = searchTick
+	task.delay(0.35, function()
+		if my == searchTick then runSearch(searchBox.Text) end
+	end)
+end)
+clearSearch.Activated:Connect(function() searchBox.Text = "" end)
+
+-- กางต้นไม้ไปหาชิ้นนั้น แล้วเลื่อนมาให้เห็น
+local function reveal(inst)
+	if searchBox.Text ~= "" then
+		searchBox.Text = ""
+		searchTick = searchTick + 1
+		runSearch("")
 	end
-	-- โหมดปกติ: เดินต้นไม้เฉพาะโหนดที่กางอยู่
-	local function walk(inst, depth)
-		if count >= MAX_ROWS then return end
-		count += 1
-		addRow(inst, depth)
-		if expanded[inst] then
-			for _, c in ipairs(inst:GetChildren()) do walk(c, depth + 1) end
-		end
+	local par = inst.Parent
+	while par and par ~= game do
+		expanded[par] = true
+		par = par.Parent
 	end
-	for _, svc in ipairs(game:GetChildren()) do walk(svc, 0) end
+	rebuildFlat()
+	local idx = flatIndex[inst]
+	if idx then treeList:ScrollTo(idx, true) end
 end
 
----------------- ข้อความ / ปุ่ม ----------------
-local function applyLang()
-	title.Text = L("title")
-	langBtn.Text = LANG
-	search.PlaceholderText = L("search")
-	copyBtn.Text, delBtn.Text, refBtn.Text = L("copy"), L("del"), L("refresh")
-	expTreeBtn.Text, expPropBtn.Text = L("exptree"), L("expprops")
-	renderProps()
+function toggleExpand(inst)
+	if searchResults then return end
+	expanded[inst] = not expanded[inst] or nil
+	for _, r in ipairs(treeList.pool) do
+		if r.node and r.node.inst == inst then
+			tween(r.arrow, 0.15, {Rotation = expanded[inst] and 90 or 0})
+		end
+	end
+	rebuildFlat()
 end
 
-langBtn.MouseButton1Click:Connect(function() LANG = (LANG == "TH") and "EN" or "TH"; applyLang() end)
-closeBtn.MouseButton1Click:Connect(function() gui:Destroy() end)
-refBtn.MouseButton1Click:Connect(function() renderTree(); renderProps() end)
-search:GetPropertyChangedSignal("Text"):Connect(renderTree)
+function onTreeTap(node)
+	local inst = node.inst
+	if inst == selected then
+		-- แตะชิ้นที่เลือกอยู่อีกครั้ง = กาง/พับ
+		if (not searchResults) and inst:FindFirstChildWhichIsA("Instance") then toggleExpand(inst) end
+	else
+		setSelected(inst, false, false)
+	end
+end
 
-copyBtn.MouseButton1Click:Connect(function()
-	if not selected then return end
-	local path = "game." .. selected:GetFullName()
+---------------- เลือกชิ้นงาน ----------------
+local function pathOf(inst)
+	local chain = {}
+	local cur = inst
+	while cur and cur ~= game do
+		table.insert(chain, 1, cur)
+		cur = cur.Parent
+	end
+	if #chain == 0 then return "game" end
+	local reserved = {["and"] = 1, ["break"] = 1, ["do"] = 1, ["else"] = 1, ["elseif"] = 1, ["end"] = 1, ["false"] = 1, ["for"] = 1,
+		["function"] = 1, ["if"] = 1, ["in"] = 1, ["local"] = 1, ["nil"] = 1, ["not"] = 1, ["or"] = 1, ["repeat"] = 1,
+		["return"] = 1, ["then"] = 1, ["true"] = 1, ["until"] = 1, ["while"] = 1}
+	local s
+	local okSvc = pcall(function() return game:GetService(chain[1].ClassName) end)
+	if okSvc then
+		s = 'game:GetService("' .. chain[1].ClassName .. '")'
+	else
+		s = "game[" .. string.format("%q", chain[1].Name) .. "]"
+	end
+	for i = 2, #chain do
+		local n = chain[i].Name
+		if n:match("^[%a_][%w_]*$") and not reserved[n] then
+			s = s .. "." .. n
+		else
+			s = s .. "[" .. string.format("%q", n) .. "]"
+		end
+	end
+	return s
+end
+
+function updateHeader()
+	if not selected then
+		propsName.Text = T("nosel")
+		propsSub.Text = ""
+	else
+		propsName.Text = selected.Name
+		propsSub.Text = selected.ClassName .. "  -  " .. selected:GetFullName()
+	end
+end
+
+-- inst = ชิ้นที่เลือก, doReveal = กางต้นไม้ไปหา, toProps = (โหมดแท็บ) สลับไปแท็บ Properties
+function setSelected(inst, doReveal, toProps)
+	if ancestryConn then ancestryConn:Disconnect() ancestryConn = nil end
+	selected = inst
+	pcall(function() box.Adornee = inst end) -- ชิ้นที่ไม่มีตำแหน่ง (เช่น Folder) จะไม่มีกรอบ
+	if inst then
+		ancestryConn = inst.AncestryChanged:Connect(function(_, parent)
+			if not parent then setSelected(nil, false, false) end
+		end)
+	end
+	updateHeader()
+	buildPropItems(false)
+	propList.frame.CanvasPosition = Vector2.new(0, 0)
+	treeList:Invalidate()
+	if inst and doReveal then reveal(inst) end
+	if inst and toProps and mode == "tabs" then setTab("props", true) end
+	-- ปุ่มคำสั่งจางลงเมื่อไม่ได้เลือกอะไร
+	genv.X2ZU_DEX_SEL = inst ~= nil
+end
+
+---------------- Modal (เลือกค่า / ยืนยัน) ----------------
+local modal = mk("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Visible = false, Active = true, ZIndex = 40}, dock)
+local modalBg = mk("TextButton", {Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 40}, modal)
+local card = mk("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0, 260, 0, 160), BackgroundColor3 = C.bg, BorderSizePixel = 0, Active = true, ZIndex = 41}, modal)
+corner(card, 12)
+stroke(card, C.border, 1, 0)
+local cardScale = Instance.new("UIScale")
+cardScale.Parent = card
+local modalToken = 0
+local function closeModal()
+	modalToken = modalToken + 1
+	local my = modalToken
+	tween(modalBg, 0.15, {BackgroundTransparency = 1})
+	tween(cardScale, 0.15, {Scale = 0.92})
+	task.delay(0.16, function()
+		if my == modalToken then modal.Visible = false end
+	end)
+end
+local function openModal(w, h, builder)
+	modalToken = modalToken + 1
+	for _, ch in ipairs(card:GetChildren()) do
+		if not (ch:IsA("UICorner") or ch:IsA("UIStroke") or ch:IsA("UIScale")) then ch:Destroy() end
+	end
+	card.Size = UDim2.new(0, w, 0, h)
+	builder(card)
+	modal.Visible = true
+	modalBg.BackgroundTransparency = 1
+	cardScale.Scale = 0.92
+	tween(modalBg, 0.18, {BackgroundTransparency = 0.45})
+	tween(cardScale, 0.22, {Scale = 1}, Enum.EasingStyle.Back)
+end
+modalBg.Activated:Connect(closeModal)
+
+function openPicker(title, opts, current, onPick)
+	local h = math.min(320, dock.AbsoluteSize.Y - 60)
+	openModal(math.min(280, dockW - 30), math.max(160, h), function(c)
+		mk("TextLabel", {Position = UDim2.new(0, 14, 0, 8), Size = UDim2.new(1, -28, 0, 28), BackgroundTransparency = 1, Text = title, Font = FONT_B, TextSize = 14,
+			TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 42}, c)
+		local sf = mk("ScrollingFrame", {Position = UDim2.new(0, 6, 0, 40), Size = UDim2.new(1, -12, 1, -48), BackgroundTransparency = 1, BorderSizePixel = 0,
+			ScrollBarThickness = 3, CanvasSize = UDim2.new(0, 0, 0, #opts * 34), ZIndex = 42}, c)
+		for i, opt in ipairs(opts) do
+			local isCur = (opt.value == current)
+			local b = mk("TextButton", {Position = UDim2.new(0, 0, 0, (i - 1) * 34), Size = UDim2.new(1, -4, 0, 32), BackgroundColor3 = isCur and C.accent or C.panel,
+				BackgroundTransparency = isCur and 0.6 or 0.4, Text = opt.label, Font = FONT, TextSize = 13, TextColor3 = C.text, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 43}, sf)
+			corner(b, 8)
+			b.Activated:Connect(function()
+				closeModal()
+				onPick(opt)
+			end)
+		end
+	end)
+end
+
+function openConfirm(message, yesKey, onYes)
+	openModal(math.min(270, dockW - 30), 170, function(c)
+		mk("TextLabel", {Position = UDim2.new(0, 16, 0, 14), Size = UDim2.new(1, -32, 1, -74), BackgroundTransparency = 1, Text = message, Font = FONT, TextSize = 14,
+			TextColor3 = C.text, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 42}, c)
+		local no = mk("TextButton", {Position = UDim2.new(0, 14, 1, -52), Size = UDim2.new(0.5, -20, 0, 38), BackgroundColor3 = C.hover, Text = T("no"), Font = FONT_B,
+			TextSize = 13, TextColor3 = C.text, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 42}, c)
+		corner(no, 10)
+		local yes = mk("TextButton", {Position = UDim2.new(0.5, 6, 1, -52), Size = UDim2.new(0.5, -20, 0, 38), BackgroundColor3 = C.danger, Text = T(yesKey), Font = FONT_B,
+			TextSize = 13, TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 42}, c)
+		corner(yes, 10)
+		no.Activated:Connect(closeModal)
+		yes.Activated:Connect(function()
+			closeModal()
+			onYes()
+		end)
+	end)
+end
+
+---------------- Toast (แจ้งเตือนสั้นๆ) ----------------
+local toastL = mk("TextLabel", {
+	AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, HEADER + 8), Size = UDim2.new(0, 0, 0, 30),
+	AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = C.header, BackgroundTransparency = 1, TextTransparency = 1,
+	Font = FONT, TextSize = 13, TextColor3 = C.text, Text = "", BorderSizePixel = 0, ZIndex = 60,
+}, dock)
+corner(toastL, 15)
+pad(toastL, 16)
+local toastStroke = stroke(toastL, C.accent, 1, 1)
+local toastToken = 0
+function toast(msg)
+	toastToken = toastToken + 1
+	local my = toastToken
+	toastL.Text = msg
+	tween(toastL, 0.18, {BackgroundTransparency = 0.05, TextTransparency = 0})
+	tween(toastStroke, 0.18, {Transparency = 0.3})
+	task.delay(1.8, function()
+		if my == toastToken then
+			tween(toastL, 0.3, {BackgroundTransparency = 1, TextTransparency = 1})
+			tween(toastStroke, 0.3, {Transparency = 1})
+		end
+	end)
+end
+
+---------------- คำสั่ง (ปุ่มด้านล่าง) ----------------
+local function needSel()
+	if not selected then toast(T("needSel")) return nil end
+	return selected
+end
+
+local function sizeOf(t)
+	if t:IsA("Model") then return t:GetExtentsSize() end
+	return t.Size
+end
+
+local function tpToSelected()
+	local t = needSel()
+	if not t then return end
+	if not t:IsA("PVInstance") then toast(T("noPV")) return end
+	local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+	if not root then toast(T("noChar")) return end
+	local top = t:GetPivot().Position + Vector3.new(0, sizeOf(t).Y / 2 + 3, 0) -- ยืนเหนือชิ้นที่เลือก 3 studs
+	root.CFrame = CFrame.new(top)
+	root.AssemblyLinearVelocity = Vector3.zero
+	toast(T("tpDone"))
+end
+
+local function cloneSelected()
+	local t = needSel()
+	if not t then return end
+	local ok, c = pcall(function() return t:Clone() end)
+	if not ok or not c then toast(T("cloneFail")) return end
+	if t:IsA("PVInstance") then
+		-- วางข้างๆ ตามแกน X ของโลก จะได้เห็นว่ามีสำเนาแล้ว
+		pcall(function() c:PivotTo(t:GetPivot() + Vector3.new(sizeOf(t).X + 1, 0, 0)) end)
+	end
+	c.Parent = t.Parent
+	sortCache[t.Parent] = nil
+	setSelected(c, true, false)
+	toast(T("cloned"))
+end
+
+local function copyPath()
+	local t = needSel()
+	if not t then return end
 	if setclipboard then
-		setclipboard(path)
-		copyBtn.Text = L("copied")
+		setclipboard(pathOf(t))
+		toast(T("copied"))
 	else
-		copyBtn.Text = L("noclip")
+		toast(T("noClip"))
 	end
-	task.delay(1.2, function() copyBtn.Text = L("copy") end)
-end)
-
-delBtn.MouseButton1Click:Connect(function()
-	if selected then
-		pcall(function() selected:Destroy() end)
-		selected = nil
-		renderTree(); renderProps()
-	end
-end)
-
----------------- Export ลง workspace ----------------
-local FOLDER = "MiniDex"
-
--- เขียนไฟล์ + แจ้งผลบนปุ่ม (btn) / ถ้า executor ไม่มี writefile จะบอกในปุ่ม
-local function saveFile(btn, labelKey, name, content)
-	if not writefile then
-		btn.Text = L("nofs")
-	else
-		pcall(function() if makefolder and not (isfolder and isfolder(FOLDER)) then makefolder(FOLDER) end end)
-		local ok = pcall(writefile, FOLDER .. "/" .. name, content)
-		btn.Text = ok and L("exported") or L("nofs")
-	end
-	task.delay(1.5, function() btn.Text = L(labelKey) end)
 end
 
--- export tree: dump ลูกหลานของที่เลือก (ไม่เลือก = ทั้งเกม) ลึกสุด 12 ชั้น สูงสุด 20000 บรรทัด
-expTreeBtn.MouseButton1Click:Connect(function()
-	local lines, n = {}, 0
-	local function walk(inst, depth)
-		if n >= 20000 or depth > 12 then return end
-		n += 1
-		lines[#lines+1] = string.rep("  ", depth) .. inst.Name .. " [" .. inst.ClassName .. "]"
-		for _, c in ipairs(inst:GetChildren()) do walk(c, depth + 1) end
+local function deleteSelected()
+	local t = needSel()
+	if not t then return end
+	openConfirm(string.format(T("confirmDel"), t.Name), "yes", function()
+		if selected == t then setSelected(nil, false, false) end
+		local par = t.Parent
+		pcall(function() t:Destroy() end)
+		if par then sortCache[par] = nil end
+		rebuildFlat()
+		toast(T("deleted"))
+	end)
+end
+
+local function refreshAll()
+	for k in pairs(sortCache) do sortCache[k] = nil end
+	rebuildFlat()
+	buildPropItems(true)
+end
+
+---------------- แถบปุ่มด้านล่าง ----------------
+local actions = mk("Frame", {Position = UDim2.new(0, 0, 1, -ACT), Size = UDim2.new(1, 0, 0, ACT), BackgroundColor3 = C.header, BorderSizePixel = 0}, dock)
+local actBtns = {}
+local function actButton(i, n, key, color, cb)
+	local b = mk("TextButton", {
+		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new((i - 1) / n, 5, 0.5, 0), Size = UDim2.new(1 / n, -7, 0, 34),
+		BackgroundColor3 = color, AutoButtonColor = false, Text = "", Font = FONT_B, TextSize = 12, TextColor3 = C.text, BorderSizePixel = 0,
+	}, actions)
+	corner(b, 9)
+	bind(b, "Text", key)
+	b.MouseButton1Down:Connect(function() tween(b, 0.08, {BackgroundTransparency = 0.4}) end)
+	local function up() tween(b, 0.18, {BackgroundTransparency = 0}) end
+	b.MouseButton1Up:Connect(up)
+	b.MouseLeave:Connect(up)
+	b.Activated:Connect(cb)
+	actBtns[#actBtns + 1] = b
+	return b
+end
+actButton(1, 6, "tp", C.tpBtn, tpToSelected)
+actButton(2, 6, "clone", C.hover, cloneSelected)
+actButton(3, 6, "path", C.hover, copyPath)
+actButton(4, 6, "del", C.danger, deleteSelected)
+actButton(5, 6, "clear", C.hover, function() setSelected(nil, false, false) end)
+actButton(6, 6, "refresh", C.hover, refreshAll)
+
+---------------- Splitter (ลากปรับสัดส่วนในโหมดแบ่งจอ) ----------------
+local split = mk("TextButton", {Size = UDim2.new(1, 0, 0, SPLIT), BackgroundColor3 = C.header, Text = "", AutoButtonColor = false, BorderSizePixel = 0}, dock)
+local grip = mk("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.fromOffset(44, 4), BackgroundColor3 = C.border, BorderSizePixel = 0}, split)
+corner(grip, 2)
+local dragging, dragStartY, dragStartRatio = false, 0, 0.5
+split.InputBegan:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+		dragging, dragStartY, dragStartRatio = true, i.Position.Y, ratio
+		tween(grip, 0.12, {BackgroundColor3 = C.accent})
 	end
-	walk(selected or game, 0)
-	local safe = ((selected and selected.Name) or "game"):gsub("[^%w_]", "_")
-	saveFile(expTreeBtn, "exptree", "tree_" .. safe .. ".txt", table.concat(lines, "\n"))
+end)
+conns[#conns + 1] = UIS.InputChanged:Connect(function(i)
+	if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+		local body = dock.AbsoluteSize.Y - HEADER - ACT - SPLIT
+		if body > 0 then
+			ratio = math.clamp(dragStartRatio + (i.Position.Y - dragStartY) / body, 0.2, 0.8)
+			layout()
+		end
+	end
+end)
+conns[#conns + 1] = UIS.InputEnded:Connect(function(i)
+	if dragging and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
+		dragging = false
+		tween(grip, 0.15, {BackgroundColor3 = C.border})
+	end
 end)
 
--- export props: เซฟค่า property ของที่เลือกทั้งหมดใน PROP_LIST
-expPropBtn.MouseButton1Click:Connect(function()
-	if not selected then return end
-	local lines = {"path: game." .. selected:GetFullName()}
-	for _, p in ipairs(PROP_LIST) do
-		local ok, v = pcall(function() return selected[p] end)
-		if ok then lines[#lines+1] = p .. " = " .. tostring(v) end
+---------------- จัดวางแผง (แบ่งจอ / แท็บ) ----------------
+function layout()
+	local W, H = dock.AbsoluteSize.X, dock.AbsoluteSize.Y
+	if W == 0 or H == 0 then return end
+	local region = H - HEADER - ACT
+	mode = (H >= 540) and "split" or "tabs"
+	tabBar.Visible = (mode == "tabs")
+	split.Visible = (mode == "split")
+	if mode == "tabs" then
+		local top, h = HEADER + TAB, region - TAB
+		explorer.Position = UDim2.new(0, tab == "explorer" and 0 or -W, 0, top)
+		explorer.Size = UDim2.new(1, 0, 0, h)
+		props.Position = UDim2.new(0, tab == "props" and 0 or W, 0, top)
+		props.Size = UDim2.new(1, 0, 0, h)
+	else
+		local body = region - SPLIT
+		local eh = math.floor(body * ratio)
+		explorer.Position = UDim2.new(0, 0, 0, HEADER)
+		explorer.Size = UDim2.new(1, 0, 0, eh)
+		split.Position = UDim2.new(0, 0, 0, HEADER + eh)
+		props.Position = UDim2.new(0, 0, 0, HEADER + eh + SPLIT)
+		props.Size = UDim2.new(1, 0, 0, body - eh)
 	end
-	local safe = selected.Name:gsub("[^%w_]", "_")
-	saveFile(expPropBtn, "expprops", "props_" .. safe .. ".txt", table.concat(lines, "\n"))
+end
+dock:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+
+function setTab(name, animate)
+	tab = name
+	tween(tabLine, animate and 0.25 or 0, {Position = UDim2.new(name == "props" and 0.5 or 0, 0, 1, -2)}, Enum.EasingStyle.Quint)
+	tween(tabExpBtn, 0.2, {TextColor3 = name == "explorer" and C.text or C.sub})
+	tween(tabPropBtn, 0.2, {TextColor3 = name == "props" and C.text or C.sub})
+	if mode == "tabs" then
+		local W = dock.AbsoluteSize.X
+		local t = animate and 0.28 or 0
+		tween(explorer, t, {Position = UDim2.new(0, name == "explorer" and 0 or -W, 0, explorer.Position.Y.Offset)}, Enum.EasingStyle.Quint)
+		tween(props, t, {Position = UDim2.new(0, name == "props" and 0 or W, 0, props.Position.Y.Offset)}, Enum.EasingStyle.Quint)
+	end
+end
+tabExpBtn.Activated:Connect(function() setTab("explorer", true) end)
+tabPropBtn.Activated:Connect(function() setTab("props", true) end)
+
+---------------- ซ่อน / แสดงแผง ----------------
+function setDock(show)
+	dockShown = show
+	local w = dock.AbsoluteSize.X
+	tween(dock, 0.32, {Position = show and UDim2.new(1, 0, 0, 0) or UDim2.new(1, w + 12, 0, 0)}, Enum.EasingStyle.Quint)
+	tween(toggleBtn, 0.32, {Position = show and UDim2.new(1, -(w + 10), 0.5, 0) or UDim2.new(1, -10, 0.5, 0)}, Enum.EasingStyle.Quint)
+	if show then dirty = true end
+end
+toggleBtn.Activated:Connect(function() setDock(not dockShown) end)
+hideBtn.Activated:Connect(function() setDock(false) end)
+
+-- จอหมุน/ขนาดเปลี่ยน -> ปรับความกว้างแผง
+do
+	local cam = workspace.CurrentCamera
+	if cam then
+		conns[#conns + 1] = cam:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+			dockW = dockWidth()
+			dock.Size = UDim2.new(0, dockW, 1, 0)
+			if dockShown then
+				toggleBtn.Position = UDim2.new(1, -(dockW + 10), 0.5, 0)
+			else
+				dock.Position = UDim2.new(1, dockW + 12, 0, 0)
+			end
+			layout()
+		end)
+	end
+end
+
+---------------- สลับภาษา ----------------
+local function applyLang()
+	for _, b in ipairs(langBinds) do b[1][b[2]] = T(b[3]) end
+	langBtn.Text = LANG
+	apiLabel.Text = T(apiKey)
+	if emptyKey then emptyExp.Text = T(emptyKey) end
+	updateHeader()
+end
+langBtn.Activated:Connect(function()
+	LANG = (LANG == "TH") and "EN" or "TH"
+	genv.X2ZU_LANG = LANG
+	applyLang()
 end)
 
-applyLang()
-renderTree()
+---------------- เลือกของในเกมด้วยการแตะ ----------------
+-- ยิง ray จากตำแหน่งที่แตะ/คลิก แล้วเลือกชิ้นแรกที่โดน
+local function pick(pos)
+	local cam = workspace.CurrentCamera
+	if not cam then return end
+	local ray = cam:ScreenPointToRay(pos.X, pos.Y)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = {LP.Character} -- ไม่เลือกตัวเอง
+	local res = workspace:Raycast(ray.Origin, ray.Direction * 5000, params)
+	if not res or not res.Instance then return end
+	local target = res.Instance
+	if target:IsA("Terrain") then toast(T("terrain")) return end
+	if wholeModel then target = target:FindFirstAncestorOfClass("Model") or target end
+	setSelected(target, true, true)
+end
+
+local function isTap(i)
+	return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
+end
+-- เลือกตอน "ปล่อย" และต้องขยับน้อยกว่า 12px (กันเวลาหมุนกล้อง)
+-- แตะโดนแผง/ปุ่ม UI จะถูกกินอินพุต (gameProcessed) ไม่ไปเลือกของข้างหลัง
+local downPos
+conns[#conns + 1] = UIS.InputBegan:Connect(function(i, gp)
+	if gp or not isTap(i) then return end
+	downPos = Vector2.new(i.Position.X, i.Position.Y)
+end)
+conns[#conns + 1] = UIS.InputEnded:Connect(function(i)
+	if not downPos or not isTap(i) then return end
+	local start = downPos
+	downPos = nil
+	if not pickEnabled then return end
+	local now = Vector2.new(i.Position.X, i.Position.Y)
+	if (now - start).Magnitude > 12 then return end
+	pick(now)
+end)
+
+---------------- ติดตามเกมเปลี่ยน + อัปเดตค่าสด ----------------
+conns[#conns + 1] = game.DescendantAdded:Connect(function(d)
+	local p = d.Parent
+	if p then sortCache[p] = nil end
+	dirty = true
+end)
+conns[#conns + 1] = game.DescendantRemoving:Connect(function(d)
+	local p = d.Parent
+	if p then sortCache[p] = nil end
+	dirty = true
+end)
+
+local acc = 0
+conns[#conns + 1] = RunService.Heartbeat:Connect(function(dt)
+	acc = acc + dt
+	if acc < 0.35 then return end
+	acc = 0
+	if not dockShown then return end
+	if dirty then
+		dirty = false
+		rebuildFlat()
+	end
+	-- ชื่อในต้นไม้ (เกมอาจเปลี่ยนชื่อ)
+	for _, r in ipairs(treeList.pool) do
+		if r.node and r.root.Visible and r.nameL.Text ~= r.node.inst.Name then r.nameL.Text = r.node.inst.Name end
+	end
+	if selected and propsName.Text ~= selected.Name then updateHeader() end
+	-- ค่า property (ข้ามถ้าแท็บ Properties ไม่ได้เปิดอยู่)
+	if mode == "split" or tab == "props" then
+		for _, r in ipairs(propList.pool) do
+			if r.item and r.root.Visible then refreshRowValue(r) end
+		end
+	end
+end)
+
+---------------- เก็บกวาดตอนรันซ้ำ ----------------
+genv.X2ZU_DEX_CLEANUP = function()
+	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+	if ancestryConn then pcall(function() ancestryConn:Disconnect() end) end
+	pcall(function() gui:Destroy() end)
+end
+
+---------------- เริ่มทำงาน ----------------
+apiLabel.Text = T(apiKey)
+updateHeader()
+layout()
+setTab("explorer", false)
+expanded[workspace] = true
+rebuildFlat()
+buildPropItems(false)
+task.defer(layout)
+
+-- โหลด API ใน background (ไม่บล็อก UI)
+task.spawn(function()
+	local data, fresh = loadAPI()
+	if data then
+		API = data
+		apiKey = "apiReady"
+		if fresh then toast(T("loadedFresh")) end
+		if selected then buildPropItems(true) end
+	else
+		apiKey = "apiLimited"
+	end
+	apiLabel.Text = T(apiKey)
+end)
