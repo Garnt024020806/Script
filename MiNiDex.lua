@@ -181,7 +181,7 @@ local dockW = dockWidth()
 -- forward declare (ฟังก์ชันที่เรียกข้ามกัน)
 local treeList, propList
 local setSelected, rebuildFlat, buildPropItems, updateHeader, refreshRowValue
-local toast, openPicker, openConfirm, layout, setTab, setDock
+local toast, openPicker, openConfirm, layout, setTab, setDock, copyPath
 
 ---------------- Dock (แผงขวาแบบ Dex) ----------------
 local dock = mk("Frame", {
@@ -467,6 +467,10 @@ local function bindTreeRowEvents(row)
 	row.root.Activated:Connect(function()
 		if row.node then onTreeTap(row.node) end
 	end)
+	-- คลิกขวา = คัดลอก Path ของแถวนั้นทันที
+	row.root.MouseButton2Click:Connect(function()
+		if row.node then copyPath(row.node.inst) end
+	end)
 	row.arrow.Activated:Connect(function()
 		if row.node then toggleExpand(row.node.inst) end
 	end)
@@ -494,9 +498,19 @@ local propsName = mk("TextLabel", {
 	TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = "",
 }, propsHead)
 local propsSub = mk("TextLabel", {
-	Position = UDim2.new(0, 12, 0, 25), Size = UDim2.new(1, -24, 0, 16), BackgroundTransparency = 1, Font = FONT, TextSize = 11,
+	Position = UDim2.new(0, 12, 0, 25), Size = UDim2.new(1, -74, 0, 16), BackgroundTransparency = 1, Font = FONT, TextSize = 11,
 	TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = "",
 }, propsHead)
+-- ปุ่มคัดลอก Path ของชิ้นที่เลือก (อยู่ข้างชื่อในหัว Properties)
+local propsPathBtn = mk("TextButton", {
+	AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 24), Size = UDim2.fromOffset(50, 18),
+	BackgroundColor3 = C.hover, BackgroundTransparency = 0.35, AutoButtonColor = false, Font = FONT_B, TextSize = 11,
+	TextColor3 = C.accent, Text = "", BorderSizePixel = 0, Visible = false,
+}, propsHead)
+corner(propsPathBtn, 6)
+bind(propsPathBtn, "Text", "path")
+propsPathBtn.MouseEnter:Connect(function() tween(propsPathBtn, 0.12, {BackgroundColor3 = C.accent, TextColor3 = Color3.new(1, 1, 1)}) end)
+propsPathBtn.MouseLeave:Connect(function() tween(propsPathBtn, 0.15, {BackgroundColor3 = C.hover, TextColor3 = C.accent}) end)
 
 -- ตัวช่วยฟอร์แมต / แปลงค่า property
 local function fmtNum(n)
@@ -1132,6 +1146,7 @@ local function pathOf(inst)
 end
 
 function updateHeader()
+	propsPathBtn.Visible = selected ~= nil
 	if not selected then
 		propsName.Text = T("nosel")
 		propsSub.Text = ""
@@ -1139,6 +1154,17 @@ function updateHeader()
 		propsName.Text = selected.Name
 		propsSub.Text = selected.ClassName .. "  -  " .. selected:GetFullName()
 	end
+end
+
+-- tween ตอนเลือก: กรอบวิ่งเข้าหาชิ้นงาน + หัว Properties กะพริบเบาๆ
+local function playSelectFx()
+	if not selected then return end
+	box.LineThickness = 0.12
+	box.SurfaceTransparency = 1
+	box.Color3 = Color3.fromRGB(130, 210, 255)
+	tween(box, 0.35, {LineThickness = 0.06, SurfaceTransparency = 0.85, Color3 = C.accent}, Enum.EasingStyle.Quint)
+	tween(propsHead, 0.25, {BackgroundColor3 = C.hover})
+	task.delay(0.25, function() tween(propsHead, 0.45, {BackgroundColor3 = C.panel}) end)
 end
 
 -- inst = ชิ้นที่เลือก, doReveal = กางต้นไม้ไปหา, toProps = (โหมดแท็บ) สลับไปแท็บ Properties
@@ -1153,8 +1179,9 @@ function setSelected(inst, doReveal, toProps)
 	end
 	updateHeader()
 	buildPropItems(false)
-	propList.frame.CanvasPosition = Vector2.new(0, 0)
+	tween(propList.frame, 0.2, {CanvasPosition = Vector2.new(0, 0)}, Enum.EasingStyle.Quad)
 	treeList:Invalidate()
+	if inst then playSelectFx() end
 	if inst and doReveal then reveal(inst) end
 	if inst and toProps and mode == "tabs" then setTab("props", true) end
 	-- ปุ่มคำสั่งจางลงเมื่อไม่ได้เลือกอะไร
@@ -1294,16 +1321,24 @@ local function cloneSelected()
 	toast(T("cloned"))
 end
 
-local function copyPath()
-	local t = needSel()
+-- คัดลอกข้อความ: ลองทุกฟังก์ชันคลิปบอร์ดที่ executor มี
+local function copyText(text)
+	if type(setclipboard) == "function" then pcall(setclipboard, text) return true end
+	if type(writeclipboard) == "function" then pcall(writeclipboard, text) return true end
+	if type(toclipboard) == "function" then pcall(toclipboard, text) return true end
+	return false
+end
+
+copyPath = function(target)
+	local t = target or needSel()
 	if not t then return end
-	if setclipboard then
-		setclipboard(pathOf(t))
+	if copyText(pathOf(t)) then
 		toast(T("copied"))
 	else
-		toast(T("noClip"))
+		oast(T("noClip"))
 	end
 end
+propsPathBtn.Activated:Connect(function() copyPath() end)
 
 local function deleteSelected()
 	local t = needSel()
