@@ -1,8 +1,8 @@
 --[[
   Dex Lite (TH/EN) - UI สไตล์ Dark Dex เขียนเอง ไม่พึ่ง UI library ภายนอก
   - แผง Explorer (ต้นไม้ + ค้นหา) และ Properties ครบตาม API จริงของ Roblox
-  - แตะ/คลิกของในเกม -> กรอบสีฟ้า + เปิดต้นไม้ไปที่ชิ้นนั้นให้เอง
-  - ปุ่ม: วาร์ปไปหา / Clone / คัดลอก Path / ลบ / ล้างการเลือก / รีเฟรช
+  - แตะ/คลิกของในเกม -> ไฮไลต์สีฟ้าแบบ ESP (เห็นทะลุกำแพง) + เปิดต้นไม้ไปที่ชิ้นนั้นให้เอง
+  - ปุ่ม: วาร์ปไปหา / Tween ไปหา / Clone / คัดลอก Path / ลบ / ล้างการเลือก / รีเฟรช
   - ค้นหา: ชื่อ | class:Part | isa:BasePart | regex:^Ore  (คั่นหลายคำด้วย |)
   - มือถือ: จอเตี้ยจะเปลี่ยนเป็นโหมดแท็บ (Explorer / Properties) ปัดสลับได้
   - ปุ่ม DEX ลอยข้างแผง กดเพื่อซ่อน/แสดง
@@ -30,7 +30,8 @@ local CACHE_DIR = "X2ZU_Dex"
 local CACHE_FILE = "X2ZU_Dex/props_v1.json"
 local TREE_ROW = 30      -- ความสูงแถวในต้นไม้
 local PROP_ROW = 32      -- ความสูงแถว property
-local HEADER, ACT, SPLIT, TAB = 38, 46, 14, 32
+local HEADER, ACT, SPLIT, TAB = 38, 84, 14, 32 -- ACT = แถบปุ่มล่าง (2 แถว)
+local TWEEN_SPEED = 60   -- ความเร็วตอน Tween ไปหา (studs/วินาที) โดนดึงกลับให้ลดลง
 
 ---------------- ภาษา / Language ----------------
 local LANG = genv.X2ZU_LANG or "TH" -- "TH" หรือ "EN"
@@ -41,10 +42,11 @@ local TXT = {
 		tabExp = "Explorer", tabProps = "Properties",
 		expTitle = "EXPLORER", search = "ค้นหา  (ชื่อ | class:Part | isa:BasePart)",
 		nosel = "ยังไม่ได้เลือกอะไร", propsEmpty = "แตะของในเกม หรือเลือกใน Explorer\nเพื่อดู Properties",
-		tp = "วาร์ป", clone = "โคลน", path = "Path", del = "ลบ", clear = "ล้าง", refresh = "รีเฟรช",
+		tp = "วาร์ป", clone = "โคลน", path = "Copy Path", tween = "Tween", del = "ลบ", clear = "ล้าง", refresh = "รีเฟรช",
 		confirmDel = "ลบ \"%s\" ออกจากเกม?\n(ลบเฉพาะฝั่งเรา เซิร์ฟเวอร์ไม่รู้)",
 		yes = "ลบเลย", no = "ยกเลิก", pickValue = "เลือกค่า",
 		needSel = "ยังไม่ได้เลือกอะไร", noChar = "ไม่เจอตัวละคร", noClip = "ไม่รองรับ setclipboard",
+		tweening = "กำลังไป... กด Tween อีกทีเพื่อหยุด", tweenStop = "หยุดแล้ว", tweenDone = "ถึงแล้ว",
 		copied = "คัดลอก Path แล้ว", cloned = "Clone แล้ว", cloneFail = "Clone ไม่ได้",
 		deleted = "ลบแล้ว", tpDone = "วาร์ปแล้ว", noPV = "ชิ้นนี้ไม่มีตำแหน่งให้วาร์ป",
 		terrain = "เลือก Terrain ไม่ได้", editFail = "แก้ค่าไม่ได้ / รูปแบบผิด",
@@ -57,10 +59,11 @@ local TXT = {
 		tabExp = "Explorer", tabProps = "Properties",
 		expTitle = "EXPLORER", search = "Search  (name | class:Part | isa:BasePart)",
 		nosel = "Nothing selected", propsEmpty = "Tap something in the game or pick one\nin Explorer to see its Properties",
-		tp = "TP", clone = "Clone", path = "Path", del = "Delete", clear = "Clear", refresh = "Refresh",
+		tp = "TP", clone = "Clone", path = "Copy Path", tween = "Tween", del = "Delete", clear = "Clear", refresh = "Refresh",
 		confirmDel = "Delete \"%s\" from the game?\n(Client-side only, the server won't know)",
 		yes = "Delete", no = "Cancel", pickValue = "Choose value",
 		needSel = "Nothing selected", noChar = "Character not found", noClip = "setclipboard not supported",
+		tweening = "Moving... press Tween again to stop", tweenStop = "Stopped", tweenDone = "Arrived",
 		copied = "Path copied", cloned = "Cloned", cloneFail = "Can't clone this",
 		deleted = "Deleted", tpDone = "Teleported", noPV = "This item has no position to teleport to",
 		terrain = "Can't select Terrain", editFail = "Can't set value / bad format",
@@ -137,6 +140,7 @@ end
 local selected = nil           -- ชิ้นที่เลือกอยู่
 local pickEnabled = true       -- โหมดแตะเลือกในเกม
 local wholeModel = false       -- เลือกทั้ง Model
+local pickUi = false           -- แตะ UI บนจอเพื่อเลือก
 local expanded = {}            -- instance ที่กางอยู่ในต้นไม้
 local sortCache = setmetatable({}, {__mode = "k"}) -- cache ลูกที่เรียงแล้ว
 local flat, flatIndex = {}, {} -- รายการแถวของต้นไม้ (แบนแล้ว)
@@ -162,14 +166,36 @@ gui.DisplayOrder = 50
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 safeParent(gui)
 
--- กรอบสีฟ้าครอบชิ้นที่เลือก
-local box = Instance.new("SelectionBox")
+-- ไฮไลต์แบบ ESP คลุมทั้งชิ้น/ทั้ง Model ที่เลือก
+local box = Instance.new("Highlight")
 box.Name = "X2ZU_SelectBox"
-box.Color3 = C.accent
-box.SurfaceColor3 = C.accent
-box.LineThickness = 0.06
-box.SurfaceTransparency = 0.85
-box.Parent = gui
+box.FillColor = C.accent
+box.OutlineColor = C.accent
+box.FillTransparency = 0.6
+box.OutlineTransparency = 0
+box.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop -- เห็นทะลุกำแพง
+box.Enabled = false
+-- Highlight ไม่ใช่ UI เลยวางนอก ScreenGui (CoreGui ไม่ได้ก็ใส่ใน workspace)
+pcall(function() box.Parent = CoreGui end)
+if not box.Parent then box.Parent = workspace end
+
+-- กรอบสีฟ้าครอบ UI ที่เลือก (Highlight ใช้กับ UI ไม่ได้ เลยวาด Frame ทับ)
+local uiBox = mk("Frame", {Name = "X2ZU_UiBox", BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, ZIndex = 100}, gui)
+stroke(uiBox, C.accent, 2)
+-- อัปเดตทุกเฟรม กรอบจะได้ตาม UI ที่ขยับ/เลื่อน
+conns[#conns + 1] = RunService.RenderStepped:Connect(function()
+	local t = selected
+	-- เฉพาะ UI บนจอ (ใน BillboardGui/SurfaceGui พิกัดไม่ใช่พิกัดจอ)
+	local sg = t and t:IsA("GuiObject") and t:FindFirstAncestorWhichIsA("LayerCollector")
+	if not (sg and sg:IsA("ScreenGui")) then uiBox.Visible = false return end
+	local pos = t.AbsolutePosition
+	-- กรอบเรานับจากขอบจอจริง ถ้า UI เป้าหมายเว้นแถบบน ต้องบวกชดเชย
+	if not sg.IgnoreGuiInset then pos = pos + game:GetService("GuiService"):GetGuiInset() end
+	uiBox.Position = UDim2.fromOffset(pos.X, pos.Y)
+	uiBox.Size = UDim2.fromOffset(t.AbsoluteSize.X, t.AbsoluteSize.Y)
+	uiBox.Rotation = t.AbsoluteRotation
+	uiBox.Visible = true
+end)
 
 local function dockWidth()
 	local cam = workspace.CurrentCamera
@@ -181,7 +207,7 @@ local dockW = dockWidth()
 -- forward declare (ฟังก์ชันที่เรียกข้ามกัน)
 local treeList, propList
 local setSelected, rebuildFlat, buildPropItems, updateHeader, refreshRowValue
-local toast, openPicker, openConfirm, layout, setTab, setDock, copyPath
+local toast, openPicker, openConfirm, layout, setTab, setDock
 
 ---------------- Dock (แผงขวาแบบ Dex) ----------------
 local dock = mk("Frame", {
@@ -249,11 +275,13 @@ local function pill(parent, w, order, key, init, onChange)
 	end)
 	return b
 end
-pill(headRight, 64, 1, "pick", true, function(v) pickEnabled = v end)
-pill(headRight, 64, 2, "model", false, function(v) wholeModel = v end)
-local langBtn = pill(headRight, 36, 3, nil, true, nil)
+pill(headRight, 50, 1, "pick", true, function(v) pickEnabled = v end)
+pill(headRight, 50, 2, "model", false, function(v) wholeModel = v end)
+local uiPill = pill(headRight, 28, 3, nil, false, function(v) pickUi = v end)
+uiPill.Text = "UI"
+local langBtn = pill(headRight, 32, 4, nil, true, nil)
 langBtn.Text = LANG
-local hideBtn = pill(headRight, 28, 4, nil, false, nil)
+local hideBtn = pill(headRight, 24, 5, nil, false, nil)
 hideBtn.Text = "-"
 hideBtn.TextSize = 16
 
@@ -467,10 +495,6 @@ local function bindTreeRowEvents(row)
 	row.root.Activated:Connect(function()
 		if row.node then onTreeTap(row.node) end
 	end)
-	-- คลิกขวา = คัดลอก Path ของแถวนั้นทันที
-	row.root.MouseButton2Click:Connect(function()
-		if row.node then copyPath(row.node.inst) end
-	end)
 	row.arrow.Activated:Connect(function()
 		if row.node then toggleExpand(row.node.inst) end
 	end)
@@ -498,19 +522,9 @@ local propsName = mk("TextLabel", {
 	TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = "",
 }, propsHead)
 local propsSub = mk("TextLabel", {
-	Position = UDim2.new(0, 12, 0, 25), Size = UDim2.new(1, -74, 0, 16), BackgroundTransparency = 1, Font = FONT, TextSize = 11,
+	Position = UDim2.new(0, 12, 0, 25), Size = UDim2.new(1, -24, 0, 16), BackgroundTransparency = 1, Font = FONT, TextSize = 11,
 	TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = "",
 }, propsHead)
--- ปุ่มคัดลอก Path ของชิ้นที่เลือก (อยู่ข้างชื่อในหัว Properties)
-local propsPathBtn = mk("TextButton", {
-	AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 24), Size = UDim2.fromOffset(50, 18),
-	BackgroundColor3 = C.hover, BackgroundTransparency = 0.35, AutoButtonColor = false, Font = FONT_B, TextSize = 11,
-	TextColor3 = C.accent, Text = "", BorderSizePixel = 0, Visible = false,
-}, propsHead)
-corner(propsPathBtn, 6)
-bind(propsPathBtn, "Text", "path")
-propsPathBtn.MouseEnter:Connect(function() tween(propsPathBtn, 0.12, {BackgroundColor3 = C.accent, TextColor3 = Color3.new(1, 1, 1)}) end)
-propsPathBtn.MouseLeave:Connect(function() tween(propsPathBtn, 0.15, {BackgroundColor3 = C.hover, TextColor3 = C.accent}) end)
 
 -- ตัวช่วยฟอร์แมต / แปลงค่า property
 local function fmtNum(n)
@@ -1146,7 +1160,6 @@ local function pathOf(inst)
 end
 
 function updateHeader()
-	propsPathBtn.Visible = selected ~= nil
 	if not selected then
 		propsName.Text = T("nosel")
 		propsSub.Text = ""
@@ -1156,22 +1169,14 @@ function updateHeader()
 	end
 end
 
--- tween ตอนเลือก: กรอบวิ่งเข้าหาชิ้นงาน + หัว Properties กะพริบเบาๆ
-local function playSelectFx()
-	if not selected then return end
-	box.LineThickness = 0.12
-	box.SurfaceTransparency = 1
-	box.Color3 = Color3.fromRGB(130, 210, 255)
-	tween(box, 0.35, {LineThickness = 0.06, SurfaceTransparency = 0.85, Color3 = C.accent}, Enum.EasingStyle.Quint)
-	tween(propsHead, 0.25, {BackgroundColor3 = C.hover})
-	task.delay(0.25, function() tween(propsHead, 0.45, {BackgroundColor3 = C.panel}) end)
-end
-
 -- inst = ชิ้นที่เลือก, doReveal = กางต้นไม้ไปหา, toProps = (โหมดแท็บ) สลับไปแท็บ Properties
 function setSelected(inst, doReveal, toProps)
 	if ancestryConn then ancestryConn:Disconnect() ancestryConn = nil end
 	selected = inst
-	pcall(function() box.Adornee = inst end) -- ชิ้นที่ไม่มีตำแหน่ง (เช่น Folder) จะไม่มีกรอบ
+	pcall(function()
+		box.Adornee = inst
+		box.Enabled = inst ~= nil -- ปิดตอนไม่ได้เลือก กันไฮไลต์ค้าง
+	end)
 	if inst then
 		ancestryConn = inst.AncestryChanged:Connect(function(_, parent)
 			if not parent then setSelected(nil, false, false) end
@@ -1179,9 +1184,8 @@ function setSelected(inst, doReveal, toProps)
 	end
 	updateHeader()
 	buildPropItems(false)
-	tween(propList.frame, 0.2, {CanvasPosition = Vector2.new(0, 0)}, Enum.EasingStyle.Quad)
+	propList.frame.CanvasPosition = Vector2.new(0, 0)
 	treeList:Invalidate()
-	if inst then playSelectFx() end
 	if inst and doReveal then reveal(inst) end
 	if inst and toProps and mode == "tabs" then setTab("props", true) end
 	-- ปุ่มคำสั่งจางลงเมื่อไม่ได้เลือกอะไร
@@ -1306,6 +1310,58 @@ local function tpToSelected()
 	toast(T("tpDone"))
 end
 
+-- Tween ตัวละครไปหาชิ้นที่เลือก (กดซ้ำ = หยุด)
+-- ห้าม Anchored ตัวละคร: ตำแหน่งจะไม่ส่งไปเซิร์ฟเวอร์ แล้วโดนดึงกลับตอนถึง
+local moveTween, moveConn
+local noclipped = {} -- ชิ้นตัวละครที่ปิดชนไว้ ต้องเปิดคืน
+local function endMove()
+	moveTween = nil
+	if moveConn then moveConn:Disconnect() moveConn = nil end
+	for part in pairs(noclipped) do
+		part.CanCollide = true
+		noclipped[part] = nil
+	end
+end
+local function stopTween()
+	if not moveTween then return false end
+	local tw = moveTween
+	endMove()
+	tw:Cancel()
+	return true
+end
+
+local function tweenToSelected()
+	if stopTween() then toast(T("tweenStop")) return end
+	local t = needSel()
+	if not t then return end
+	if not t:IsA("PVInstance") then toast(T("noPV")) return end
+	local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+	if not root then toast(T("noChar")) return end
+	local goal = t:GetPivot().Position + Vector3.new(0, sizeOf(t).Y / 2 + 3, 0)
+	local time = (goal - root.Position).Magnitude / TWEEN_SPEED
+	local char = LP.Character
+	-- ทุกเฟรม: ปิดชน (ทะลุกำแพง) และล้างความเร็ว (ไม่ให้แรงโน้มถ่วงสะสม)
+	moveConn = RunService.Stepped:Connect(function()
+		for _, part in ipairs(char:GetDescendants()) do
+			if part:IsA("BasePart") and part.CanCollide then
+				noclipped[part] = true
+				part.CanCollide = false
+			end
+		end
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+	end)
+	local tw = tween(root, time, {CFrame = CFrame.new(goal)}, Enum.EasingStyle.Linear)
+	moveTween = tw
+	tw.Completed:Connect(function()
+		if moveTween ~= tw then return end -- ถูกกดหยุดไปแล้ว
+		endMove()
+		root.AssemblyLinearVelocity = Vector3.zero
+		toast(T("tweenDone"))
+	end)
+	toast(T("tweening"))
+end
+
 local function cloneSelected()
 	local t = needSel()
 	if not t then return end
@@ -1321,24 +1377,17 @@ local function cloneSelected()
 	toast(T("cloned"))
 end
 
--- คัดลอกข้อความ: ลองทุกฟังก์ชันคลิปบอร์ดที่ executor มี
-local function copyText(text)
-	if type(setclipboard) == "function" then pcall(setclipboard, text) return true end
-	if type(writeclipboard) == "function" then pcall(writeclipboard, text) return true end
-	if type(toclipboard) == "function" then pcall(toclipboard, text) return true end
-	return false
-end
-
-copyPath = function(target)
-	local t = target or needSel()
+local function copyPath()
+	local t = needSel()
 	if not t then return end
-	if copyText(pathOf(t)) then
+	local copy = setclipboard or toclipboard -- บาง executor ใช้คนละชื่อ
+	if copy then
+		copy(pathOf(t))
 		toast(T("copied"))
 	else
-		oast(T("noClip"))
+		toast(T("noClip"))
 	end
 end
-propsPathBtn.Activated:Connect(function() copyPath() end)
 
 local function deleteSelected()
 	local t = needSel()
@@ -1362,9 +1411,10 @@ end
 ---------------- แถบปุ่มด้านล่าง ----------------
 local actions = mk("Frame", {Position = UDim2.new(0, 0, 1, -ACT), Size = UDim2.new(1, 0, 0, ACT), BackgroundColor3 = C.header, BorderSizePixel = 0}, dock)
 local actBtns = {}
-local function actButton(i, n, key, color, cb)
+-- i = ลำดับปุ่ม (ซ้ายไปขวา บนลงล่าง), แถวละ 4 ปุ่ม
+local function actButton(i, key, color, cb)
 	local b = mk("TextButton", {
-		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new((i - 1) / n, 5, 0.5, 0), Size = UDim2.new(1 / n, -7, 0, 34),
+		Position = UDim2.new((i - 1) % 4 / 4, 5, 0, 5 + math.floor((i - 1) / 4) * 40), Size = UDim2.new(1 / 4, -7, 0, 34),
 		BackgroundColor3 = color, AutoButtonColor = false, Text = "", Font = FONT_B, TextSize = 12, TextColor3 = C.text, BorderSizePixel = 0,
 	}, actions)
 	corner(b, 9)
@@ -1377,12 +1427,13 @@ local function actButton(i, n, key, color, cb)
 	actBtns[#actBtns + 1] = b
 	return b
 end
-actButton(1, 6, "tp", C.tpBtn, tpToSelected)
-actButton(2, 6, "clone", C.hover, cloneSelected)
-actButton(3, 6, "path", C.hover, copyPath)
-actButton(4, 6, "del", C.danger, deleteSelected)
-actButton(5, 6, "clear", C.hover, function() setSelected(nil, false, false) end)
-actButton(6, 6, "refresh", C.hover, refreshAll)
+actButton(1, "tp", C.tpBtn, tpToSelected)
+actButton(2, "tween", C.tpBtn, tweenToSelected)
+actButton(3, "path", C.hover, copyPath)
+actButton(4, "clone", C.hover, cloneSelected)
+actButton(5, "del", C.danger, deleteSelected)
+actButton(6, "clear", C.hover, function() setSelected(nil, false, false) end)
+actButton(7, "refresh", C.hover, refreshAll)
 
 ---------------- Splitter (ลากปรับสัดส่วนในโหมดแบ่งจอ) ----------------
 local split = mk("TextButton", {Size = UDim2.new(1, 0, 0, SPLIT), BackgroundColor3 = C.header, Text = "", AutoButtonColor = false, BorderSizePixel = 0}, dock)
@@ -1511,14 +1562,47 @@ local function pick(pos)
 	setSelected(target, true, true)
 end
 
+-- แตะโดนแผง Dex หรือปุ่ม DEX ของเราเองหรือเปล่า
+local function onOurUi(pos)
+	local p = pos + game:GetService("GuiService"):GetGuiInset() -- พิกัดแตะไม่รวมแถบบน แต่ของเรารวม
+	for _, o in ipairs({dock, toggleBtn}) do
+		local a, sz = o.AbsolutePosition, o.AbsoluteSize
+		if p.X >= a.X and p.X <= a.X + sz.X and p.Y >= a.Y and p.Y <= a.Y + sz.Y then return true end
+	end
+	return false
+end
+
+-- เลือก UI บนสุดตรงจุดที่แตะ (ได้เฉพาะ UI ใน PlayerGui) คืน true ถ้าเจอ
+local function pickGui(pos)
+	local pg = LP:FindFirstChildOfClass("PlayerGui")
+	if not pg then return false end
+	local found
+	for _, o in ipairs(pg:GetGuiObjectsAtPosition(pos.X, pos.Y)) do
+		if not o:IsDescendantOf(gui) then
+			found = found or o
+			-- ข้ามกรอบใสที่คลุมจอไว้เฉยๆ เอาตัวแรกที่มองเห็นจริง
+			if o.BackgroundTransparency < 1
+				or ((o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox")) and o.Text ~= "" and o.TextTransparency < 1)
+				or ((o:IsA("ImageLabel") or o:IsA("ImageButton")) and o.Image ~= "" and o.ImageTransparency < 1) then
+				found = o
+				break
+			end
+		end
+	end
+	if not found then return false end
+	setSelected(found, true, true)
+	return true
+end
+
 local function isTap(i)
 	return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
 end
 -- เลือกตอน "ปล่อย" และต้องขยับน้อยกว่า 12px (กันเวลาหมุนกล้อง)
 -- แตะโดนแผง/ปุ่ม UI จะถูกกินอินพุต (gameProcessed) ไม่ไปเลือกของข้างหลัง
-local downPos
+local downPos, downOnUi
 conns[#conns + 1] = UIS.InputBegan:Connect(function(i, gp)
-	if gp or not isTap(i) then return end
+	if not isTap(i) or (gp and not pickUi) then return end -- โหมด UI ต้องรับตอนแตะโดนปุ่มด้วย
+	downOnUi = gp
 	downPos = Vector2.new(i.Position.X, i.Position.Y)
 end)
 conns[#conns + 1] = UIS.InputEnded:Connect(function(i)
@@ -1528,7 +1612,11 @@ conns[#conns + 1] = UIS.InputEnded:Connect(function(i)
 	if not pickEnabled then return end
 	local now = Vector2.new(i.Position.X, i.Position.Y)
 	if (now - start).Magnitude > 12 then return end
-	pick(now)
+	if pickUi then
+		if onOurUi(now) then return end
+		if pickGui(now) then return end
+	end
+	if not downOnUi then pick(now) end
 end)
 
 ---------------- ติดตามเกมเปลี่ยน + อัปเดตค่าสด ----------------
@@ -1571,6 +1659,8 @@ genv.X2ZU_DEX_CLEANUP = function()
 	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
 	if ancestryConn then pcall(function() ancestryConn:Disconnect() end) end
 	pcall(function() gui:Destroy() end)
+	pcall(function() box:Destroy() end)
+	stopTween()
 end
 
 ---------------- เริ่มทำงาน ----------------
