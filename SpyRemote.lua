@@ -1,7 +1,6 @@
 --!strict
 --[[
 	RemoteSpy.luau - log every call on your own remotes.
-
 	Put this module in ReplicatedStorage.
 
 	Server or client:
@@ -12,8 +11,8 @@
 	Client, show the panel:
 		RemoteSpy.showUi()
 
-	Same remote + same method called more than `RemoteSpy.collapseAfter` times:
-	the single lines stop, and the panel shows one row with the total count.
+	Remote + method called more than `RemoteSpy.collapseAfter` times:
+		the single lines stop, and the panel shows one row with the total count.
 ]]
 
 local Players = game:GetService("Players")
@@ -35,7 +34,19 @@ RemoteSpy.filter = nil :: ((remote: Instance) -> boolean)?
 local PREFIX = "[RemoteSpy]"
 local MAX_STRING = 120
 local MAX_KEYS = 10
-local MAX_EXPORT_LINES = 5000
+
+local COLORS = {
+	panel = Color3.fromRGB(22, 24, 30),
+	row = Color3.fromRGB(28, 31, 39),
+	field = Color3.fromRGB(16, 18, 23),
+	button = Color3.fromRGB(58, 62, 74),
+	buttonStopped = Color3.fromRGB(120, 62, 50),
+	text = Color3.fromRGB(235, 238, 245),
+	dim = Color3.fromRGB(150, 155, 170),
+	accent = Color3.fromRGB(143, 214, 255),
+	count = Color3.fromRGB(255, 192, 77),
+	stopped = Color3.fromRGB(255, 143, 102),
+}
 
 local lines: { string } = {}
 local entries: { any } = {}
@@ -65,16 +76,11 @@ local function format(value: any, depth: number): string
 			return "{...}"
 		end
 
-		local count = 0
-		for _ in pairs(value) do
-			count += 1
-			if count > MAX_KEYS then
-				return "{...}"
-			end
-		end
-
 		local parts = {}
 		for key, item in pairs(value) do
+			if #parts >= MAX_KEYS then
+				return "{...}"
+			end
 			table.insert(parts, `{format(key, depth + 1)} = {format(item, depth + 1)}`)
 		end
 		table.sort(parts)
@@ -83,7 +89,7 @@ local function format(value: any, depth: number): string
 		return "<function>"
 	else
 		-- Vector3, CFrame, Color3, UDim2, Enum and so on
-		return tostring(value) or `<{kind}>`
+		return tostring(value)
 	end
 end
 
@@ -104,11 +110,13 @@ end
 -- Log store
 --------------------------------------------------------------------------------
 
-local function addLine(text: string)
+-- Adds one line to the buffer and to the Output window.
+local function record(text: string)
 	table.insert(lines, text)
 	while #lines > RemoteSpy.maxLines do
 		table.remove(lines, 1)
 	end
+	print(`{PREFIX} {text}`)
 end
 
 local function log(remote: Instance, method: string, ...: any)
@@ -132,12 +140,10 @@ local function log(remote: Instance, method: string, ...: any)
 		entry = {
 			key = key,
 			name = fullName,
+			lowerName = string.lower(fullName),
 			method = method,
-			side = side(),
 			count = 0,
 			lastArgs = args,
-			firstAt = os.clock(),
-			lastAt = os.clock(),
 		}
 		entriesByKey[key] = entry
 		table.insert(entries, entry)
@@ -145,18 +151,11 @@ local function log(remote: Instance, method: string, ...: any)
 
 	entry.count += 1
 	entry.lastArgs = args
-	entry.lastAt = os.clock()
-
-	local stamp = os.date("%H:%M:%S")
-	local currentSide = side()
-	entry.side = currentSide
 
 	if entry.count <= RemoteSpy.collapseAfter then
-		local text = `[{stamp}] {currentSide} {fullName} {method}({args})`
-		addLine(text)
-		print(`{PREFIX} {stamp} {currentSide} {fullName} {method}({args})`)
+		record(`[{os.date("%H:%M:%S")}] {side()} {fullName} {method}({args})`)
 	elseif entry.count == RemoteSpy.collapseAfter + 1 then
-		addLine(`[{stamp}] {currentSide} {fullName} {method} - grouped from here, see the count in the panel`)
+		record(`[{os.date("%H:%M:%S")}] {side()} {fullName} {method} - grouped from here, see the count in the panel`)
 	end
 end
 
@@ -192,7 +191,7 @@ local function wrapRemote(remote: Instance): any
 				return function(_, ...)
 					log(remote, key, ...)
 					local result = member(remote, ...)
-					if string.find(key, "Invoke") then
+					if string.find(key, "Invoke", 1, true) then
 						log(remote, `RETURN {key}`, result)
 					end
 					return result
@@ -224,7 +223,7 @@ function RemoteSpy.wrapAll(container: Instance): { [string]: any }
 end
 
 --------------------------------------------------------------------------------
--- Export
+-- Export and control
 --------------------------------------------------------------------------------
 
 function RemoteSpy.exportText(): string
@@ -237,8 +236,6 @@ function RemoteSpy.exportText(): string
 		"-- RemoteSpy log",
 		`-- exported: {os.date("%Y-%m-%d %H:%M:%S")} ({side()})`,
 		`-- calls: {total}, unique remote calls: {#entries}`,
-		"",
-		"-- calls in order",
 	}
 
 	local pausedNames = {}
@@ -247,18 +244,14 @@ function RemoteSpy.exportText(): string
 	end
 	if #pausedNames > 0 then
 		table.sort(pausedNames)
-		table.insert(out, `-- paused: {table.concat(pausedNames, ", ")}`)
-	end
-
-	for index = 1, math.min(#lines, MAX_EXPORT_LINES) do
-		table.insert(out, lines[index])
-	end
-	if #lines > MAX_EXPORT_LINES then
-		table.insert(out, `-- ... {#lines - MAX_EXPORT_LINES} older lines dropped`)
+		table.insert(out, `-- stopped: {table.concat(pausedNames, ", ")}`)
 	end
 
 	table.insert(out, "")
-	table.insert(out, "-- grouped by remote (count above the line limit)")
+	table.insert(out, "-- calls in order")
+	for _, line in lines do
+		table.insert(out, line)
+	end
 
 	local grouped = {}
 	for _, entry in entries do
@@ -270,6 +263,8 @@ function RemoteSpy.exportText(): string
 		return a.count > b.count
 	end)
 
+	table.insert(out, "")
+	table.insert(out, "-- grouped by remote, most calls first")
 	for _, entry in grouped do
 		table.insert(out, `{entry.name} {entry.method} x{entry.count}  last: ({entry.lastArgs})`)
 	end
@@ -292,11 +287,7 @@ end
 
 -- Stop or restart the log for one remote. Accepts the remote or its full name.
 function RemoteSpy.setPaused(remote: any, value: boolean)
-	if value then
-		paused[pauseKey(remote)] = true
-	else
-		paused[pauseKey(remote)] = nil
-	end
+	paused[pauseKey(remote)] = if value then true else nil
 end
 
 function RemoteSpy.isPaused(remote: any): boolean
@@ -318,354 +309,322 @@ end
 local ui: any = nil
 
 local function escapeRichText(text: string): string
-	text = string.gsub(text, "&", "&amp;")
-	text = string.gsub(text, "<", "&lt;")
-	text = string.gsub(text, ">", "&gt;")
-	return text
+	return (string.gsub(text, "[&<>]", {
+		["&"] = "&amp;",
+		["<"] = "&lt;",
+		[">"] = "&gt;",
+	}))
 end
 
-local function makeButton(parent: Instance, text: string, width: UDim): TextButton
-	local button = Instance.new("TextButton")
-	button.Size = UDim2.new(width, -6, 1, 0)
-	button.AutoButtonColor = true
-	button.BackgroundColor3 = Color3.fromRGB(58, 62, 74)
-	button.BorderSizePixel = 0
-	button.Font = Enum.Font.GothamMedium
-	button.Text = text
-	button.TextColor3 = Color3.fromRGB(255, 255, 255)
-	button.TextSize = 16
-	button.TextTruncate = Enum.TextTruncate.AtEnd
-	button.Parent = parent
+local function make(className: string, props: { [string]: any }, parent: Instance?): any
+	local object = Instance.new(className)
+	for key, value in props do
+		object[key] = value
+	end
+	if parent then
+		object.Parent = parent
+	end
+	return object
+end
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = button
+local function addCorner(gui: Instance, radius: number)
+	make("UICorner", { CornerRadius = UDim.new(0, radius) }, gui)
+end
 
+local function addPadding(gui: Instance, top: number, bottom: number, left: number, right: number)
+	make("UIPadding", {
+		PaddingTop = UDim.new(0, top),
+		PaddingBottom = UDim.new(0, bottom),
+		PaddingLeft = UDim.new(0, left),
+		PaddingRight = UDim.new(0, right),
+	}, gui)
+end
+
+local function addRow(parent: Instance, fillDirection: Enum.FillDirection)
+	make("UIListLayout", { FillDirection = fillDirection, Padding = UDim.new(0, 6) }, parent)
+end
+
+local function makeButton(parent: Instance, text: string, width: number): TextButton
+	local button = make("TextButton", {
+		Size = UDim2.new(width, -6, 1, 0),
+		AutoButtonColor = true,
+		BackgroundColor3 = COLORS.button,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamMedium,
+		Text = text,
+		TextColor3 = COLORS.text,
+		TextSize = 16,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}, parent)
+	addCorner(button, 8)
 	return button
 end
 
 local function buildUi()
 	local player = Players.LocalPlayer
 	if not player then
+		-- This is the usual reason "nothing shows up": a server script has no screen.
+		warn(`{PREFIX} showUi() works only on the client. Put it in a LocalScript.`)
 		return
 	end
 
-	local playerGui = player:WaitForChild("PlayerGui")
-
-	local screen = Instance.new("ScreenGui")
-	screen.Name = "RemoteSpyUI"
-	screen.ResetOnSpawn = false
-	screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	screen.DisplayOrder = 50
-	screen.Parent = playerGui
+	local screen = make("ScreenGui", {
+		Name = "RemoteSpyUI",
+		ResetOnSpawn = false,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = 50,
+	}, player:WaitForChild("PlayerGui"))
 
 	-- Floating open button. 52 px is a good touch target on phones.
-	local openButton = Instance.new("TextButton")
-	openButton.Name = "Open"
-	openButton.AnchorPoint = Vector2.new(1, 0)
-	openButton.Position = UDim2.new(1, -10, 0, 10)
-	openButton.Size = UDim2.fromOffset(52, 52)
-	openButton.BackgroundColor3 = Color3.fromRGB(32, 34, 44)
-	openButton.BackgroundTransparency = 0.15
-	openButton.BorderSizePixel = 0
-	openButton.Font = Enum.Font.GothamBold
-	openButton.Text = "RS"
-	openButton.TextColor3 = Color3.fromRGB(120, 220, 255)
-	openButton.TextSize = 18
-	openButton.Parent = screen
-	local openCorner = Instance.new("UICorner")
-	openCorner.CornerRadius = UDim.new(1, 0)
-	openCorner.Parent = openButton
+	local openButton = make("TextButton", {
+		Name = "Open",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -10, 0, 10),
+		Size = UDim2.fromOffset(52, 52),
+		BackgroundColor3 = Color3.fromRGB(32, 34, 44),
+		BackgroundTransparency = 0.15,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBold,
+		Text = "RS",
+		TextColor3 = COLORS.accent,
+		TextSize = 18,
+	}, screen)
+	addCorner(openButton, 26)
 
-	-- Panel: scaled size plus size limits, so phones and desktops both look fine.
-	local panel = Instance.new("Frame")
-	panel.Name = "Panel"
-	panel.AnchorPoint = Vector2.new(0.5, 0.5)
-	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.fromScale(0.94, 0.7)
-	panel.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
-	panel.BackgroundTransparency = 0.05
-	panel.BorderSizePixel = 0
-	panel.Visible = false
-	panel.Parent = screen
-	local panelCorner = Instance.new("UICorner")
-	panelCorner.CornerRadius = UDim.new(0, 12)
-	panelCorner.Parent = panel
-	local panelLimit = Instance.new("UISizeConstraint")
-	panelLimit.MinSize = Vector2.new(280, 300)
-	panelLimit.MaxSize = Vector2.new(560, 680)
-	panelLimit.Parent = panel
-	local panelPadding = Instance.new("UIPadding")
-	panelPadding.PaddingTop = UDim.new(0, 10)
-	panelPadding.PaddingBottom = UDim.new(0, 10)
-	panelPadding.PaddingLeft = UDim.new(0, 10)
-	panelPadding.PaddingRight = UDim.new(0, 10)
-	panelPadding.Parent = panel
+	-- Panel: scaled size plus limits, so phones and desktops both look fine.
+	local panel = make("Frame", {
+		Name = "Panel",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.94, 0.7),
+		BackgroundColor3 = COLORS.panel,
+		BackgroundTransparency = 0.05,
+		BorderSizePixel = 0,
+		Visible = false,
+	}, screen)
+	addCorner(panel, 12)
+	addPadding(panel, 10, 10, 10, 10)
+	make("UISizeConstraint", { MinSize = Vector2.new(280, 300), MaxSize = Vector2.new(560, 680) }, panel)
 
-	local header = Instance.new("TextLabel")
-	header.Size = UDim2.new(1, 0, 0, 24)
-	header.BackgroundTransparency = 1
-	header.Font = Enum.Font.GothamBold
-	header.Text = "RemoteSpy"
-	header.TextColor3 = Color3.fromRGB(255, 255, 255)
-	header.TextSize = 18
-	header.TextXAlignment = Enum.TextXAlignment.Left
-	header.Parent = panel
+	make("TextLabel", {
+		Size = UDim2.new(1, 0, 0, 24),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBold,
+		Text = "RemoteSpy",
+		TextColor3 = COLORS.text,
+		TextSize = 18,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, panel)
 
-	-- Close button in the header, 40 px touch target.
-	local closeButton = Instance.new("TextButton")
-	closeButton.AnchorPoint = Vector2.new(1, 0)
+	-- 40 px touch target.
+	local closeButton = make("TextButton", {
+		AnchorPoint = Vector2.new(1, 0),
+		Size = UDim2.fromOffset(40, 40),
+		BackgroundColor3 = Color3.fromRGB(48, 50, 60),
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBold,
+		Text = "X",
+		TextColor3 = COLORS.text,
+		TextSize = 16,
+	}, panel)
 	closeButton.Position = UDim2.new(1, 0, 0, 0)
-	closeButton.Size = UDim2.fromOffset(40, 40)
-	closeButton.BackgroundColor3 = Color3.fromRGB(48, 50, 60)
-	closeButton.BorderSizePixel = 0
-	closeButton.Font = Enum.Font.GothamBold
-	closeButton.Text = "X"
-	closeButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-	closeButton.TextSize = 16
-	closeButton.Parent = panel
-	local closeCorner = Instance.new("UICorner")
-	closeCorner.CornerRadius = UDim.new(0, 8)
-	closeCorner.Parent = closeButton
+	addCorner(closeButton, 8)
 
-	local status = Instance.new("TextLabel")
-	status.Position = UDim2.new(0, 0, 0, 28)
-	status.Size = UDim2.new(1, -50, 0, 18)
-	status.BackgroundTransparency = 1
-	status.Font = Enum.Font.Gotham
-	status.Text = "waiting for calls"
-	status.TextColor3 = Color3.fromRGB(150, 155, 170)
-	status.TextSize = 13
-	status.TextXAlignment = Enum.TextXAlignment.Left
-	status.Parent = panel
-
-	local list = Instance.new("ScrollingFrame")
-	list.Name = "List"
-	list.Position = UDim2.new(0, 0, 0, 92)
-	list.Size = UDim2.new(1, 0, 1, -150)
-	list.BackgroundColor3 = Color3.fromRGB(16, 18, 23)
-	list.BackgroundTransparency = 0
-	list.BorderSizePixel = 0
-	list.ScrollBarThickness = 8
-	list.CanvasSize = UDim2.new(0, 0, 0, 0)
-	list.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	list.ScrollingDirection = Enum.ScrollingDirection.Y
-	list.ClipsDescendants = true
-	list.Parent = panel
-	local listCorner = Instance.new("UICorner")
-	listCorner.CornerRadius = UDim.new(0, 8)
-	listCorner.Parent = list
-	local listPadding = Instance.new("UIPadding")
-	listPadding.PaddingTop = UDim.new(0, 6)
-	listPadding.PaddingBottom = UDim.new(0, 6)
-	listPadding.PaddingLeft = UDim.new(0, 8)
-	listPadding.PaddingRight = UDim.new(0, 8)
-	listPadding.Parent = list
-	local listLayout = Instance.new("UIListLayout")
-	listLayout.Padding = UDim.new(0, 6)
-	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	listLayout.Parent = list
+	local status = make("TextLabel", {
+		Position = UDim2.new(0, 0, 0, 28),
+		Size = UDim2.new(1, -50, 0, 18),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.Gotham,
+		Text = "waiting for calls",
+		TextColor3 = COLORS.dim,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, panel)
 
 	-- Search box: filters rows by remote name. 36 px tall so it is easy to tap.
-	local searchBox = Instance.new("TextBox")
-	searchBox.Name = "Search"
-	searchBox.Position = UDim2.new(0, 0, 0, 50)
-	searchBox.Size = UDim2.new(1, 0, 0, 36)
-	searchBox.BackgroundColor3 = Color3.fromRGB(32, 35, 44)
-	searchBox.BorderSizePixel = 0
-	searchBox.ClearTextOnFocus = false
-	searchBox.Font = Enum.Font.Gotham
-	searchBox.PlaceholderText = "search remote name"
-	searchBox.PlaceholderColor3 = Color3.fromRGB(130, 136, 150)
-	searchBox.Text = ""
-	searchBox.TextColor3 = Color3.fromRGB(235, 238, 245)
-	searchBox.TextSize = 15
-	searchBox.TextXAlignment = Enum.TextXAlignment.Left
-	searchBox.Parent = panel
-	local searchCorner = Instance.new("UICorner")
-	searchCorner.CornerRadius = UDim.new(0, 8)
-	searchCorner.Parent = searchBox
-	local searchPadding = Instance.new("UIPadding")
-	searchPadding.PaddingLeft = UDim.new(0, 8)
-	searchPadding.PaddingRight = UDim.new(0, 8)
-	searchPadding.Parent = searchBox
+	local searchBox = make("TextBox", {
+		Name = "Search",
+		Position = UDim2.new(0, 0, 0, 50),
+		Size = UDim2.new(1, 0, 0, 36),
+		BackgroundColor3 = Color3.fromRGB(32, 35, 44),
+		BorderSizePixel = 0,
+		ClearTextOnFocus = false,
+		Font = Enum.Font.Gotham,
+		PlaceholderText = "search remote name",
+		PlaceholderColor3 = Color3.fromRGB(130, 136, 150),
+		Text = "",
+		TextColor3 = COLORS.text,
+		TextSize = 15,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, panel)
+	addCorner(searchBox, 8)
+	addPadding(searchBox, 0, 0, 8, 8)
+
+	local list = make("ScrollingFrame", {
+		Name = "List",
+		Position = UDim2.new(0, 0, 0, 92),
+		Size = UDim2.new(1, 0, 1, -150),
+		BackgroundColor3 = COLORS.field,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 8,
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ClipsDescendants = true,
+	}, panel)
+	addCorner(list, 8)
+	addPadding(list, 6, 6, 8, 8)
+	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, list)
 
 	-- Export view: selectable text the user can copy into a .txt file.
-	local exportFrame = Instance.new("Frame")
-	exportFrame.Name = "Export"
-	exportFrame.Size = UDim2.fromScale(1, 1)
-	exportFrame.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
-	exportFrame.BorderSizePixel = 0
-	exportFrame.Visible = false
-	exportFrame.ZIndex = 5
-	exportFrame.Parent = panel
-	local exportCorner = Instance.new("UICorner")
-	exportCorner.CornerRadius = UDim.new(0, 12)
-	exportCorner.Parent = exportFrame
+	local exportFrame = make("Frame", {
+		Name = "Export",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = COLORS.panel,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 5,
+	}, panel)
+	addCorner(exportFrame, 12)
 
-	local exportHint = Instance.new("TextLabel")
-	exportHint.Size = UDim2.new(1, 0, 0, 40)
-	exportHint.BackgroundTransparency = 1
-	exportHint.Font = Enum.Font.Gotham
-	exportHint.Text = "copy the text below into a .txt file (Ctrl+A then Ctrl+C on a computer)"
-	exportHint.TextColor3 = Color3.fromRGB(180, 185, 200)
-	exportHint.TextSize = 13
-	exportHint.TextWrapped = true
-	exportHint.TextXAlignment = Enum.TextXAlignment.Left
-	exportHint.Parent = exportFrame
+	make("TextLabel", {
+		Size = UDim2.new(1, 0, 0, 40),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.Gotham,
+		Text = "select all, then copy this text into a .txt file",
+		TextColor3 = Color3.fromRGB(180, 185, 200),
+		TextSize = 13,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, exportFrame)
 
-	local exportBox = Instance.new("TextBox")
-	exportBox.Position = UDim2.new(0, 0, 0, 44)
-	exportBox.Size = UDim2.new(1, 0, 1, -98)
-	exportBox.BackgroundColor3 = Color3.fromRGB(16, 18, 23)
-	exportBox.BorderSizePixel = 0
-	exportBox.ClearTextOnFocus = false
-	exportBox.Font = Enum.Font.Code
-	exportBox.MultiLine = true
-	exportBox.TextSize = 13
-	exportBox.TextColor3 = Color3.fromRGB(220, 225, 235)
-	exportBox.TextXAlignment = Enum.TextXAlignment.Left
-	exportBox.TextYAlignment = Enum.TextYAlignment.Top
-	exportBox.TextWrapped = true
-	exportBox.Text = ""
-	exportBox.Parent = exportFrame
-	local exportBoxPadding = Instance.new("UIPadding")
-	exportBoxPadding.PaddingTop = UDim.new(0, 6)
-	exportBoxPadding.PaddingBottom = UDim.new(0, 6)
-	exportBoxPadding.PaddingLeft = UDim.new(0, 6)
-	exportBoxPadding.PaddingRight = UDim.new(0, 6)
-	exportBoxPadding.Parent = exportBox
+	local exportBox = make("TextBox", {
+		Position = UDim2.new(0, 0, 0, 44),
+		Size = UDim2.new(1, 0, 1, -98),
+		BackgroundColor3 = COLORS.field,
+		BorderSizePixel = 0,
+		ClearTextOnFocus = false,
+		Font = Enum.Font.Code,
+		MultiLine = true,
+		Text = "",
+		TextColor3 = Color3.fromRGB(220, 225, 235),
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		TextWrapped = true,
+	}, exportFrame)
+	addPadding(exportBox, 6, 6, 6, 6)
 
-	local exportButtons = Instance.new("Frame")
-	exportButtons.AnchorPoint = Vector2.new(0, 1)
-	exportButtons.Position = UDim2.new(0, 0, 1, 0)
-	exportButtons.Size = UDim2.new(1, 0, 0, 44)
-	exportButtons.BackgroundTransparency = 1
-	exportButtons.Parent = exportFrame
-	local exportButtonsLayout = Instance.new("UIListLayout")
-	exportButtonsLayout.FillDirection = Enum.FillDirection.Horizontal
-	exportButtonsLayout.Padding = UDim.new(0, 6)
-	exportButtonsLayout.Parent = exportButtons
-
+	local exportButtons = make("Frame", {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 0, 1, 0),
+		Size = UDim2.new(1, 0, 0, 44),
+		BackgroundTransparency = 1,
+	}, exportFrame)
+	addRow(exportButtons, Enum.FillDirection.Horizontal)
 	local selectAll = makeButton(exportButtons, "select all", 0.5)
 	local backButton = makeButton(exportButtons, "back", 0.5)
 
-	local buttons = Instance.new("Frame")
-	buttons.AnchorPoint = Vector2.new(0, 1)
-	buttons.Position = UDim2.new(0, 0, 1, 0)
-	buttons.Size = UDim2.new(1, 0, 0, 44)
-	buttons.BackgroundTransparency = 1
-	buttons.Parent = panel
-	local buttonsLayout = Instance.new("UIListLayout")
-	buttonsLayout.FillDirection = Enum.FillDirection.Horizontal
-	buttonsLayout.Padding = UDim.new(0, 6)
-	buttonsLayout.Parent = buttons
-
-	local clearButton = makeButton(buttons, "clear", 0.333)
-	local exportButton = makeButton(buttons, "export .txt", 0.333)
-	local hideButton = makeButton(buttons, "close", 0.333)
+	local buttons = make("Frame", {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 0, 1, 0),
+		Size = UDim2.new(1, 0, 0, 44),
+		BackgroundTransparency = 1,
+	}, panel)
+	addRow(buttons, Enum.FillDirection.Horizontal)
+	local clearButton = makeButton(buttons, "clear", 0.5)
+	local exportButton = makeButton(buttons, "export .txt", 0.5)
 
 	local rows: { [string]: any } = {}
 	local nextLayoutOrder = 0
 
 	local function rowText(entry: any): string
-		local name = escapeRichText(entry.name)
 		local count = if entry.count > 1
 			then `  <font color="#ffc04d">x{entry.count}</font>`
 			else ""
-		local pausedTag = if paused[entry.name] then `  <font color="#ff8f66">paused</font>` else ""
-		return `{name}{pausedTag}\n<font color="#8fd6ff">{escapeRichText(entry.method)}</font>{count}\n<font color="#9aa0b0">{escapeRichText(entry.lastArgs)}</font>`
+		local stoppedTag = if paused[entry.name] then `  <font color="#ff8f66">stopped</font>` else ""
+		return `{escapeRichText(entry.name)}{stoppedTag}\n<font color="#8fd6ff">{escapeRichText(entry.method)}</font>{count}\n<font color="#9aa0b0">{escapeRichText(entry.lastArgs)}</font>`
+	end
+
+	local function makeRow(entry: any, order: number)
+		local frame = make("Frame", {
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundColor3 = COLORS.row,
+			BorderSizePixel = 0,
+			LayoutOrder = order,
+		}, list)
+		addCorner(frame, 6)
+
+		local label = make("TextLabel", {
+			Position = UDim2.fromOffset(6, 0),
+			Size = UDim2.new(1, -58, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1,
+			Font = Enum.Font.Gotham,
+			RichText = true,
+			Text = "",
+			TextColor3 = COLORS.text,
+			TextSize = 14,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Top,
+		}, frame)
+		addPadding(label, 6, 6, 0, 0)
+
+		-- Stops the log for this remote only. 40 px touch target.
+		local button = make("TextButton", {
+			Name = "Stop",
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -6, 0, 6),
+			Size = UDim2.fromOffset(40, 40),
+			BackgroundColor3 = COLORS.button,
+			BorderSizePixel = 0,
+			Font = Enum.Font.GothamMedium,
+			Text = "stop",
+			TextColor3 = COLORS.text,
+			TextSize = 12,
+		}, frame)
+		addCorner(button, 8)
+
+		return { frame = frame, label = label, button = button }
 	end
 
 	local function refresh()
 		local query = string.lower(searchBox.Text)
-		local matched = 0
+		local total, matched = 0, 0
 
 		for _, entry in entries do
-			local visible = query == "" or string.find(string.lower(entry.name), query, 1, true) ~= nil
+			total += entry.count
+
+			local visible = query == "" or string.find(entry.lowerName, query, 1, true) ~= nil
 			if visible then
 				matched += 1
 			end
 
 			local row = rows[entry.key]
-			if row then
-				row.frame.Visible = visible
-			end
-			if visible and not row then
+			if not row and visible then
 				nextLayoutOrder += 1
-
-				local frame = Instance.new("Frame")
-				frame.Size = UDim2.new(1, 0, 0, 0)
-				frame.AutomaticSize = Enum.AutomaticSize.Y
-				frame.BackgroundColor3 = Color3.fromRGB(28, 31, 39)
-				frame.BorderSizePixel = 0
-				frame.LayoutOrder = nextLayoutOrder
-				frame.Parent = list
-
-				local rowCorner = Instance.new("UICorner")
-				rowCorner.CornerRadius = UDim.new(0, 6)
-				rowCorner.Parent = frame
-
-				local label = Instance.new("TextLabel")
-				label.Position = UDim2.fromOffset(6, 0)
-				label.Size = UDim2.new(1, -58, 0, 0)
-				label.AutomaticSize = Enum.AutomaticSize.Y
-				label.BackgroundTransparency = 1
-				label.Font = Enum.Font.Gotham
-				label.RichText = true
-				label.TextSize = 14
-				label.TextColor3 = Color3.fromRGB(235, 238, 245)
-				label.TextWrapped = true
-				label.TextXAlignment = Enum.TextXAlignment.Left
-				label.TextYAlignment = Enum.TextYAlignment.Top
-				label.Parent = frame
-
-				local labelPadding = Instance.new("UIPadding")
-				labelPadding.PaddingTop = UDim.new(0, 6)
-				labelPadding.PaddingBottom = UDim.new(0, 6)
-				labelPadding.Parent = label
-
-				-- Pause button: stops the log for this remote only. 40 px touch target.
-				local pauseButton = Instance.new("TextButton")
-				pauseButton.AnchorPoint = Vector2.new(1, 0)
-				pauseButton.Position = UDim2.new(1, -6, 0, 6)
-				pauseButton.Size = UDim2.fromOffset(40, 40)
-				pauseButton.BackgroundColor3 = Color3.fromRGB(58, 62, 74)
-				pauseButton.BorderSizePixel = 0
-				pauseButton.Font = Enum.Font.GothamMedium
-				pauseButton.Text = "stop"
-				pauseButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-				pauseButton.TextSize = 12
-				pauseButton.Parent = frame
-
-				local pauseCorner = Instance.new("UICorner")
-				pauseCorner.CornerRadius = UDim.new(0, 8)
-				pauseCorner.Parent = pauseButton
-
-				pauseButton.Activated:Connect(function()
+				row = makeRow(entry, nextLayoutOrder)
+				row.button.Activated:Connect(function()
 					RemoteSpy.togglePaused(entry.name)
 					refresh()
 				end)
-
-				row = { frame = frame, label = label, button = pauseButton }
 				rows[entry.key] = row
 			end
 
 			if row then
-				local isPaused = paused[entry.name] == true
-				row.label.Text = rowText(entry)
-				row.button.Text = if isPaused then "start" else "stop"
-				row.button.BackgroundColor3 = if isPaused
-					then Color3.fromRGB(120, 62, 50)
-					else Color3.fromRGB(58, 62, 74)
-				row.label.TextTransparency = if isPaused then 0.45 else 0
+				row.frame.Visible = visible
+				if visible then
+					local stopped = paused[entry.name] == true
+					row.label.Text = rowText(entry)
+					row.label.TextTransparency = if stopped then 0.45 else 0
+					row.button.Text = if stopped then "start" else "stop"
+					row.button.BackgroundColor3 = if stopped then COLORS.buttonStopped else COLORS.button
+				end
 			end
 		end
 
-		local total = 0
-		for _, entry in entries do
-			total += entry.count
-		end
 		if #entries == 0 then
 			status.Text = "waiting for calls"
 		elseif query ~= "" then
@@ -675,43 +634,38 @@ local function buildUi()
 		end
 	end
 
-	searchBox:GetPropertyChangedSignal("Text"):Connect(function()
-		list.CanvasPosition = Vector2.new(0, 0)
-		refresh()
-	end)
-
-	local refreshLoop = 0
+	local loopRunning = false
 	local function startLoop()
-		if refreshLoop ~= 0 then
+		if loopRunning then
 			return
 		end
-		refreshLoop = task.spawn(function()
+		loopRunning = true
+		task.spawn(function()
 			while ui and ui.screen.Parent do
-				if ui.panel.Visible then
-					if not exportFrame.Visible then
-						refresh()
-					end
+				if not ui.panel.Visible or ui.exportFrame.Visible then
+					task.wait(0.2)
+					continue
 				end
+				refresh()
 				task.wait(0.2)
 			end
-			refreshLoop = 0
+			loopRunning = false
 		end)
 	end
 
-	openButton.Activated:Connect(function()
+	local function showPanel()
 		panel.Visible = true
 		exportFrame.Visible = false
 		refresh()
 		startLoop()
-	end)
+	end
 
-	closeButton.Activated:Connect(function()
+	local function hidePanel()
 		panel.Visible = false
-	end)
+	end
 
-	hideButton.Activated:Connect(function()
-		panel.Visible = false
-	end)
+	openButton.Activated:Connect(showPanel)
+	closeButton.Activated:Connect(hidePanel)
 
 	clearButton.Activated:Connect(function()
 		RemoteSpy.clear()
@@ -737,11 +691,16 @@ local function buildUi()
 		exportFrame.Visible = false
 	end)
 
+	searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+		list.CanvasPosition = Vector2.new(0, 0)
+		refresh()
+	end)
+
 	ui = {
 		screen = screen,
 		panel = panel,
 		exportFrame = exportFrame,
-		refresh = refresh,
+		showPanel = showPanel,
 	}
 end
 
@@ -750,9 +709,7 @@ function RemoteSpy.showUi()
 		buildUi()
 	end
 	if ui then
-		ui.panel.Visible = true
-		ui.exportFrame.Visible = false
-		ui.refresh()
+		ui.showPanel()
 	end
 end
 
