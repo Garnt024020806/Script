@@ -6,11 +6,10 @@
   1) หาหินที่ใกล้ที่สุด -> บินไปหา -> ตีด้วย ToolService.ToolActivated จนเลือดหินหมด
   2) เลือดหินเป็น 0 / หินหาย = จบก้อนนั้น รอเกมลบหินก่อน แล้วบินไปก้อนถัดไปทันที
      (หินที่ HP=0 แต่เกมยังไม่ลบ จะไม่ถูกเลือกซ้ำ)
-  3) ขาย: สคริปต์จำวิธีขายจากที่คุณกดขายเองในเกม 1 ครั้ง แล้วเล่นซ้ำให้
-  4) ระหว่างขุด ถ้ามีมอนในระยะ จะหยุดขุดชั่วคราว ถืออาวุธ ตีมอนให้ตาย แล้วกลับไปขุดต่อ
+  3) ระหว่างขุด ถ้ามีมอนในระยะ จะหยุดขุดชั่วคราว ถืออาวุธ ตีมอนให้ตาย แล้วกลับไปขุดต่อ
      ยกเว้นมอนที่ชื่อซ้ำกับผู้เล่นใน Players และ "DPS Dummy"
-  5) โหมดตีมอน: หามอนใน workspace.Living -> บินไปเหนือมอน -> ToolActivated("Weapon")
-  6) ขายแร่: เลือกแร่ใน Stash.SellPick ตาม rarity ที่เลือก (ข้าม Fav) -> กดหน้าขาย MiscSell -> กดยืนยัน
+  4) โหมดตีมอน: หามอนใน workspace.Living -> บินไปเหนือมอน -> ToolActivated("Weapon")
+  5) ขายแร่: เลือกเฉพาะแร่ที่ชื่อตรงเป๊ะใน oreRarity, rarity ที่เลือก และไม่ใช่ Fav -> ส่ง SellAnywhere({ [ชื่อแร่]=จำนวน })
 ]]
 
 -- กันรันซ้ำ / stop old copy
@@ -34,12 +33,13 @@ local CFG = {
     mining       = false,
     autoSell     = true,
     sellInterval = 60,
-    sellRarities = {}, -- rarity ที่จะขายในหน้าขายแร่ (ว่าง = ไม่ขาย)
+    sellRarities = {}, -- rarity ที่จะขายผ่าน SellAnywhere (ว่าง = ไม่ขาย)
     hitDelay     = 0.25,
     mineArg      = "Pickaxe",
     mode         = "mine", -- "mine" = ขุดหิน, "mob" = ตีมอน
     weaponArg    = "Weapon",
     monsterHeight = 3,
+    monsterBack = 4, -- ยืนตีด้านหลังมอน ห่าง 4 stud
     monsterTimeout = 30,
     monsterScanInterval = 1,
     monsterInterrupt = true, -- ขุดอยู่แล้วเจอมอนรอบๆ ให้หยุดขุดไปตีมอนก่อน
@@ -51,18 +51,12 @@ local CFG = {
     critDistance = 3,
     critHeight   = 0,
     hitCrit      = true,
-    debugCrit    = true,
     oreSkipSeconds = 300,
-    debugOre     = true,
-    debugRarityDump = true,
-    rarityDumpDepth = 8,
-    rarityDumpLimit = 400,
     ores = {},
+    skipRocks = {}, -- ชื่อหินที่จะข้าม ตรงเป๊ะเท่านั้น ไม่เลือกเลย = ไม่ข้าม
     scanInterval = 5,
     areas = {},
 }
-
-local SELL_NAMES = { Sell = true, SellAnywhere = true, SellAllStash = true, SellMisc = true }
 
 ------------------------------------------------------------
 -- 2) ข้อความ TH / EN
@@ -77,8 +71,6 @@ local TEXT = {
         mining = "กำลังขุด: ",
         noTool = "ไม่เจอพิกแอกซ์ในมือ ถือไว้ก่อน",
         noRock = "ไม่เจอหิน รอสแกนใหม่...",
-        learnSell = "ยังไม่รู้วิธีขาย: ไปกดขายเองในเกม 1 ครั้ง",
-        learnedSell = "จำวิธีขายแล้ว",
         zone = "โซน: ", zoneAll = "ทุกโซน", zones = "โซน",
         allZonesBtn = "ทุกโซน (ล้างที่เลือก)", refreshZones = "รีเฟรชรายชื่อโซน",
         mob = "มอน: ", mobAll = "ทุกมอน", kinds = "ชนิด",
@@ -91,7 +83,7 @@ local TEXT = {
         tabRock = "Farm Rock", tabMonster = "Farm Monster",
         tabRockDesc = "ขุดหินตามโซน/แร่ที่เลือก + ขายออโต้",
         tabMonsterDesc = "ตีมอนสเตอร์ใน Living ตามรายการที่เลือก",
-        cardZone = "โซนที่จะขุด", cardZoneDesc = "เลือกได้หลายโซน ไม่เลือกเลย = ทุกโซน ตัวเลข = (หินที่มี/จุดเกิด)",
+        cardZone = "โซนที่จะขุด", cardZoneDesc = "เลือกได้หลายโซน ไม่เลือกเลย = ทุกโซน",
         cardMob = "มอนที่จะตี", cardMobDesc = "ชื่อซ้ำรวมเป็นรายการเดียว ไม่เลือกเลย = ทุกตัว ตัวเลข = จำนวนที่เจอ",
         cardSell = "ขายออโต้", cardSellDesc = "ขายแร่ผ่านหน้าขายในเกมตาม rarity ที่เลือกด้านล่าง ตัวที่ติด Fav จะไม่ถูกขาย",
         cardRarity = "Rarity ที่จะขาย", cardRarityDesc = "เลือกได้หลาย rarity จากในเกม ไม่เลือกเลย = ไม่ขายแร่ ตัวที่ติด Fav ไม่ขายเสมอ",
@@ -101,12 +93,13 @@ local TEXT = {
         cardLang = "ภาษา", cardLangDesc = "สลับภาษาของเมนู ไทย / English", valLang = "ไทย",
         cardOre = "แร่ที่ต้องการ", cardOreDesc = "ข้ามหินที่ไม่มีแร่ที่เลือก ไม่เลือกเลย = ขุดทุกหิน รายชื่อเพิ่มเองเมื่อสคริปต์เห็นแร่ใหม่",
         oreAll = "ทุกแร่", allOresBtn = "ทุกแร่ (ล้างที่เลือก)", refreshOres = "รีเฟรชรายชื่อแร่",
+        cardSkip = "หินที่จะข้าม", cardSkipDesc = "ข้ามเฉพาะหินที่ชื่อตรงเป๊ะกับที่เลือก (ทำงานคู่กับการกรองแร่) ไม่เลือกเลย = ไม่ข้าม",
+        skipNone = "ไม่ข้ามหิน", allSkipBtn = "ไม่ข้ามหิน (ล้างที่เลือก)", refreshSkip = "รีเฟรชรายชื่อหิน",
         cardCrit = "ตีติดคริ", cardCritDesc = "ไปยืนหน้าจุดคริ (RockCritical) ของหินแล้วหันเข้าหา ให้การขุดโดน part นั้น",
         showUi = "เปิดเมนู (Ctrl)",
         selling = "กำลังขายแร่...", noSellItems = "ไม่มีแร่ตาม rarity ที่เลือก (ข้าม Fav)",
-        sellUiMissing = "ไม่พบหน้าขายแร่ในเกม", sellConfirmMissing = "ไม่พบปุ่มยืนยันขาย",
+        sellUiMissing = "ไม่พบ remote SellAnywhere",
         sold = "ขายแล้ว",
-        dumpRarity = "พิมพ์โครงสร้าง rarity (ดู console)",
     },
     EN = {
         title = "The Forge | Mine + Sell",
@@ -117,8 +110,6 @@ local TEXT = {
         mining = "Mining: ",
         noTool = "No pickaxe in hand, equip it first",
         noRock = "No rock found, rescanning...",
-        learnSell = "Sell not learned: sell once manually in-game",
-        learnedSell = "Sell learned",
         zone = "Zone: ", zoneAll = "All zones", zones = "zones",
         allZonesBtn = "All zones (clear selection)", refreshZones = "Refresh zone list",
         mob = "Mob: ", mobAll = "All mobs", kinds = "types",
@@ -131,7 +122,7 @@ local TEXT = {
         tabRock = "Farm Rock", tabMonster = "Farm Monster",
         tabRockDesc = "Mine rocks by selected zone/ore + auto sell",
         tabMonsterDesc = "Hit monsters in Living by selected list",
-        cardZone = "Target zones", cardZoneDesc = "Pick one or more zones, none = all zones. Number = (rocks alive/spawn points)",
+        cardZone = "Target zones", cardZoneDesc = "Pick one or more zones, none = all zones",
         cardMob = "Target mobs", cardMobDesc = "Same names are merged into one entry, none = all. Number = how many found",
         cardSell = "Auto sell", cardSellDesc = "Sells ores in the game sell UI by the rarities selected below. Favourited ores are never sold",
         cardRarity = "Rarities to sell", cardRarityDesc = "Pick one or more rarities from the game, none = sell nothing. Favourited ores are never sold",
@@ -141,12 +132,13 @@ local TEXT = {
         cardLang = "Language", cardLangDesc = "Switch the menu language: ไทย / English", valLang = "English",
         cardOre = "Wanted ores", cardOreDesc = "Skips rocks without a selected ore, none = mine every rock. The list grows as new ores are seen",
         oreAll = "All ores", allOresBtn = "All ores (clear selection)", refreshOres = "Refresh ore list",
+        cardSkip = "Rocks to skip", cardSkipDesc = "Skip only rocks whose name matches exactly (works alongside the ore filter), none = skip nothing",
+        skipNone = "Skip none", allSkipBtn = "Skip none (clear selection)", refreshSkip = "Refresh rock list",
         cardCrit = "Hit crits", cardCritDesc = "Stands in front of the rock's critical spot (RockCritical) and faces it so the hit lands on that part",
         showUi = "Show UI (Ctrl)",
         selling = "Selling ores...", noSellItems = "No ores for the selected rarities (Fav skipped)",
-        sellUiMissing = "Sell UI not found in game", sellConfirmMissing = "Confirm sell button not found",
+        sellUiMissing = "SellAnywhere remote not found",
         sold = "Sold",
-        dumpRarity = "Dump rarity structure (see console)",
     },
 }
 local function L(key) return TEXT[CFG.lang][key] end
@@ -156,18 +148,20 @@ local function L(key) return TEXT[CFG.lang][key] end
 ------------------------------------------------------------
 local alive        = true
 local skipped      = {}
+-- ล้างการข้ามตามเวลาทั้งหมดทันทีเมื่อแก้รายการแร่/หินใน UI ไม่งั้นก้อนที่เคยถูกข้ามยังติดเวลาเดิมไป 300 วิ
+local function clearRockSkips()
+    for k in pairs(skipped) do skipped[k] = nil end
+end
 local rockCache    = {}
 local lastScan     = 0
-local lastSell     = 0
 local hoverCF      = nil
 local critFn       = nil
 local hoverConn    = nil
 local charConn     = nil
 local hideConn     = nil
 local uiHidden     = false
-local sellCall     = nil
-local gui, statusLabel, startBtn, sellBtn, langBtn, speedLabel, zoneBtn, zoneFrame, tabRockBtn, tabMobBtn, modeAccent, modeSubtitle, mobBtn, mobFrame, oreBtn, oreFrame, mainFrame, showUiBtn, rarityBtn, rarityFrame
-local dropdownSearch = {zone="", ore="", mob="", rarity=""}
+local gui, statusLabel, startBtn, sellBtn, langBtn, speedLabel, zoneBtn, zoneFrame, tabRockBtn, tabMobBtn, modeAccent, modeSubtitle, mobBtn, mobFrame, oreBtn, oreFrame, mainFrame, showUiBtn, rarityBtn, rarityFrame, skipBtn, skipFrame
+local dropdownSearch = {zone="", ore="", mob="", rarity="", skip=""}
 local dropdownSearchBox = {}
 local function searchMatches(kind, text)
     local q = dropdownSearch[kind]
@@ -197,34 +191,7 @@ local function getTool()
 end
 
 ------------------------------------------------------------
--- 4) จำวิธีขายจาก remote ที่เกมเรียกเอง
-------------------------------------------------------------
-if not genv.__ForgeHookInstalled then
-    genv.__ForgeHookInstalled = true
-    local oldNamecall
-    oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-        local handler = genv.__ForgeNamecall
-        if handler and getnamecallmethod() == "InvokeServer" and not checkcaller() then
-            pcall(handler, self, ...)
-        end
-        return oldNamecall(self, ...)
-    end))
-end
-
-genv.__ForgeNamecall = function(self, ...)
-    if not alive then return end
-    if typeof(self) == "Instance" and self.ClassName == "RemoteFunction" then
-        local rf  = self.Parent
-        local svc = rf and rf.Parent
-        if svc and svc.Name == "InventoryService" and SELL_NAMES[self.Name] then
-            sellCall = { remote = self, args = table.pack(...) }
-            setStatus(L("learnedSell"))
-        end
-    end
-end
-
-------------------------------------------------------------
--- 5) เดินทาง / movement + ถือเครื่องมือ
+-- 4) เดินทาง / movement + ถือเครื่องมือ
 ------------------------------------------------------------
 local function getHumanoid()
     local c = lp.Character
@@ -371,21 +338,89 @@ end)
 charConn = lp.CharacterAdded:Connect(function() hoverCF = nil end)
 
 local function moveTo(part)
-    if not part then return end
+    if not part then return false end
     startHover()
-    if not hoverCF then return end
+    if not hoverCF then return false end
     local goal = part.Position + Vector3.new(0, 4, 0)
+    local dist = (goal - hoverCF.Position).Magnitude
+    -- เส้นตายการบิน: เกินนี้ถือว่าไปไม่ถึง เลิกค้างแล้วให้ลูปหลักไปหาหินก้อนอื่นต่อ
+    local deadline = os.clock() + math.max(10, dist / math.max(1, CFG.tweenSpeed) * 2 + 5)
     while alive and CFG.mining and hoverCF do
+        if os.clock() > deadline then return false end
         local dt = RunService.Heartbeat:Wait()
-        if not hoverCF then return end
-        if stepToward(goal, dt) then return end
+        if not hoverCF then return false end
+        if stepToward(goal, dt) then return true end
     end
+    return false
 end
 ------------------------------------------------------------
--- 6) หาหิน / find rocks
+-- 5) หาหิน / find rocks
 ------------------------------------------------------------
 local selectedAreas = {}
 for _, n in ipairs(CFG.areas) do selectedAreas[n] = true end
+
+-- โซน/ถ้ำอ่านจาก Index.List ที่ลงท้ายด้วย ":<ถ้ำ>" ของกลุ่ม Rocks (เช่น "Rocks:Goblin Cave")
+-- โลกปัจจุบันเช็กจากโฟลเดอร์ใต้ Workspace.Rocks ที่มีอยู่จริง ถ้า Index ไม่มีกลุ่มนี้ใช้ชื่อโฟลเดอร์แทน
+local function indexListFolder()
+    local pg = lp:FindFirstChildOfClass("PlayerGui")
+    local menu = pg and pg:FindFirstChild("Menu")
+    menu = menu and menu:FindFirstChild("Frame")
+    menu = menu and menu:FindFirstChild("Frame")
+    menu = menu and menu:FindFirstChild("Menus")
+    menu = menu and menu:FindFirstChild("Index")
+    menu = menu and menu:FindFirstChild("List")
+    return menu
+end
+
+local function caveNameFromIndex(name)
+    local prefix, cave = name:match("^([^:]+):(.+)$")
+    if prefix ~= "Rocks" or not cave or cave == "" then return nil end
+    cave = cave:gsub("%s*Grid%s*$", "") -- โชว์แค่ชื่อถ้ำ ตัดคำว่า Grid ทิ้ง (เช่น "Goblin Cave Grid")
+    if cave == "" then return nil end
+    return cave
+end
+
+-- รายชื่อถ้ำทั้งหมดที่ Index มีในโลกนี้ (คืน {} ถ้า Index ไม่มีกลุ่ม Rocks)
+local function indexCaves()
+    local caves, seen = {}, {}
+    local list = indexListFolder()
+    if list then
+        for _, child in ipairs(list:GetChildren()) do
+            local cave = caveNameFromIndex(child.Name)
+            if cave and not seen[cave] then seen[cave] = true; table.insert(caves, cave) end
+        end
+    end
+    table.sort(caves)
+    return caves
+end
+
+-- โลก/โฟลเดอร์ปัจจุบันจาก Workspace.Rocks: ชื่อโฟลเดอร์ลูกที่อยู่จริงตอนนี้
+local function currentWorldAreas()
+    local names, seen = {}, {}
+    local rocksRoot = workspace:FindFirstChild("Rocks")
+    if rocksRoot then
+        for _, area in ipairs(rocksRoot:GetChildren()) do
+            if not seen[area.Name] then seen[area.Name] = true; table.insert(names, area.Name) end
+        end
+    end
+    table.sort(names)
+    return names
+end
+
+-- รายการโซนสำหรับ UI: ถ้ำจาก Index ที่ตรงกับโลกปัจจุบันก่อน ไม่มีค่อยใช้โฟลเดอร์จริง
+local function zoneNameList()
+    local caves = indexCaves()
+    if #caves > 0 then
+        local present = currentWorldAreas()
+        local presentSet = {}
+        for _, n in ipairs(present) do presentSet[n] = true end
+        local out = {}
+        for _, c in ipairs(caves) do if presentSet[c] then table.insert(out, c) end end
+        if #out > 0 then return out, true end
+        return caves, true
+    end
+    return currentWorldAreas(), false
+end
 
 local function areaAllowed(name)
     return next(selectedAreas) == nil or selectedAreas[name] == true
@@ -410,9 +445,24 @@ end
 -- ===== แร่ในหิน / ore inside a rock =====
 local selectedOres = {}
 for _, n in ipairs(CFG.ores) do selectedOres[n] = true end
+-- ชื่อแร่จากเกมและจากรายการ Index ต้องตรงแบบเป๊ะ ๆ แค่ตัดช่องว่างหัวท้าย (newline) ออก ตัวพิมพ์ต้องตรง
+local function cleanOreName(n)
+    return tostring(n):gsub("^%s+", ""):gsub("%s+$", "")
+end
+local selectedSkipRocks = {}
+for _, n in ipairs(CFG.skipRocks) do selectedSkipRocks[n] = true end
+local seenRockNames = {}
+-- ชื่อหินที่จะข้าม: ตรงเป๊ะกับชื่อในรายการเท่านั้น ไม่ยุ่งกับตัวกรองแร่
+local function isSkipRockName(name) return selectedSkipRocks[name] == true end
+local function skipSummary()
+    local n, only = 0, nil
+    for k in pairs(selectedSkipRocks) do n = n + 1; only = k end
+    if n == 0 then return L("skipNone") end
+    if n == 1 then return only end
+    return n .. " " .. L("kinds")
+end
 local seenOres = {}
 local oreRarity = {} -- ชื่อแร่ -> ระดับแร่ อ่านจากใต้ Ore ของหินโดยตรง (Attribute/Value/ชื่อ Rarity)
-local dumpedOre = {}
 
 local function oreSummary()
     local n, only = 0, nil
@@ -420,32 +470,6 @@ local function oreSummary()
     if n == 0 then return L("oreAll") end
     if n == 1 then return only end
     return n .. " " .. L("kinds")
-end
-
--- dump ลูกทุกชั้นใต้ Ore เพื่อdebug แร่ใหม่ / dump every descendant under Ore for new-ore debugging
-local function dumpOre(rock, obj)
-    if not CFG.debugOre or dumpedOre[rock.Name] then return end
-    dumpedOre[rock.Name] = true
-    local tree = {}
-    local function edge(o, indent)
-        local v = o:IsA("ValueBase") and ("=" .. tostring(o.Value)) or ""
-        table.insert(tree, indent .. o.Name .. ":" .. o.ClassName .. v)
-        for _, c in ipairs(o:GetChildren()) do edge(c, indent .. "  ") end
-    end
-    edge(obj, "")
-    local attrs = {}
-    for k, v in pairs(obj:GetAttributes()) do table.insert(attrs, k .. "=" .. tostring(v)) end
-    local own = obj:IsA("ValueBase") and ("=" .. tostring(obj.Value)) or ""
-    local rr = {}
-    for k3, v3 in pairs(obj:GetAttributes()) do table.insert(rr, k3 .. "=" .. tostring(v3)) end
-    local rn = obj:FindFirstChild("Rarity", true)
-    local rtxt = ""
-    if rn then
-        local rv = rn:IsA("ValueBase") and tostring(rn.Value) or tostring(rn.Name)
-        rtxt = " | RarityChild=" .. rn.ClassName .. ":" .. rv
-    end
-    print(("[ForgeMS] Ore of %s -> %s%s | tree: %s | attrs: %s%s"):format(
-        rock.Name, obj.ClassName, own, table.concat(tree, "\n"), table.concat(attrs, ", "), rtxt))
 end
 
 -- อ่านชื่อแร่จริงจากใต้ Ore: เช่น ...Crimson Crystal.Ore.<ชื่อแร่>
@@ -458,7 +482,6 @@ local function readRockOres(rock)
     local obj = rock:FindFirstChild("Ore")
     if not obj then obj = rock:FindFirstChild("Ore", true) end
     if not obj then return nil end
-    dumpOre(rock, obj)
     local function recordRarity(oreName, rarity)
         if type(oreName) == "string" and oreName ~= "" and type(rarity) == "string" and rarity ~= "" then
             oreRarity[oreName] = rarity
@@ -484,7 +507,10 @@ local function readRockOres(rock)
     end
     local names, any = {}, false
     local function add(n)
-        if type(n) == "string" and n ~= "" then names[n] = true; any = true end
+        if type(n) == "string" then
+            local c = cleanOreName(n)
+            if c ~= "" then names[c] = true; any = true; seenOres[c] = true end
+        end
     end
     local function addAttrs(o)
         for k, v in pairs(o:GetAttributes()) do
@@ -533,114 +559,41 @@ local function readRockOres(rock)
     end
     walk(obj)
     if not any then return nil end
-    for n in pairs(names) do seenOres[n] = true end
     return names
 end
 
--- สแกนหินทุกก้อนที่เห็นตอนนี้เพื่อเติม seenOres (ใช้เปิด/รีเฟรชรายการแร่)
--- กริดที่ไม่ใช้: Aurelia Hall / Tower of Hell / Void (ชื่อเต็มลงท้าย Grid เหมือนกัน คนละโซน)
-local EXCLUDE_ORE_GRIDS = {
-    ["Ores:Aurelia Hall Grid"] = true,
-    ["Ores:Tower of Hell Grid"] = true,
-    ["Ores:Void Grid"] = true,
-}
-local IGNORE_MENU_ORE_NAMES = { Frame = true, List = true, Index = true, Menus = true, Menu = true, UIListLayout = true, UIPadding = true, UICorner = true, UIStroke = true, UIGradient = true, ImageLabel = true, ImageButton = true, TextButton = true, TextLabel = true, ScrollingFrame = true }
-
-local function collectOreName(inst, add)
-    -- ชื่อแร่จริงอาจอยู่ Text ของ TextLabel/TextButton ใต้ช่อง หรือใน Attribute
-    if inst:IsA("TextLabel") or inst:IsA("TextButton") then
-        local t = inst.Text
-        -- ตัดหัวข้อ/ปุ่มระบบของกริดที่จะโผล่ในรายการโดยไม่จำเป็น
-        if type(t) == "string" and t ~= "" and not IGNORE_MENU_ORE_NAMES[t] then add(t) end
-    end
-    for k, v in pairs(inst:GetAttributes()) do
-        if type(v) == "string" and k ~= "Type" and k ~= "Rarity" then add(v) end
-    end
-    if inst:IsA("ValueBase") then
-        local v = inst.Value
-        if type(v) == "string" and v ~= "" then add(v)
-        elseif typeof(v) == "Instance" then add(v.Name) end
-    end
-    if inst:GetAttribute("OreName") then add(tostring(inst:GetAttribute("OreName"))) end
-end
-
--- อ่านชื่อแร่จาก PlayerGui.Menu...Index.List: ดึงทุกตัวที่ชื่อลงท้ายด้วย Grid ยกเว้น 3 กริดใน EXCLUDE_ORE_GRIDS
--- ใช้ lp แทนชื่อผู้เล่นใน path เพื่อให้ใช้กับไอดีอื่นได้
--- read ore names from every *Grid child under PlayerGui.Menu...Index.List, except the three excluded grids (via lp)
-local function collectMenuOres()
-    local pg = lp:FindFirstChildOfClass("PlayerGui")
-    local menu = pg and pg:FindFirstChild("Menu")
-    menu = menu and menu:FindFirstChild("Frame")
-    menu = menu and menu:FindFirstChild("Frame")
-    menu = menu and menu:FindFirstChild("Menus")
-    menu = menu and menu:FindFirstChild("Index")
-    menu = menu and menu:FindFirstChild("List")
-    if not menu then return end
-    local function add(n)
-        if type(n) == "string" and n ~= "" then seenOres[n] = true end
-    end
-    for _, grid in ipairs(menu:GetChildren()) do
-        if grid.Name:sub(-4) == "Grid" and not EXCLUDE_ORE_GRIDS[grid.Name] then
-            local function walk(o)
-                collectOreName(o, add)
-                for _, c in ipairs(o:GetChildren()) do walk(c) end
-            end
-            walk(grid)
-        end
-    end
-end
-
-local function collectOres()
-    collectMenuOres() -- อ่านชื่อแร่จากกริดในเมนู Index ก่อน / read names from the Index grids first
-    local rocksRoot = workspace:FindFirstChild("Rocks")
-    if not rocksRoot then return end
-    for _, area in ipairs(rocksRoot:GetChildren()) do
-        for _, spawnLoc in ipairs(area:GetChildren()) do
-            for _, rock in ipairs(spawnLoc:GetChildren()) do
-                if rock:IsA("Model") or rock:IsA("BasePart") then
-                    readRockOres(rock)
-                end
-            end
-        end
-    end
-end
-
 local function oreDecision(rock)
+    -- ลำดับเดียว: 1) ชื่อหินอยู่ในรายการข้าม -> skip 2) กรองแร่ที่เลือก -> keep ถ้ามีแร่ที่เลือก ไม่งั้น skip 3) อ่านแร่ไม่ได้ -> unknown (ขุดต่อ)
+    -- ชื่อแร่ในเกมมักมี newline หัวท้าย ตัดออกก่อนเทียบแบบเป๊ะ ๆ (ตัวพิมพ์ต้องตรง) และใช้ชื่อที่ตัดแล้วทุกที่
     local ores = readRockOres(rock)
-    if not ores then return "unknown", "" end
-    local list = {}
-    for n in pairs(ores) do table.insert(list, n) end
-    table.sort(list)
-    local text = table.concat(list, ", ")
-    if next(selectedOres) == nil then return "keep", text end
-    for n in pairs(ores) do
-        if selectedOres[n] then return "keep", text end
+    local list, text = {}, ""
+    if ores then
+        for n in pairs(ores) do table.insert(list, cleanOreName(n)) end
+        table.sort(list)
+        text = table.concat(list, ", ")
     end
+    if isSkipRockName(rock.Name) then
+        print(("[ForgeMS][SkipRock] name-skip rock=%s ores=%s"):format(tostring(rock.Name), text))
+        return "skip", text
+    end
+    if not ores then return "unknown", "" end
+    if next(selectedOres) == nil then return "keep", text end
+    for _, n in ipairs(list) do if selectedOres[n] then return "keep", text end end
+    print(("[ForgeMS][SkipRock] ore-skip rock=%s ores=%s"):format(tostring(rock.Name), text))
     return "skip", text
 end
 
 -- ===== จุดคริของหิน / the rock's critical spot =====
-local dumpedCrit = {}
-local function dumpCrit(rock, obj)
-    if not CFG.debugCrit or dumpedCrit[rock.Name] then return end
-    dumpedCrit[rock.Name] = true
-    local extra = ""
-    if obj:IsA("BasePart") then
-        extra = (" Position=%s Transparency=%s"):format(tostring(obj.Position), tostring(obj.Transparency))
-    end
-    local kids = {}
-    for _, c in ipairs(obj:GetChildren()) do table.insert(kids, c.Name .. ":" .. c.ClassName) end
-    print(("[ForgeMS] RockCritical of %s -> %s%s | children: %s"):format(
-        rock.Name, obj.ClassName, extra, table.concat(kids, ", ")))
-end
-
 local function readCritPos(rock)
     local obj = rock:FindFirstChild("RockCritical")
     if not obj then return nil end
-    dumpCrit(rock, obj)
     if obj:IsA("BasePart") then return obj.Position end
     if obj:IsA("Attachment") then return obj.WorldPosition end
-    if obj:IsA("Model") then return obj:GetPivot().Position end
+    if obj:IsA("Model") then
+        local ok, piv = pcall(function() return obj:GetPivot() end)
+        if ok and piv then return piv.Position end
+        return nil
+    end
     local part = obj:FindFirstChildWhichIsA("BasePart", true)
     if part then return part.Position end
     local att = obj:FindFirstChildWhichIsA("Attachment", true)
@@ -655,36 +608,48 @@ local function critStandPoint(rock, cpos)
     local out = Vector3.new(0, 0, 0)
     if center then out = Vector3.new(cpos.X - center.X, 0, cpos.Z - center.Z) end
     if out.Magnitude < 0.5 then
-        local root = hrp()
-        local from = (hoverCF and hoverCF.Position) or (root and root.Position)
-        if from then out = Vector3.new(from.X - cpos.X, 0, from.Z - cpos.Z) end
+        out = Vector3.new(0, 0, 1) -- ทิศคงที่ กันจุดยืนสับซ้ายขวาทุกเฟรมจนบินวนไม่ถึงสักที
     end
     if out.Magnitude < 0.01 then out = Vector3.new(0, 0, 1) end
     return Vector3.new(cpos.X, cpos.Y + CFG.critHeight, cpos.Z) + out.Unit * CFG.critDistance
 end
 
 
+local function collectRockNames()
+    local function add(n) if type(n) == "string" and n ~= "" then seenRockNames[n] = true end end
+    for _, r in ipairs(rockCache) do add(r.Name) end
+    local cometRoot = workspace:FindFirstChild("CometRocks")
+    if cometRoot then
+        for _, d in ipairs(cometRoot:GetDescendants()) do
+            if d:IsA("Model") or d:IsA("BasePart") then add(d.Name) end
+        end
+    end
+    local rocksRoot = workspace:FindFirstChild("Rocks")
+    if rocksRoot then
+        for _, area in ipairs(rocksRoot:GetChildren()) do
+            for _, spawnLoc in ipairs(area:GetChildren()) do
+                for _, rock in ipairs(spawnLoc:GetChildren()) do add(rock.Name) end
+            end
+        end
+    end
+end
+
 local function scanRocks()
     if os.clock() - lastScan < CFG.scanInterval then return end
     lastScan = os.clock()
     rockCache = {}
-    -- CometRocks มาก่อนเสมอ: เก็บแยกไว้หัวคิว ไม่สนระยะและไม่สนโซนที่เลือก
+    -- เก็บหินใต้ CometRocks ทุกชั้นไว้ใน cache ไม่สนระยะและไม่สนโซนที่เลือก แล้ว findRock เลือกใกล้สุด
     local cometRoot = workspace:FindFirstChild("CometRocks")
     if cometRoot then
         local function addCometDescendants(node)
             for _, c in ipairs(node:GetChildren()) do
                 if c:IsA("Model") or c:IsA("BasePart") then
                     table.insert(rockCache, c)
-                    readRockOres(c)
                 end
                 addCometDescendants(c)
             end
         end
         addCometDescendants(cometRoot)
-        -- กรณีหินอยู่ใต้ CometRocks โดยตรงเป็น BasePart/Model เองก็เก็บด้วย (กันพลาด)
-        if cometRoot:IsA("Model") or cometRoot:IsA("BasePart") then
-            table.insert(rockCache, cometRoot)
-        end
     end
     local rocksRoot = workspace:FindFirstChild("Rocks")
     if not rocksRoot then return end
@@ -694,12 +659,16 @@ local function scanRocks()
                 for _, rock in ipairs(spawnLoc:GetChildren()) do
                     if rock:IsA("Model") or rock:IsA("BasePart") then
                         table.insert(rockCache, rock)
-                        readRockOres(rock)
                     end
                 end
             end
         end
     end
+end
+
+local function collectOres()
+    scanRocks() -- ใช้ cache เดียวกับตอนขุด ไม่เดิน Workspace รอบสอง
+    for _, rock in ipairs(rockCache) do readRockOres(rock) end
 end
 
 -- ข้ามหินที่ HP เป็น 0 เสมอ (PATCH: หินเลือดหมดแต่เกมยังไม่ลบ จะไม่ถูกเลือกซ้ำ)
@@ -708,15 +677,19 @@ local function findRock()
     if not root then return nil end
     local best, bestDist = nil, math.huge
     for _, r in ipairs(rockCache) do
+        seenRockNames[r.Name] = true
+        -- ไม่กรองชื่อหินตรงนี้: เลือกใกล้สุดก่อน แล้ว mineRock/oreDecision ค่อยเช็กแร่ว่าต้องข้ามหรือไม่
         if r:IsDescendantOf(workspace) and (skipped[r] or 0) < os.clock() then
             local hp = readRockHP and readRockHP(r)
-            if hp and hp <= 0 then
+            if hp ~= nil and hp <= 0 then
                 skipped[r] = os.clock() + 30
             else
                 local p = rockPart(r)
                 if p then
                     local d = (p.Position - root.Position).Magnitude
-                    if d < bestDist then best, bestDist = r, d end
+                    if d < bestDist then
+                        best, bestDist = r, d
+                    end
                 end
             end
         end
@@ -725,7 +698,7 @@ local function findRock()
 end
 
 ------------------------------------------------------------
--- 6b) มอนสเตอร์ใน workspace.Living
+-- 5b) มอนสเตอร์ใน workspace.Living
 ------------------------------------------------------------
 local selectedMobs = {}
 for _, n in ipairs(CFG.monsters) do selectedMobs[n] = true end
@@ -803,8 +776,11 @@ local function findMonster()
         if mobAllowed(name) then
             for _, m in ipairs(list) do
                 if monsterAlive(m) and (skipped[m] or 0) < os.clock() then
-                    local d = (monsterPart(m).Position - root.Position).Magnitude
-                    if d < bestDist then best, bestDist = m, d end
+                    local part = monsterPart(m)
+                    if part then
+                        local d = (part.Position - root.Position).Magnitude
+                        if d < bestDist then best, bestDist = m, d end
+                    end
                 end
             end
         end
@@ -851,13 +827,19 @@ local function attackMonster(m)
         local dt = RunService.Heartbeat:Wait()
         local part = monsterPart(m)
         if not part or not hoverCF then break end
-        stepToward(part.Position + Vector3.new(0, CFG.monsterHeight, 0), dt)
+        -- ยืนข้างหลังมอน ห่าง monsterBack stud: ใช้ -LookVector ของ part มอน
+        local back = part.Position - part.CFrame.LookVector * CFG.monsterBack
+        stepToward(back + Vector3.new(0, CFG.monsterHeight, 0), dt)
+        -- หันหน้าเข้าหามอน
+        local pos = hoverCF.Position
+        local flat = Vector3.new(part.Position.X, pos.Y, part.Position.Z)
+        if (flat - pos).Magnitude > 0.05 then hoverCF = CFrame.lookAt(pos, flat) end
     end
     hitting = false
     if monsterAlive(m) then skipped[m] = os.clock() + 30 end
 end
 ------------------------------------------------------------
--- 7) ตี + ขาย / hit + sell
+-- 6) ตี + ขาย / hit + sell
 ------------------------------------------------------------
 local function doHit()
     local remote = getRemote("ToolService", "ToolActivated")
@@ -894,9 +876,15 @@ local function mineRock(rock, tool)
         return false
     end
 
+    -- เลือกหินใกล้สุดมาแล้ว ขั้นนี้ค่อยดูแร่ข้างใน: ไม่มีแร่ที่เลือกถึงข้าม
+    -- อ่านแร่ไม่ได้ = "unknown" ให้ขุดต่อ ไม่ข้าม (กันข้ามทุกก้อนที่อ่าน Ore ไม่ได้ทั้งที่ไม่ได้ตั้งกรอง)
+    local function skipForSeconds(sec, reason, txt)
+        print(("[ForgeMS][SkipRock] skip-for %ds rock=%s reason=%s ores=%s"):format(sec, tostring(rock.Name), reason, tostring(txt or "")))
+        skipped[rock] = os.clock() + sec
+    end
     local decision, oreText = oreDecision(rock)
     if decision == "skip" then
-        skipped[rock] = os.clock() + CFG.oreSkipSeconds
+        skipForSeconds(CFG.oreSkipSeconds, "decision", oreText)
         return false
     end
 
@@ -957,21 +945,25 @@ local function mineRock(rock, tool)
             if goal and hoverCF and (hoverCF.Position - goal).Magnitude < 2 then
                 arrived = true
                 t0, lastDrop = os.clock(), os.clock()
+            elseif os.clock() - tStart > 30 then
+                arrived = true -- เข้าไม่ถึงจุดคริใน 30 วิ: ลงมือขุดตรงตำแหน่งปัจจุบันแทน ไม่ค้างบินวน
+                t0, lastDrop = os.clock(), os.clock()
             else
                 ready = false
             end
         end
 
         if not ready then
-            if os.clock() - tStart > 30 then break end
             RunService.Heartbeat:Wait()
         else
             if decision == "unknown" then
                 decision, oreText = oreDecision(rock)
                 if decision == "skip" then
+                    skipForSeconds(CFG.oreSkipSeconds, "recheck", oreText)
                     skipFor = CFG.oreSkipSeconds
                     break
                 end
+                -- ยังอ่านแร่ไม่ได้: ขุดต่อไป ไม่ข้าม
             end
 
             local hp = readRockHP(rock)
@@ -1007,22 +999,11 @@ local function mineRock(rock, tool)
     end
 
     local gone = not rock:IsDescendantOf(workspace)
-    if not gone then skipped[rock] = os.clock() + skipFor end
+    if not gone then skipForSeconds(skipFor, "loop-end", oreText) end
     return gone
 end
 
-local function trySell()
-    if not CFG.autoSell then return end
-    if not sellCall then setStatus(L("learnSell")) return end
-    if os.clock() - lastSell < CFG.sellInterval then return end
-    lastSell = os.clock()
-    pcall(function()
-        sellCall.remote:InvokeServer(table.unpack(sellCall.args, 1, sellCall.args.n))
-    end)
-    setStatus(L("sold"))
-end
-
--- ขายแร่ผ่านหน้าขายในเกม: Stash.SellPick -> MiscSell.Accept -> ยืนยัน Yes
+-- ขายแร่ผ่าน remote: อ่านรายการจริงจาก Stash.SellPick แล้วส่ง SellAnywhere({ [ชื่อแร่]=จำนวน })
 local selectedSellRarities = {}
 for _, n in ipairs(CFG.sellRarities) do selectedSellRarities[n] = true end
 local seenSellRarities = {}
@@ -1040,172 +1021,57 @@ local function stashSellPick()
     return stash
 end
 
-local function fmtVal(v)
-    local t = type(v)
-    if t == "string" then
-        if #v > 120 then v = v:sub(1, 120) .. "...[len=" .. #v .. "]" end
-        return ("%q"):format(v)
-    elseif t == "boolean" or t == "number" then
-        return tostring(v)
-    elseif t == "Instance" then
-        return "<" .. v.ClassName .. " " .. v.Name .. ">"
-    elseif t == "Color3" or t == "UDim2" or t == "Vector3" or t == "EnumItem" then
-        return tostring(v)
-    end
-    return "<" .. t .. ">"
-end
-
-local function dumpAttrs(o, parts)
-    local attrs = o:GetAttributes()
-    local keys = {}
-    for k in pairs(attrs) do keys[#keys + 1] = k end
-    table.sort(keys)
-    for _, k in ipairs(keys) do
-        parts[#parts + 1] = " @" .. k .. "=" .. fmtVal(attrs[k])
-    end
-    if o:IsA("StringValue") or o:IsA("ObjectValue") or o:IsA("BoolValue") or o:IsA("NumberValue") or o:IsA("IntValue") then
-        local ok, val = pcall(function() return o.Value end)
-        if ok then parts[#parts + 1] = " Value=" .. fmtVal(val) end
-    end
-    if o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox") then
-        parts[#parts + 1] = " Text=" .. fmtVal(o.Text or "")
-        if o:IsA("TextButton") then
-            parts[#parts + 1] = " AutoButtonColor=" .. tostring(o.AutoButtonColor)
-        end
-    end
-    if o:IsA("GuiObject") then
-        parts[#parts + 1] = " Vis=" .. tostring(o.Visible) .. " AbsPos=(" .. tostring(o.AbsolutePosition) .. ") AbsSize=(" .. tostring(o.AbsoluteSize) .. ")"
-    end
-    if o:IsA("ImageLabel") or o:IsA("ImageButton") then
-        parts[#parts + 1] = " Image=" .. fmtVal(o.Image or "")
-    end
-end
-
-local function dumpTree(root, title, maxDepth, maxLines)
-    if not CFG.debugRarityDump then return 0 end
-    maxDepth = maxDepth or CFG.rarityDumpDepth or 8
-    maxLines = maxLines or CFG.rarityDumpLimit or 400
-    print("[ForgeMS][RarityDump] ===== " .. title .. " =====")
-    if not root then
-        print("[ForgeMS][RarityDump] " .. title .. ": <nil root - path not found>")
-        return 0
-    end
-    print("[ForgeMS][RarityDump] ROOT " .. root.ClassName .. " :: " .. root.Name .. " FullName=" .. root:GetFullName())
-    local count = 0
-    local function walk(o, depth, prefix)
-        if count >= maxLines then return end
-        if depth > maxDepth then return end
-        count = count + 1
-        local parts = {}
-        dumpAttrs(o, parts)
-        print("[ForgeMS][RarityDump] " .. prefix .. string.rep("  ", depth) .. o.ClassName .. " :: " .. o.Name .. table.concat(parts))
-        local kids = o:GetChildren()
-        for i, c in ipairs(kids) do
-            local branch = (i < #kids) and "|   " or "`--- "
-            walk(c, depth + 1, prefix .. branch)
-            if count >= maxLines then return end
-        end
-    end
-    walk(root, 0, "")
-    if count >= maxLines then
-        print("[ForgeMS][RarityDump] ... TRUNCATED at " .. maxLines .. " lines (raise CFG.rarityDumpLimit)")
-    end
-    print("[ForgeMS][RarityDump] " .. title .. ": dumped " .. count .. " nodes, depth<=" .. maxDepth)
-    return count
-end
-
-local function dumpRarityStructures()
-    print("[ForgeMS][RarityDump] ######## DUMP START ########")
-    print("[ForgeMS][RarityDump] LocalPlayer=" .. lp.Name .. " PlaceId=" .. tostring(game.PlaceId))
-    dumpTree(stashSellPick(), "Stash.SellPick", CFG.rarityDumpDepth, CFG.rarityDumpLimit)
-    print("[ForgeMS][RarityDump] ######## DUMP END ########")
-end
-
-local function findByPath(root, ...)
-    local cur = root
-    for i = 1, select("#", ...) do
-        local name = select(i, ...)
-        if not cur then return nil end
-        cur = cur:FindFirstChild(name)
-    end
-    return cur
-end
-
-local function instVisible(inst)
-    local cur = inst
-    while cur and not cur:IsA("ScreenGui") do
-        if cur:IsA("GuiObject") and not cur.Visible then return false end
-        cur = cur.Parent
-    end
-    return true
-end
-
-local function fireGuiButton(btn)
-    if not btn then return false end
-    if firesignal then
-        pcall(function() firesignal(btn.MouseButton1Click) end)
-        return true
-    end
-    if btn:IsA("GuiButton") then
-        pcall(function() btn.Activated:Fire() end)
-        return true
-    end
-    return false
-end
-
-local function pressGui(inst)
-    if not inst then return false end
-    local cur = inst
-    while cur and not cur:IsA("GuiButton") and not cur:IsA("ScreenGui") do
-        cur = cur.Parent
-    end
-    local target = (cur and cur:IsA("GuiButton")) and cur or inst
-    return fireGuiButton(target)
-end
-
-local function pressPath(root, ...)
-    return pressGui(findByPath(root, ...))
-end
-
 local function collectSellItems()
     sellItemCache = {}
+    for _, r in pairs(oreRarity) do seenSellRarities[r] = true end
     local pick = stashSellPick()
     if not pick then return sellItemCache end
-    for _, r in pairs(oreRarity) do seenSellRarities[r] = true end
     local function isFav(o)
-        for k, v in pairs(o:GetAttributes()) do
-            local lk = k:lower()
-            if lk:find("fav") and v ~= false and v ~= nil and v ~= "" then return true end
-        end
-        for _, name in ipairs({ "Fav", "Favorite", "Favourited", "Favorited" }) do
-            local c = o:FindFirstChild(name)
-            if c and c:IsA("ValueBase") and c.Value == true then return true end
+        local cur = o
+        while cur and cur ~= pick do
+            for k, v in pairs(cur:GetAttributes()) do
+                local lk = k:lower()
+                if lk:find("fav") and v ~= false and v ~= nil and v ~= "" then return true end
+            end
+            for _, name in ipairs({ "Fav", "Favorite", "Favourited", "Favorited" }) do
+                local c = cur:FindFirstChild(name)
+                if c and c:IsA("ValueBase") and c.Value == true then return true end
+            end
+            if cur:IsA("GuiButton") then
+                for _, d in ipairs(cur:GetDescendants()) do
+                    if d.Name:lower():find("fav") then return true end
+                end
+            end
+            cur = cur.Parent
         end
         return false
     end
+    local function countOf(o)
+        for _, k in ipairs({ "Amount", "Count", "Quantity", "Qty", "Stack", "Num" }) do
+            local v = tonumber(o:GetAttribute(k))
+            if v and v >= 1 then return math.floor(v) end
+        end
+        for _, c in ipairs(o:GetChildren()) do
+            if c:IsA("ValueBase") then local v = tonumber(c.Value); if v and v >= 1 then return math.floor(v) end end
+        end
+        return 1
+    end
+    -- กองแร่จริงคือใบ GuiButton ที่ชื่อตรงเป๊ะกับ key ใน oreRarity เท่านั้น
+    -- กล่องห่อรอบนอกทิ้งไป กันนับซ้ำและกันชื่อระบบหลุดเข้า SellAnywhere
     local function scan(o, depth)
         if depth > 8 then return end
-        local rowBtn = o:IsA("GuiButton")
-        local hasChildren = #o:GetChildren() > 0
-        if rowBtn or hasChildren then
+        if o:IsA("GuiButton") then
             local attrs = o:GetAttributes()
-            local oreName = attrs.Name or attrs.OreName or o.Name
-            -- ระดับแร่แหล่งเดียวที่ยืนยันแล้ว: oreRarity อ่านจากใต้ Ore ของหินตอนสแกนหิน
-            local rarity = oreRarity[oreName]
-            if rarity then seenSellRarities[rarity] = true end
-            if CFG.debugRarityDump and rowBtn then
-                local parts = {}
-                dumpAttrs(o, parts)
-                print("[ForgeMS][RarityDumpItem] " .. o.ClassName .. " :: " .. o.Name ..
-                    " | oreName=" .. tostring(oreName) ..
-                    " | rarity=" .. tostring(rarity) ..
-                    " | isGuiButton=true | kids=" .. #o:GetChildren() ..
-                    table.concat(parts))
+            local oreName = attrs.Name or attrs.OreName or attrs.Ore or o.Name
+            local name = oreName and cleanOreName(oreName)
+            if name and name ~= "" and oreRarity[name] then
+                local rarity = oreRarity[name]
+                seenSellRarities[rarity] = true
+                table.insert(sellItemCache, {
+                    name = name, rarity = rarity, fav = isFav(o), count = countOf(o),
+                })
+                return -- ใบนี้คือกองแล้ว ไม่เดินลูกต่อ กันนับซ้ำ
             end
-            table.insert(sellItemCache, {
-                inst = o, button = rowBtn and o or nil, name = oreName,
-                rarity = rarity, fav = isFav(o), attrs = attrs,
-            })
         end
         for _, c in ipairs(o:GetChildren()) do scan(c, depth + 1) end
     end
@@ -1227,36 +1093,40 @@ local function trySellOres()
     if os.clock() - lastSellOres < CFG.sellInterval then return end
     lastSellOres = os.clock()
     local items = collectSellItems()
-    local targets = {}
+    local sellMap, total = {}, 0
+    local detail = {}
     for _, it in ipairs(items) do
+        -- ชื่อแร่ตรงเป๊ะกับ oreRarity แล้วตั้งแต่ตอนเก็บ ไม่ใช่ Fav และ rarity อยู่ในรายการที่เลือก
         if it.rarity and selectedSellRarities[it.rarity] and not it.fav then
-            table.insert(targets, it)
+            local n = math.max(1, math.floor(tonumber(it.count) or 1))
+            sellMap[it.name] = (sellMap[it.name] or 0) + n
+            total = total + n
+            table.insert(detail, { name = it.name, rarity = it.rarity, fav = it.fav, count = n })
         end
     end
-    if #targets == 0 then setStatus(L("noSellItems")) return end
-    setStatus(L("selling"))
-    local pg = lp:FindFirstChildOfClass("PlayerGui")
-    -- ห้ามใช้ SelectAll เด็ดขาด: จะเลือกทุกชิ้นรวม Fav ที่กรองไม่ได้
-    -- กดเฉพาะ targets ที่ผ่าน rarity ที่เลือกและไม่ใช่ Fav เท่านั้น ถ้าไม่มีให้หยุดขายด้านบนแล้ว
-    pressPath(pg, "Menu", "Frame", "Frame", "Menus", "Stash", "SellPick", "Frame", "Title")
-    task.wait(0.6)
-    pressPath(pg, "Sell", "MiscSell", "Frame", "TabBar", "Tabs", "Ore", "HoverLight")
-    task.wait(0.35)
-    for _, it in ipairs(targets) do
-        if it.button then pressGui(it.button) end
-        task.wait(0.05)
+    if total == 0 then setStatus(L("noSellItems")) return end
+    local okRemote, remote = pcall(getRemote, "InventoryService", "SellAnywhere")
+    if not okRemote or not remote then
+        print("[ForgeMS][SellAbort] SellAnywhere remote not found")
+        setStatus(L("sellUiMissing")) return
     end
-    task.wait(0.35)
-    pressPath(pg, "Sell", "MiscSell", "Frame", "Accept", "Frame", "Title")
-    task.wait(0.35)
-    local yesBtn = findByPath(pg, "Sell", "MiscSell", "Frame", "YesNo", "Frame", "Buttons", "Yes", "TextLabel")
-    if not yesBtn or not instVisible(yesBtn) then setStatus(L("sellConfirmMissing")) return end
-    pressGui(yesBtn)
+    setStatus(L("selling"))
+    for idx, d in ipairs(detail) do
+        print(("[ForgeMS][SellAnywhere] #%d name=%s rarity=%s fav=%s count=%d"):format(idx, tostring(d.name), tostring(d.rarity), tostring(d.fav), d.count))
+    end
+    local ok, err = pcall(function() return remote:InvokeServer(sellMap) end)
+    if not ok then
+        print("[ForgeMS][SellAbort] SellAnywhere failed: " .. tostring(err))
+        setStatus(L("noSellItems"))
+        return
+    end
+    print("[ForgeMS][SellAnywhere] result=" .. tostring(err))
+    print(("[ForgeMS][SellAnywhere] sold %d items"):format(total))
     setStatus(L("sold"))
 end
 
 ------------------------------------------------------------
--- 8) ลูปหลัก / main loop
+-- 7) ลูปหลัก / main loop
 ------------------------------------------------------------
 local refreshUI
 
@@ -1266,7 +1136,8 @@ local function startMining()
     refreshUI()
     task.spawn(function()
         while alive and CFG.mining do
-            -- มือว่างหรือถือผิดชิ้น: กด Hotbar ตามโหมดก่อน (ขุด=1, มอน=2) แล้วเริ่มงานต่อทันที
+          -- กันเธรดลูปตายจาก error ก้อนเดียว: พังแล้วพิมพ์แล้วเริ่มรอบใหม่ ห้ามค้างนิ่งถาวร
+          local ok, err = pcall(function()
             local tool = ensureModeTool()
             if not tool then
                 setStatus(L(CFG.mode == "mob" and "noWeapon" or "noTool"))
@@ -1290,11 +1161,16 @@ local function startMining()
                     task.wait(2)
                 else
                     local done = mineRock(rock, tool)
-                    trySell()
                     trySellOres()
                     if done then lastScan = 0 end -- ก้อนจบแล้ว: สแกนใหม่ทันที ไปก้อนถัดไป
                 end
             end
+          end)
+          if not ok then
+            print("[ForgeMS] loop error recovered: " .. tostring(err))
+            critFn = nil
+            task.wait(1)
+          end
         end
         if alive then setStatus(L("idle")) end
     end)
@@ -1307,7 +1183,7 @@ local function stopMining()
 end
 
 ------------------------------------------------------------
--- 9) เมนู / menu
+-- 8) เมนู / menu
 ------------------------------------------------------------
 local function makeButton(parent, text, x, y, w, onClick)
     local b = Instance.new("TextButton")
@@ -1337,15 +1213,6 @@ local function makeLabel(parent, x, y, w, h)
     l.TextWrapped = true
     l.Parent = parent
     return l
-end
-
-local function areaCount(area)
-    local live, total = 0, 0
-    for _, spawnLoc in ipairs(area:GetChildren()) do
-        total = total + 1
-        if #spawnLoc:GetChildren() > 0 then live = live + 1 end
-    end
-    return live, total
 end
 
 local function makeSearchBox(panel, kind, onChange)
@@ -1401,17 +1268,12 @@ local function rebuildZoneList()
         refreshUI(); rebuildZoneList()
     end)
     addRow(L("refreshZones"), false, function() rebuildZoneList() end)
-    local rocksRoot = workspace:FindFirstChild("Rocks")
-    if not rocksRoot then return end
-    local areas = rocksRoot:GetChildren()
-    table.sort(areas, function(a, b) return a.Name < b.Name end)
+    local names = zoneNameList()
     local shownZones = 0
-    for _, area in ipairs(areas) do
-        local name = area.Name
+    for _, name in ipairs(names) do
         if searchMatches("zone", name) then
         shownZones = shownZones + 1
-        local live, total = areaCount(area)
-        addRow(("%s (%d/%d)"):format(name, live, total), selectedAreas[name] == true, function()
+        addRow(name, selectedAreas[name] == true, function()
             if selectedAreas[name] then selectedAreas[name] = nil else selectedAreas[name] = true end
             lastScan = 0
             refreshUI(); rebuildZoneList()
@@ -1462,26 +1324,69 @@ local function rebuildOreList()
     if not oreFrame:FindFirstChild("SearchBox") then makeSearchBox(oreFrame, "ore", function() rebuildOreList() end) end
     addPickerRow(oreFrame, L("allOresBtn"), next(selectedOres) == nil, function()
         selectedOres = {}
+        clearRockSkips()
+        lastScan = 0
         refreshUI(); rebuildOreList()
     end)
     addPickerRow(oreFrame, L("refreshOres"), false, function() rebuildOreList() end)
-    local names, seen = {}, {}
-    for name in pairs(seenOres) do table.insert(names, name); seen[name] = true end
-    for name in pairs(selectedOres) do
-        if not seen[name] then table.insert(names, name) end
+    -- รวมชื่อด้วย key ที่ตัดช่องว่างแล้ว กันชื่อซ้ำแบบ Thunder Core / "Thunder Core\n" ขึ้นสองแถว
+    local keyToDisplay, keys = {}, {}
+    local function regName(n)
+        local k = cleanOreName(n)
+        if k ~= "" and not keyToDisplay[k] then keyToDisplay[k] = k; table.insert(keys, k) end
     end
-    table.sort(names)
+    for name in pairs(seenOres) do regName(name) end
+    for name in pairs(selectedOres) do regName(name) end
+    table.sort(keys)
     local shownOres = 0
-    for _, name in ipairs(names) do
+    for _, key in ipairs(keys) do
+        local name = keyToDisplay[key]
         if searchMatches("ore", name) then
         shownOres = shownOres + 1
-        addPickerRow(oreFrame, name, selectedOres[name] == true, function()
-            if selectedOres[name] then selectedOres[name] = nil else selectedOres[name] = true end
+        addPickerRow(oreFrame, name, selectedOres[key] == true, function()
+            if selectedOres[key] then selectedOres[key] = nil else selectedOres[key] = true end
+            clearRockSkips()
+            lastScan = 0
             refreshUI(); rebuildOreList()
         end)
         end
     end
     if shownOres == 0 and dropdownSearch.ore ~= "" then addPickerRow(oreFrame, L("searchNone"), false, function() end) end
+end
+
+local function rebuildSkipList()
+    collectRockNames()
+    if not skipFrame then return end
+    for _, c in ipairs(skipFrame:GetChildren()) do
+        if c:IsA("TextButton") then c:Destroy() end
+    end
+    if not skipFrame:FindFirstChild("SearchBox") then makeSearchBox(skipFrame, "skip", function() rebuildSkipList() end) end
+    addPickerRow(skipFrame, L("allSkipBtn"), next(selectedSkipRocks) == nil, function()
+        selectedSkipRocks = {}
+        clearRockSkips()
+        lastScan = 0
+        refreshUI(); rebuildSkipList()
+    end)
+    addPickerRow(skipFrame, L("refreshSkip"), false, function() rebuildSkipList() end)
+    local names, seen = {}, {}
+    for name in pairs(seenRockNames) do table.insert(names, name); seen[name] = true end
+    for name in pairs(selectedSkipRocks) do
+        if not seen[name] then table.insert(names, name) end
+    end
+    table.sort(names)
+    local shown = 0
+    for _, name in ipairs(names) do
+        if searchMatches("skip", name) then
+        shown = shown + 1
+        addPickerRow(skipFrame, name, selectedSkipRocks[name] == true, function()
+            if selectedSkipRocks[name] then selectedSkipRocks[name] = nil else selectedSkipRocks[name] = true end
+            clearRockSkips()
+            lastScan = 0
+            refreshUI(); rebuildSkipList()
+        end)
+        end
+    end
+    if shown == 0 and dropdownSearch.skip ~= "" then addPickerRow(skipFrame, L("searchNone"), false, function() end) end
 end
 
 local function rebuildRarityList()
@@ -1496,7 +1401,6 @@ local function rebuildRarityList()
         refreshUI(); rebuildRarityList()
     end)
     addPickerRow(rarityFrame, L("refreshRarities"), false, function() rebuildRarityList() end)
-    addPickerRow(rarityFrame, L("dumpRarity"), false, function() dumpRarityStructures() end)
     local names, seen = {}, {}
     for name in pairs(seenSellRarities) do table.insert(names, name); seen[name] = true end
     for name in pairs(selectedSellRarities) do
@@ -1719,6 +1623,7 @@ local function buildGui()
         if oreFrame then oreFrame.Visible = false end
         if mobFrame then mobFrame.Visible = false end
         if rarityFrame then rarityFrame.Visible = false end
+        if skipFrame then skipFrame.Visible = false end
         setStatus(L("idle"))
         refreshUI()
     end
@@ -1730,6 +1635,7 @@ local function buildGui()
     zoneBtn = makeDropdown(zoneCard, function()
         mobFrame.Visible = false
         oreFrame.Visible = false
+        if skipFrame then skipFrame.Visible = false end
         if rarityFrame then rarityFrame.Visible = false end
         zoneFrame.Visible = not zoneFrame.Visible
         if zoneFrame.Visible then rebuildZoneList() end
@@ -1740,6 +1646,7 @@ local function buildGui()
     local oreCard, oreT, oreD = makeCard(body, 12)
     oreBtn = makeDropdown(oreCard, function()
         zoneFrame.Visible = false
+        if skipFrame then skipFrame.Visible = false end
         if rarityFrame then rarityFrame.Visible = false end
         oreFrame.Visible = not oreFrame.Visible
         if oreFrame.Visible then rebuildOreList() end
@@ -1747,10 +1654,23 @@ local function buildGui()
     end)
     oreFrame = makePanel(body, 13)
 
+    local skipCard, skipT, skipD = makeCard(body, 14)
+    skipBtn = makeDropdown(skipCard, function()
+        zoneFrame.Visible = false
+        oreFrame.Visible = false
+        mobFrame.Visible = false
+        if rarityFrame then rarityFrame.Visible = false end
+        skipFrame.Visible = not skipFrame.Visible
+        if skipFrame.Visible then rebuildSkipList() end
+        refreshUI()
+    end)
+    skipFrame = makePanel(body, 15)
+
     local mobCard, mobT, mobD = makeCard(body, 20)
     mobBtn = makeDropdown(mobCard, function()
         zoneFrame.Visible = false
         oreFrame.Visible = false
+        if skipFrame then skipFrame.Visible = false end
         if rarityFrame then rarityFrame.Visible = false end
         mobFrame.Visible = not mobFrame.Visible
         if mobFrame.Visible then rebuildMobList() end
@@ -1769,6 +1689,7 @@ local function buildGui()
     rarityBtn = makeDropdown(rarityCard, function()
         zoneFrame.Visible = false
         oreFrame.Visible = false
+        if skipFrame then skipFrame.Visible = false end
         mobFrame.Visible = false
         rarityFrame.Visible = not rarityFrame.Visible
         if rarityFrame.Visible then rebuildRarityList() end
@@ -1844,6 +1765,7 @@ local function buildGui()
         zoneT.Text, zoneD.Text = L("cardZone"), L("cardZoneDesc")
         mobT.Text, mobD.Text = L("cardMob"), L("cardMobDesc")
         oreT.Text, oreD.Text = L("cardOre"), L("cardOreDesc")
+        skipT.Text, skipD.Text = L("cardSkip"), L("cardSkipDesc")
         sellT.Text, sellD.Text = L("cardSell"), L("cardSellDesc")
         rarityT.Text, rarityD.Text = L("cardRarity"), L("cardRarityDesc")
         critT.Text, critD.Text = L("cardCrit"), L("cardCritDesc")
@@ -1851,14 +1773,16 @@ local function buildGui()
         langT.Text, langD.Text = L("cardLang"), L("cardLangDesc")
         zoneCard.Visible = not mobMode
         oreCard.Visible = not mobMode
+        skipCard.Visible = not mobMode
         sellCard.Visible = not mobMode
         rarityCard.Visible = not mobMode
         critCard.Visible = not mobMode
         mobCard.Visible = mobMode
-        if mobMode then zoneFrame.Visible = false; oreFrame.Visible = false; if rarityFrame then rarityFrame.Visible = false end else mobFrame.Visible = false end
+        if mobMode then zoneFrame.Visible = false; oreFrame.Visible = false; if skipFrame then skipFrame.Visible = false end; if rarityFrame then rarityFrame.Visible = false end else mobFrame.Visible = false end
         zoneBtn.Text = zoneSummary() .. (zoneFrame.Visible and "  v" or "  >")
         mobBtn.Text = mobSummary() .. (mobFrame.Visible and "  v" or "  >")
         oreBtn.Text = oreSummary() .. (oreFrame.Visible and "  v" or "  >")
+        if skipFrame then skipBtn.Text = skipSummary() .. (skipFrame.Visible and "  v" or "  >") end
         if rarityFrame then rarityBtn.Text = raritySummary() .. (rarityFrame.Visible and "  v" or "  >") end
         setSell(CFG.autoSell)
         setCrit(CFG.hitCrit)
@@ -1892,6 +1816,7 @@ local function buildGui()
             if zoneFrame then zoneFrame.Visible = false end
             if oreFrame then oreFrame.Visible = false end
             if mobFrame then mobFrame.Visible = false end
+            if skipFrame then skipFrame.Visible = false end
             refreshUI()
         end
     end
@@ -1907,13 +1832,12 @@ end
 buildGui()
 
 ------------------------------------------------------------
--- 10) ปิดสคริปต์ / shutdown
+-- 9) ปิดสคริปต์ / shutdown
 ------------------------------------------------------------
 genv.__ForgeMS = {
     stop = function()
         alive = false
         CFG.mining = false
-        genv.__ForgeNamecall = nil
         if hoverConn then hoverConn:Disconnect() end
         if charConn then charConn:Disconnect() end
         if hideConn then hideConn:Disconnect() end
