@@ -3,7 +3,7 @@
   - แผง Explorer (ต้นไม้ + ค้นหา) และ Properties ครบตาม API จริงของ Roblox
   - แตะ/คลิกของในเกม -> กรอบสีฟ้า + เปิดต้นไม้ไปที่ชิ้นนั้นให้เอง
   - ปุ่ม: วาร์ปไปหา / Clone / คัดลอก Path / ลบ / ล้างการเลือก / รีเฟรช
-  - Export ต้นไม้ 2 แบบ: ชื่ออย่างเดียว / ชื่อ + property (คัดลอกลงคลิปบอร์ด)
+  - Export ต้นไม้ 2 แบบ: ชื่ออย่างเดียว / ชื่อ + property (เขียนไฟล์ลงโฟลเดอร์ MiniDex)
   - ค้นหา: ชื่อ | class:Part | isa:BasePart | regex:^Ore  (คั่นหลายคำด้วย |)
   - มือถือ: จอเตี้ยจะเปลี่ยนเป็นโหมดแท็บ (Explorer / Properties) ปัดสลับได้
   - ปุ่ม DEX ลอยข้างแผง กดเพื่อซ่อน/แสดง
@@ -54,6 +54,7 @@ local TXT = {
 		loadedFresh = "โหลด API สำเร็จ (เก็บแคชแล้ว)",
 		export = "ส่งออก", expNames = "ต้นไม้ (ชื่อ)", expProps = "ต้นไม้ + Properties",
 		expDone = "คัดลอกต้นไม้แล้ว", expCopy = "คัดลอก", expClose = "ปิด",
+		expSaved = "บันทึกไฟล์แล้ว: %s", expNoFs = "เขียนไฟล์ไม่ได้ ใช้คลิปบอร์ดแทน",
 	},
 	EN = {
 		pick = "Tap pick", model = "Model",
@@ -72,6 +73,7 @@ local TXT = {
 		loadedFresh = "API loaded (cached)",
 		export = "Export", expNames = "Tree (names)", expProps = "Tree + properties",
 		expDone = "Tree copied", expCopy = "Copy", expClose = "Close",
+		expSaved = "Saved file: %s", expNoFs = "Can't write file, used clipboard",
 	},
 }
 local function T(k) return TXT[LANG][k] or k end
@@ -1395,6 +1397,28 @@ local function buildExport(withProps)
 	return table.concat(out, "\n")
 end
 
+-- เขียนไฟล์ลงโฟลเดอร์ MiniDex ใน workspace ของ executor
+local EXPORT_DIR = "MiniDex"
+local function saveExport(withProps, text)
+	if type(writefile) ~= "function" then return nil end
+	if type(makefolder) == "function" then
+		local has = false
+		if type(isfolder) == "function" then
+			local okF, ex = pcall(isfolder, EXPORT_DIR)
+			has = okF and ex == true
+		end
+		if not has then pcall(makefolder, EXPORT_DIR) end
+	end
+	local root = selected or game
+	local base = (root == game) and "game" or tostring(root.Name)
+	base = base:gsub("[^%w_%-%.]", "_")
+	if #base > 40 then base = base:sub(1, 40) end
+	local path = EXPORT_DIR .. "/" .. base .. (withProps and "_props.txt" or "_tree.txt")
+	local ok = pcall(writefile, path, text)
+	if not ok then return nil end
+	return path
+end
+
 local showExport -- ประกาศก่อน ใช้ในปุ่ม
 local function exportPicker()
 	openPicker(T("export"), {
@@ -1406,7 +1430,14 @@ end
 showExport = function(withProps)
 	local text = buildExport(withProps)
 	if not text or text == "" then toast(T("needSel")) return end
-	if copyText(text) then toast(T("expDone")) else toast(T("noClip")) end
+	local path = saveExport(withProps, text)
+	if path then
+		toast(string.format(T("expSaved"), path))
+	elseif copyText(text) then
+		toast(T("expNoFs"))
+	else
+		toast(T("noClip"))
+	end
 	local w = math.min(340, dockW - 24)
 	local h = math.max(220, math.min(430, dock.AbsoluteSize.Y - 70))
 	openModal(w, h, function(c)
