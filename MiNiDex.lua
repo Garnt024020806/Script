@@ -3,6 +3,7 @@
   - แผง Explorer (ต้นไม้ + ค้นหา) และ Properties ครบตาม API จริงของ Roblox
   - แตะ/คลิกของในเกม -> กรอบสีฟ้า + เปิดต้นไม้ไปที่ชิ้นนั้นให้เอง
   - ปุ่ม: วาร์ปไปหา / Clone / คัดลอก Path / ลบ / ล้างการเลือก / รีเฟรช
+  - Export ต้นไม้ 2 แบบ: ชื่ออย่างเดียว / ชื่อ + property (เขียนไฟล์ลงโฟลเดอร์ MiniDex)
   - ค้นหา: ชื่อ | class:Part | isa:BasePart | regex:^Ore  (คั่นหลายคำด้วย |)
   - มือถือ: จอเตี้ยจะเปลี่ยนเป็นโหมดแท็บ (Explorer / Properties) ปัดสลับได้
   - ปุ่ม DEX ลอยข้างแผง กดเพื่อซ่อน/แสดง
@@ -51,6 +52,9 @@ local TXT = {
 		searching = "กำลังค้นหา...", noResult = "ไม่พบรายการ",
 		apiLoading = "API: กำลังโหลด", apiReady = "API: พร้อม", apiLimited = "API: แบบย่อ",
 		loadedFresh = "โหลด API สำเร็จ (เก็บแคชแล้ว)",
+		export = "ส่งออก", expNames = "ต้นไม้ (ชื่อ)", expProps = "ต้นไม้ + Properties",
+		expDone = "คัดลอกต้นไม้แล้ว", expCopy = "คัดลอก", expClose = "ปิด",
+		expSaved = "บันทึกไฟล์แล้ว: %s", expNoFs = "เขียนไฟล์ไม่ได้ ใช้คลิปบอร์ดแทน",
 	},
 	EN = {
 		pick = "Tap pick", model = "Model",
@@ -67,6 +71,9 @@ local TXT = {
 		searching = "Searching...", noResult = "No results",
 		apiLoading = "API: loading", apiReady = "API: ready", apiLimited = "API: basic",
 		loadedFresh = "API loaded (cached)",
+		export = "Export", expNames = "Tree (names)", expProps = "Tree + properties",
+		expDone = "Tree copied", expCopy = "Copy", expClose = "Close",
+		expSaved = "Saved file: %s", expNoFs = "Can't write file, used clipboard",
 	},
 }
 local function T(k) return TXT[LANG][k] or k end
@@ -181,7 +188,7 @@ local dockW = dockWidth()
 -- forward declare (ฟังก์ชันที่เรียกข้ามกัน)
 local treeList, propList
 local setSelected, rebuildFlat, buildPropItems, updateHeader, refreshRowValue
-local toast, openPicker, openConfirm, layout, setTab, setDock
+local toast, openPicker, openConfirm, layout, setTab, setDock, copyPath
 
 ---------------- Dock (แผงขวาแบบ Dex) ----------------
 local dock = mk("Frame", {
@@ -369,9 +376,19 @@ local expTitle = mk("TextLabel", {
 }, explorer)
 bind(expTitle, "Text", "expTitle")
 local apiLabel = mk("TextLabel", {
-	Position = UDim2.new(0.5, 0, 0, 0), Size = UDim2.new(0.5, -12, 0, 26), BackgroundTransparency = 1,
+	Position = UDim2.new(0.5, 0, 0, 0), Size = UDim2.new(0.5, -68, 0, 26), BackgroundTransparency = 1,
 	Font = FONT, TextSize = 11, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Right, Text = "",
 }, explorer)
+-- ปุ่ม Export ต้นไม้ (อยู่ขวาบนของ Explorer)
+local expBtn = mk("TextButton", {
+	AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 3), Size = UDim2.fromOffset(54, 20),
+	BackgroundColor3 = C.hover, BackgroundTransparency = 0.35, AutoButtonColor = false, Font = FONT_B, TextSize = 11,
+	TextColor3 = C.accent, Text = "", BorderSizePixel = 0,
+}, explorer)
+corner(expBtn, 6)
+bind(expBtn, "Text", "export")
+expBtn.MouseEnter:Connect(function() tween(expBtn, 0.12, {BackgroundColor3 = C.accent, TextColor3 = Color3.new(1, 1, 1)}) end)
+expBtn.MouseLeave:Connect(function() tween(expBtn, 0.15, {BackgroundColor3 = C.hover, TextColor3 = C.accent}) end)
 
 local searchRow = mk("Frame", {Position = UDim2.new(0, 8, 0, 26), Size = UDim2.new(1, -16, 0, 32), BackgroundColor3 = C.panel, BorderSizePixel = 0}, explorer)
 corner(searchRow, 8)
@@ -467,6 +484,10 @@ local function bindTreeRowEvents(row)
 	row.root.Activated:Connect(function()
 		if row.node then onTreeTap(row.node) end
 	end)
+	-- คลิกขวา = คัดลอก Path ของแถวนั้นทันที
+	row.root.MouseButton2Click:Connect(function()
+		if row.node then copyPath(row.node.inst) end
+	end)
 	row.arrow.Activated:Connect(function()
 		if row.node then toggleExpand(row.node.inst) end
 	end)
@@ -494,9 +515,19 @@ local propsName = mk("TextLabel", {
 	TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = "",
 }, propsHead)
 local propsSub = mk("TextLabel", {
-	Position = UDim2.new(0, 12, 0, 25), Size = UDim2.new(1, -24, 0, 16), BackgroundTransparency = 1, Font = FONT, TextSize = 11,
+	Position = UDim2.new(0, 12, 0, 25), Size = UDim2.new(1, -74, 0, 16), BackgroundTransparency = 1, Font = FONT, TextSize = 11,
 	TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = "",
 }, propsHead)
+-- ปุ่มคัดลอก Path ของชิ้นที่เลือก (อยู่ข้างชื่อในหัว Properties)
+local propsPathBtn = mk("TextButton", {
+	AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 24), Size = UDim2.fromOffset(50, 18),
+	BackgroundColor3 = C.hover, BackgroundTransparency = 0.35, AutoButtonColor = false, Font = FONT_B, TextSize = 11,
+	TextColor3 = C.accent, Text = "", BorderSizePixel = 0, Visible = false,
+}, propsHead)
+corner(propsPathBtn, 6)
+bind(propsPathBtn, "Text", "path")
+propsPathBtn.MouseEnter:Connect(function() tween(propsPathBtn, 0.12, {BackgroundColor3 = C.accent, TextColor3 = Color3.new(1, 1, 1)}) end)
+propsPathBtn.MouseLeave:Connect(function() tween(propsPathBtn, 0.15, {BackgroundColor3 = C.hover, TextColor3 = C.accent}) end)
 
 -- ตัวช่วยฟอร์แมต / แปลงค่า property
 local function fmtNum(n)
@@ -1132,6 +1163,7 @@ local function pathOf(inst)
 end
 
 function updateHeader()
+	propsPathBtn.Visible = selected ~= nil
 	if not selected then
 		propsName.Text = T("nosel")
 		propsSub.Text = ""
@@ -1139,6 +1171,17 @@ function updateHeader()
 		propsName.Text = selected.Name
 		propsSub.Text = selected.ClassName .. "  -  " .. selected:GetFullName()
 	end
+end
+
+-- tween ตอนเลือก: กรอบวิ่งเข้าหาชิ้นงาน + หัว Properties กะพริบเบาๆ
+local function playSelectFx()
+	if not selected then return end
+	box.LineThickness = 0.12
+	box.SurfaceTransparency = 1
+	box.Color3 = Color3.fromRGB(130, 210, 255)
+	tween(box, 0.35, {LineThickness = 0.06, SurfaceTransparency = 0.85, Color3 = C.accent}, Enum.EasingStyle.Quint)
+	tween(propsHead, 0.25, {BackgroundColor3 = C.hover})
+	task.delay(0.25, function() tween(propsHead, 0.45, {BackgroundColor3 = C.panel}) end)
 end
 
 -- inst = ชิ้นที่เลือก, doReveal = กางต้นไม้ไปหา, toProps = (โหมดแท็บ) สลับไปแท็บ Properties
@@ -1153,8 +1196,9 @@ function setSelected(inst, doReveal, toProps)
 	end
 	updateHeader()
 	buildPropItems(false)
-	propList.frame.CanvasPosition = Vector2.new(0, 0)
+	tween(propList.frame, 0.2, {CanvasPosition = Vector2.new(0, 0)}, Enum.EasingStyle.Quad)
 	treeList:Invalidate()
+	if inst then playSelectFx() end
 	if inst and doReveal then reveal(inst) end
 	if inst and toProps and mode == "tabs" then setTab("props", true) end
 	-- ปุ่มคำสั่งจางลงเมื่อไม่ได้เลือกอะไร
@@ -1294,16 +1338,142 @@ local function cloneSelected()
 	toast(T("cloned"))
 end
 
-local function copyPath()
-	local t = needSel()
+-- คัดลอกข้อความ: ลองทุกฟังก์ชันคลิปบอร์ดที่ executor มี
+local function copyText(text)
+	if type(setclipboard) == "function" then pcall(setclipboard, text) return true end
+	if type(writeclipboard) == "function" then pcall(writeclipboard, text) return true end
+	if type(toclipboard) == "function" then pcall(toclipboard, text) return true end
+	return false
+end
+
+copyPath = function(target)
+	local t = target or needSel()
 	if not t then return end
-	if setclipboard then
-		setclipboard(pathOf(t))
+	if copyText(pathOf(t)) then
 		toast(T("copied"))
+	else
+		oast(T("noClip"))
+	end
+end
+propsPathBtn.Activated:Connect(function() copyPath() end)
+
+---------------- Export ต้นไม้ (2 แบบ) ----------------
+-- แบบ 1: ชื่ออย่างเดียว   แบบ 2: ชื่อ + [ClassName] + property ของแต่ละชิ้น
+-- เริ่มจากชิ้นที่เลือก ถ้าไม่ได้เลือกจะเริ่มจาก game
+local function buildExport(withProps)
+	local root = selected or game
+	local out, nodes = {}, 0
+	local maxNodes = withProps and 300 or 4000
+	local maxLines = withProps and 3000 or 4000
+	local truncated = false
+	local function walk(inst, depth)
+		if nodes >= maxNodes or #out >= maxLines then truncated = true return end
+		nodes = nodes + 1
+		local indent = string.rep("  ", depth)
+		local name = (inst == game) and "game" or inst.Name
+		if withProps then
+			out[#out + 1] = indent .. name .. " [" .. inst.ClassName .. "]"
+			for _, p in ipairs(collectProps(inst)) do
+				if #out >= maxLines then truncated = true break end
+				local ok, v = pcall(function() return inst[p[1]] end)
+				if ok then
+					local okF, txt = pcall(fmt, v)
+					if okF then out[#out + 1] = indent .. "  ." .. p[1] .. " = " .. txt end
+				end
+			end
+		else
+			out[#out + 1] = indent .. name
+		end
+		local okK, kids = pcall(function() return inst:GetChildren() end)
+		if okK then
+			for _, k in ipairs(kids) do
+				if nodes >= maxNodes or #out >= maxLines then truncated = true break end
+				walk(k, depth + 1)
+			end
+		end
+	end
+	walk(root, 0)
+	if truncated then out[#out + 1] = "... (" .. nodes .. ")" end
+	return table.concat(out, "\n")
+end
+
+-- เขียนไฟล์ลงโฟลเดอร์ MiniDex ใน workspace ของ executor
+local EXPORT_DIR = "MiniDex"
+local function saveExport(withProps, text)
+	if type(writefile) ~= "function" then return nil end
+	if type(makefolder) == "function" then
+		local has = false
+		if type(isfolder) == "function" then
+			local okF, ex = pcall(isfolder, EXPORT_DIR)
+			has = okF and ex == true
+		end
+		if not has then pcall(makefolder, EXPORT_DIR) end
+	end
+	local root = selected or game
+	local base = (root == game) and "game" or tostring(root.Name)
+	base = base:gsub("[^%w_%-%.]", "_")
+	if #base > 40 then base = base:sub(1, 40) end
+	local path = EXPORT_DIR .. "/" .. base .. (withProps and "_props.txt" or "_tree.txt")
+	local ok = pcall(writefile, path, text)
+	if not ok then return nil end
+	return path
+end
+
+local showExport -- ประกาศก่อน ใช้ในปุ่ม
+local function exportPicker()
+	openPicker(T("export"), {
+		{label = T("expNames"), value = false},
+		{label = T("expProps"), value = true},
+	}, nil, function(opt) showExport(opt.value) end)
+end
+
+showExport = function(withProps)
+	local text = buildExport(withProps)
+	if not text or text == "" then toast(T("needSel")) return end
+	local path = saveExport(withProps, text)
+	if path then
+		toast(string.format(T("expSaved"), path))
+	elseif copyText(text) then
+		toast(T("expNoFs"))
 	else
 		toast(T("noClip"))
 	end
+	local w = math.min(340, dockW - 24)
+	local h = math.max(220, math.min(430, dock.AbsoluteSize.Y - 70))
+	openModal(w, h, function(c)
+		mk("TextLabel", {
+			Position = UDim2.new(0, 14, 0, 8), Size = UDim2.new(1, -28, 0, 24), BackgroundTransparency = 1,
+			Text = T(withProps and "expProps" or "expNames"), Font = FONT_B, TextSize = 13, TextColor3 = C.text,
+			TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 42,
+		}, c)
+		local box = mk("TextBox", {
+			Position = UDim2.new(0, 12, 0, 36), Size = UDim2.new(1, -24, 1, -88), BackgroundColor3 = C.panel,
+			BorderSizePixel = 0, ClearTextOnFocus = false, Font = Enum.Font.Code, TextSize = 11, TextColor3 = C.text,
+			TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = false,
+			MultiLine = true, Text = text, ZIndex = 42,
+		}, c)
+		corner(box, 8)
+		pad(box, 6, 6)
+		local copyB = mk("TextButton", {
+			Position = UDim2.new(0, 12, 1, -46), Size = UDim2.new(0.5, -18, 0, 34), BackgroundColor3 = C.accent,
+			Text = T("expCopy"), Font = FONT_B, TextSize = 13, TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = false,
+			BorderSizePixel = 0, ZIndex = 42,
+		}, c)
+		corner(copyB, 9)
+		local closeB = mk("TextButton", {
+			Position = UDim2.new(0.5, 6, 1, -46), Size = UDim2.new(0.5, -18, 0, 34), BackgroundColor3 = C.hover,
+			Text = T("expClose"), Font = FONT_B, TextSize = 13, TextColor3 = C.text, AutoButtonColor = false,
+			BorderSizePixel = 0, ZIndex = 42,
+		}, c)
+		corner(closeB, 9)
+		copyB.Activated:Connect(function()
+			if copyText(text) then toast(T("expDone")) else toast(T("noClip")) end
+		end)
+		closeB.Activated:Connect(closeModal)
+	end)
 end
+
+expBtn.Activated:Connect(exportPicker)
 
 local function deleteSelected()
 	local t = needSel()
