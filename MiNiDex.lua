@@ -55,6 +55,12 @@ local TXT = {
 		export = "ส่งออก", expNames = "ต้นไม้ (ชื่อ)", expProps = "ต้นไม้ + Properties",
 		expDone = "คัดลอกต้นไม้แล้ว", expCopy = "คัดลอก", expClose = "ปิด",
 		expSaved = "บันทึกไฟล์แล้ว: %s", expNoFs = "เขียนไฟล์ไม่ได้ ใช้คลิปบอร์ดแทน",
+		expLua = "สคริปต์ Lua", expBusy = "กำลังส่งออก %d", expFail = "ส่งออกไม่ได้",
+		undo = "คืน", undone = "กู้คืนแล้ว", nothingUndo = "ไม่มีอะไรให้กู้",
+		selectedN = "%d ชิ้น", confirmDelN = "ลบ %d ชิ้นที่เลือก?",
+		attrs = "แอตทริบิวต์", addAttr = "เพิ่ม Attr", attrName = "ชื่อ", attrValue = "ค่า", save = "บันทึก",
+		anchor = "Anchor", trp = "โปร่ง", freeze = "Freeze", focus = "โฟกัส", focused = "โฟกัสกล้องแล้ว",
+		propsSearch = "ค้นหา property", multiHint = "กดค้างเพื่อเลือกหลายชิ้น",
 	},
 	EN = {
 		pick = "Tap pick", model = "Model",
@@ -74,6 +80,12 @@ local TXT = {
 		export = "Export", expNames = "Tree (names)", expProps = "Tree + properties",
 		expDone = "Tree copied", expCopy = "Copy", expClose = "Close",
 		expSaved = "Saved file: %s", expNoFs = "Can't write file, used clipboard",
+		expLua = "Lua script", expBusy = "Exporting %d", expFail = "Export failed",
+		undo = "Undo", undone = "Restored", nothingUndo = "Nothing to undo",
+		selectedN = "%d items", confirmDelN = "Delete %d selected items?",
+		attrs = "Attributes", addAttr = "Add Attr", attrName = "Name", attrValue = "Value", save = "Save",
+		anchor = "Anchor", trp = "Transp", freeze = "Freeze", focus = "Focus", focused = "Camera focused",
+		propsSearch = "Search property", multiHint = "Long-press to select many",
 	},
 }
 local function T(k) return TXT[LANG][k] or k end
@@ -141,7 +153,21 @@ local function bind(inst, prop, key)
 end
 
 ---------------- สถานะหลัก ----------------
-local selected = nil           -- ชิ้นที่เลือกอยู่
+local selected = nil           -- ชิ้นหลักที่เลือกอยู่ (ตัวสุดท้ายที่แตะ)
+local selSet, selOrder = {}, {} -- ชิ้นที่เลือกทั้งหมด (เลือกหลายชิ้นได้)
+local function selHas(inst) return selSet[inst] == true end
+local function selAdd(inst)
+	if not selSet[inst] then selSet[inst] = true selOrder[#selOrder + 1] = inst end
+end
+local function selRemove(inst)
+	if selSet[inst] then
+		selSet[inst] = nil
+		for i = #selOrder, 1, -1 do
+			if selOrder[i] == inst then table.remove(selOrder, i) break end
+		end
+	end
+end
+local function selClear() selSet, selOrder = {}, {} end
 local pickEnabled = true       -- โหมดแตะเลือกในเกม
 local wholeModel = false       -- เลือกทั้ง Model
 local expanded = {}            -- instance ที่กางอยู่ในต้นไม้
@@ -188,7 +214,7 @@ local dockW = dockWidth()
 -- forward declare (ฟังก์ชันที่เรียกข้ามกัน)
 local treeList, propList
 local setSelected, rebuildFlat, buildPropItems, updateHeader, refreshRowValue
-local toast, openPicker, openConfirm, layout, setTab, setDock, copyPath
+local toast, openPicker, openConfirm, layout, setTab, setDock, copyPath, toggleSelect, copyText, parseAttr
 
 ---------------- Dock (แผงขวาแบบ Dex) ----------------
 local dock = mk("Frame", {
@@ -210,15 +236,20 @@ stroke(toggleBtn, C.accent, 1, 0.4)
 ---- ส่วนหัว ----
 local header = mk("Frame", {Size = UDim2.new(1, 0, 0, HEADER), BackgroundColor3 = C.header, BorderSizePixel = 0}, dock)
 mk("TextLabel", {
-	Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(0, 36, 1, 0), BackgroundTransparency = 1,
+	Position = UDim2.new(0, 16, 0, 0), Size = UDim2.new(0, 36, 1, 0), BackgroundTransparency = 1,
 	Text = "DEX", Font = FONT_B, TextSize = 17, TextColor3 = C.accent, TextXAlignment = Enum.TextXAlignment.Left,
 }, header)
 mk("TextLabel", {
-	Position = UDim2.new(0, 48, 0, 0), Size = UDim2.new(0, 30, 1, 0), BackgroundTransparency = 1,
+	Position = UDim2.new(0, 52, 0, 0), Size = UDim2.new(0, 30, 1, 0), BackgroundTransparency = 1,
 	Text = "v" .. VERSION, Font = FONT, TextSize = 11, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left,
 }, header)
+-- ที่ลากย้ายแผง (มือถือ)
+local dragGrip = mk("TextButton", {
+	Position = UDim2.new(0, 1, 0, 0), Size = UDim2.fromOffset(14, HEADER), BackgroundTransparency = 1,
+	Text = "::", Font = FONT_B, TextSize = 13, TextColor3 = C.sub, AutoButtonColor = false,
+}, header)
 local headRight = mk("Frame", {
-	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.new(0, 220, 0, 26), BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.new(0, 196, 0, 26), BackgroundTransparency = 1,
 }, header)
 do
 	local l = Instance.new("UIListLayout")
@@ -233,7 +264,7 @@ end
 -- ปุ่มสลับแบบ pill (เปิด = สีฟ้า)
 local function pill(parent, w, order, key, init, onChange)
 	local b = mk("TextButton", {
-		Size = UDim2.new(0, w, 0, 26), LayoutOrder = order, AutoButtonColor = false, Font = FONT, TextSize = 11,
+		Size = UDim2.new(0, w, 0, 26), LayoutOrder = order, AutoButtonColor = false, Font = FONT, TextSize = 10,
 		Text = "", BorderSizePixel = 0, BackgroundColor3 = C.hover, TextColor3 = C.sub,
 	}, parent)
 	corner(b, 13)
@@ -256,11 +287,11 @@ local function pill(parent, w, order, key, init, onChange)
 	end)
 	return b
 end
-pill(headRight, 64, 1, "pick", true, function(v) pickEnabled = v end)
-pill(headRight, 64, 2, "model", false, function(v) wholeModel = v end)
-local langBtn = pill(headRight, 36, 3, nil, true, nil)
+pill(headRight, 62, 1, "pick", true, function(v) pickEnabled = v end)
+pill(headRight, 58, 2, "model", false, function(v) wholeModel = v end)
+local langBtn = pill(headRight, 30, 3, nil, true, nil)
 langBtn.Text = LANG
-local hideBtn = pill(headRight, 28, 4, nil, false, nil)
+local hideBtn = pill(headRight, 24, 4, nil, false, nil)
 hideBtn.Text = "-"
 hideBtn.TextSize = 16
 
@@ -467,7 +498,7 @@ local function bindTreeRow(row, node)
 	else
 		row.subL.Text = inst.ClassName
 	end
-	local sel = (inst == selected)
+	local sel = selHas(inst)
 	row.sel = sel
 	row.bar.Visible = sel
 	if sel then
@@ -480,9 +511,35 @@ local function bindTreeRow(row, node)
 	row.nameL.TextColor3 = sel and Color3.new(1, 1, 1) or C.text
 end
 
+local function isTapIn(i)
+	return i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1
+end
+
 local function bindTreeRowEvents(row)
+	local pressId = 0
+	-- กดค้าง = เพิ่ม/ลดชิ้นออกจากการเลือกหลายชิ้น
+	row.root.InputBegan:Connect(function(input)
+		if not isTapIn(input) then return end
+		pressId = pressId + 1
+		local my = pressId
+		task.delay(0.5, function()
+			if my == pressId and row.node then
+				row.suppress = true
+				toggleSelect(row.node.inst)
+			end
+		end)
+	end)
+	row.root.InputEnded:Connect(function(input)
+		if isTapIn(input) then pressId = pressId + 1 end
+	end)
 	row.root.Activated:Connect(function()
-		if row.node then onTreeTap(row.node) end
+		if row.suppress then row.suppress = false return end
+		if not row.node then return end
+		if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then
+			toggleSelect(row.node.inst)
+		else
+			onTreeTap(row.node)
+		end
 	end)
 	-- คลิกขวา = คัดลอก Path ของแถวนั้นทันที
 	row.root.MouseButton2Click:Connect(function()
@@ -515,7 +572,7 @@ local propsName = mk("TextLabel", {
 	TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = "",
 }, propsHead)
 local propsSub = mk("TextLabel", {
-	Position = UDim2.new(0, 12, 0, 25), Size = UDim2.new(1, -74, 0, 16), BackgroundTransparency = 1, Font = FONT, TextSize = 11,
+	Position = UDim2.new(0, 12, 0, 25), Size = UDim2.new(1, -130, 0, 16), BackgroundTransparency = 1, Font = FONT, TextSize = 11,
 	TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = "",
 }, propsHead)
 -- ปุ่มคัดลอก Path ของชิ้นที่เลือก (อยู่ข้างชื่อในหัว Properties)
@@ -528,6 +585,56 @@ corner(propsPathBtn, 6)
 bind(propsPathBtn, "Text", "path")
 propsPathBtn.MouseEnter:Connect(function() tween(propsPathBtn, 0.12, {BackgroundColor3 = C.accent, TextColor3 = Color3.new(1, 1, 1)}) end)
 propsPathBtn.MouseLeave:Connect(function() tween(propsPathBtn, 0.15, {BackgroundColor3 = C.hover, TextColor3 = C.accent}) end)
+-- ปุ่มเพิ่ม Attribute
+local propsAttrBtn = mk("TextButton", {
+	AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -66, 0, 24), Size = UDim2.fromOffset(50, 18),
+	BackgroundColor3 = C.hover, BackgroundTransparency = 0.35, AutoButtonColor = false, Font = FONT_B, TextSize = 11,
+	TextColor3 = C.accent, Text = "", BorderSizePixel = 0, Visible = false,
+}, propsHead)
+corner(propsAttrBtn, 6)
+bind(propsAttrBtn, "Text", "addAttr")
+propsAttrBtn.MouseEnter:Connect(function() tween(propsAttrBtn, 0.12, {BackgroundColor3 = C.accent, TextColor3 = Color3.new(1, 1, 1)}) end)
+propsAttrBtn.MouseLeave:Connect(function() tween(propsAttrBtn, 0.15, {BackgroundColor3 = C.hover, TextColor3 = C.accent}) end)
+
+-- ช่องค้นหา property
+local propsFilter = mk("TextBox", {
+	Position = UDim2.new(0, 8, 0, 50), Size = UDim2.new(1, -16, 0, 30), BackgroundColor3 = C.panel, BorderSizePixel = 0,
+	Font = FONT, TextSize = 12, TextColor3 = C.text, PlaceholderColor3 = C.sub, Text = "", PlaceholderText = "",
+	ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left,
+}, props)
+corner(propsFilter, 8)
+pad(propsFilter, 10, 4)
+bind(propsFilter, "PlaceholderText", "propsSearch")
+local filterStroke = stroke(propsFilter, C.border, 1, 0.3)
+propsFilter.Focused:Connect(function() tween(filterStroke, 0.15, {Color = C.accent, Transparency = 0}) end)
+propsFilter.FocusLost:Connect(function() tween(filterStroke, 0.15, {Color = C.border, Transparency = 0.3}) end)
+local propsFilterTick = 0
+propsFilter:GetPropertyChangedSignal("Text"):Connect(function()
+	propsFilterTick = propsFilterTick + 1
+	local my = propsFilterTick
+	task.delay(0.25, function()
+		if my == propsFilterTick then buildPropItems(true) end
+	end)
+end)
+
+-- ปุ่มลัดของชิ้นที่เลือก
+local quickBar = mk("Frame", {Position = UDim2.new(0, 0, 0, 84), Size = UDim2.new(1, 0, 0, 30), BackgroundColor3 = C.panel, BorderSizePixel = 0}, props)
+local function quickBtn(i, key, color)
+	local b = mk("TextButton", {
+		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new((i - 1) / 4, 6, 0.5, 0), Size = UDim2.new(1 / 4, -10, 0, 24),
+		BackgroundColor3 = color, AutoButtonColor = false, Text = "", Font = FONT_B, TextSize = 11,
+		TextColor3 = C.text, TextScaled = true, BorderSizePixel = 0,
+	}, quickBar)
+	corner(b, 6)
+	local tc = Instance.new("UITextSizeConstraint")
+	if tc then tc.MaxTextSize = 11 tc.Parent = b end
+	bind(b, "Text", key)
+	return b
+end
+local quickAnchor = quickBtn(1, "anchor", C.hover)
+local quickTrp = quickBtn(2, "trp", C.hover)
+local quickFreeze = quickBtn(3, "freeze", C.hover)
+local quickFocus = quickBtn(4, "focus", C.tpBtn)
 
 -- ตัวช่วยฟอร์แมต / แปลงค่า property
 local function fmtNum(n)
@@ -646,6 +753,19 @@ local function applyEdit(item, v)
 	return ok
 end
 
+-- ข้อความค่าของแถว (ใช้คัดลอกด้วยคลิกขวา)
+local function rowValueText(item)
+	if not item then return "" end
+	if item.kind == "attr" then
+		local ok, v = pcall(function() return item.inst:GetAttribute(item.name) end)
+		return ok and tostring(v) or ""
+	elseif item.def then
+		local ok, v = pcall(function() return item.inst[item.def[1]] end)
+		return ok and fmt(v) or ""
+	end
+	return ""
+end
+
 -- แถว property
 local function makePropRow(parent)
 	local root = mk("Frame", {Size = UDim2.new(1, -6, 0, PROP_ROW), BackgroundColor3 = C.header, BackgroundTransparency = 1, BorderSizePixel = 0}, parent)
@@ -691,6 +811,12 @@ local function makePropRow(parent)
 	local row = {root = root, catBtn = catBtn, catArrow = catArrow, catLabel = catLabel, nameL = nameL, holder = holder,
 		valBox = valBox, valBtn = valBtn, track = track, knob = knob, swatch = swatch}
 
+	-- คลิกขวาที่แถว = คัดลอกค่า
+	root.MouseButton2Click:Connect(function()
+		local txt = rowValueText(row.item)
+		if txt == "" then return end
+		if copyText(txt) then toast(T("copied")) else toast(T("noClip")) end
+	end)
 	-- แตะหัวข้อหมวด = พับ/กาง
 	catBtn.Activated:Connect(function()
 		local item = row.item
@@ -705,7 +831,14 @@ local function makePropRow(parent)
 	valBox.FocusLost:Connect(function()
 		tween(valBox, 0.12, {BackgroundColor3 = C.panel})
 		local item = row.item
-		if not item or item.kind ~= "prop" then return end
+		if not item then return end
+		if item.kind == "attr" then
+			local okA = pcall(function() item.inst:SetAttribute(item.name, parseAttr(valBox.Text)) end)
+			if not okA then toast(T("editFail")) end
+			refreshRowValue(row)
+			return
+		end
+		if item.kind ~= "prop" then return end
 		local p = item.def
 		if not isEditable(p) then refreshRowValue(row) return end
 		local _, cur = pcall(function() return item.inst[p[1]] end)
@@ -766,6 +899,18 @@ local function bindPropRow(row, item)
 	row.catBtn.Visible = false
 	row.nameL.Visible, row.holder.Visible = true, true
 	row.root.BackgroundTransparency = 1
+	if item.kind == "attr" then
+		row.nameL.Text = item.name
+		row.nameL.TextColor3 = C.accent
+		row.valBtn.Visible, row.track.Visible, row.swatch.Visible = false, false, false
+		row.valBox.Visible = true
+		row.valBox.Size = UDim2.new(1, 0, 1, 0)
+		row.valBox.TextEditable = true
+		row.valBox.TextColor3 = C.text
+		refreshRowValue(row, true)
+		return
+	end
+	row.nameL.TextColor3 = C.sub
 	local p = item.def
 	row.nameL.Text = p[1]
 	local editable = isEditable(p)
@@ -786,7 +931,14 @@ end
 
 function refreshRowValue(row, force)
 	local item = row.item
-	if not item or item.kind ~= "prop" then return end
+	if not item then return end
+	if item.kind == "attr" then
+		local okA, av = pcall(function() return item.inst:GetAttribute(item.name) end)
+		if not okA then return end
+		if not row.valBox:IsFocused() then row.valBox.Text = tostring(av) end
+		return
+	end
+	if item.kind ~= "prop" then return end
 	local p, inst = item.def, item.inst
 	local ok, v = pcall(function() return inst[p[1]] end)
 	if not ok then return end
@@ -816,10 +968,10 @@ function refreshRowValue(row, force)
 end
 
 propList = VList(props, PROP_ROW, makePropRow, bindPropRow)
-propList.frame.Position = UDim2.new(0, 0, 0, 46)
-propList.frame.Size = UDim2.new(1, 0, 1, -46)
+propList.frame.Position = UDim2.new(0, 0, 0, 118)
+propList.frame.Size = UDim2.new(1, 0, 1, -118)
 local propsEmpty = mk("TextLabel", {
-	Position = UDim2.new(0, 16, 0, 70), Size = UDim2.new(1, -32, 0, 60), BackgroundTransparency = 1,
+	Position = UDim2.new(0, 16, 0, 130), Size = UDim2.new(1, -32, 0, 60), BackgroundTransparency = 1,
 	Font = FONT, TextSize = 13, TextColor3 = C.sub, TextWrapped = true, Text = "",
 }, props)
 bind(propsEmpty, "Text", "propsEmpty")
@@ -887,11 +1039,12 @@ local CAT_FIRST = {Data = 1, Appearance = 2, Behavior = 3}
 function buildPropItems(keepScroll)
 	local inst = selected
 	local items = {}
+	local q = propsFilter.Text:lower()
 	if inst then
 		local groups, order = {}, {}
 		for _, p in ipairs(collectProps(inst)) do
 			local ok = pcall(function() return inst[p[1]] end) -- อ่านไม่ได้ในชิ้นนี้ = ข้าม
-			if ok then
+			if ok and (q == "" or p[1]:lower():find(q, 1, true)) then
 				local g = groups[p[2]]
 				if not g then
 					g = {}
@@ -918,8 +1071,24 @@ function buildPropItems(keepScroll)
 				for _, p in ipairs(g) do items[#items + 1] = {kind = "prop", def = p, inst = inst} end
 			end
 		end
+		-- Attributes (ดูและแก้ค่าได้)
+		local names = {}
+		local okA, attrs = pcall(function() return inst:GetAttributes() end)
+		if okA and type(attrs) == "table" then
+			for name in pairs(attrs) do
+				if q == "" or tostring(name):lower():find(q, 1, true) then names[#names + 1] = name end
+			end
+			table.sort(names)
+		end
+		local acat = T("attrs")
+		if #names > 0 then
+			items[#items + 1] = {kind = "cat", name = acat, count = #names}
+			if not collapsedCat[acat] then
+				for _, name in ipairs(names) do items[#items + 1] = {kind = "attr", name = name, inst = inst} end
+			end
+		end
 	end
-	propsEmpty.Visible = (inst == nil)
+	propsEmpty.Visible = (inst == nil or #items == 0)
 	local keepY = propList.frame.CanvasPosition
 	propList:SetItems(items)
 	if keepScroll then propList.frame.CanvasPosition = keepY end
@@ -1153,7 +1322,19 @@ local function pathOf(inst)
 	end
 	for i = 2, #chain do
 		local n = chain[i].Name
-		if n:match("^[%a_][%w_]*$") and not reserved[n] then
+		local parent = chain[i].Parent
+		local count, idx = 0, 0
+		if parent then
+			local kids = parent:GetChildren()
+			for j = 1, #kids do
+				if kids[j].Name == n then count = count + 1 end
+				if kids[j] == chain[i] then idx = j end
+			end
+		end
+		if count > 1 then
+			-- ชื่อซ้ำในแม่เดียวกัน: ระบุตำแหน่งให้ชัด
+			s = s .. ":GetChildren()[" .. idx .. "]"
+		elseif n:match("^[%a_][%w_]*$") and not reserved[n] then
 			s = s .. "." .. n
 		else
 			s = s .. "[" .. string.format("%q", n) .. "]"
@@ -1164,9 +1345,13 @@ end
 
 function updateHeader()
 	propsPathBtn.Visible = selected ~= nil
+	propsAttrBtn.Visible = selected ~= nil
 	if not selected then
 		propsName.Text = T("nosel")
 		propsSub.Text = ""
+	elseif #selOrder > 1 then
+		propsName.Text = selected.Name
+		propsSub.Text = string.format(T("selectedN"), #selOrder) .. "  -  " .. selected.ClassName
 	else
 		propsName.Text = selected.Name
 		propsSub.Text = selected.ClassName .. "  -  " .. selected:GetFullName()
@@ -1187,6 +1372,8 @@ end
 -- inst = ชิ้นที่เลือก, doReveal = กางต้นไม้ไปหา, toProps = (โหมดแท็บ) สลับไปแท็บ Properties
 function setSelected(inst, doReveal, toProps)
 	if ancestryConn then ancestryConn:Disconnect() ancestryConn = nil end
+	selClear()
+	if inst then selAdd(inst) end
 	selected = inst
 	pcall(function() box.Adornee = inst end) -- ชิ้นที่ไม่มีตำแหน่ง (เช่น Folder) จะไม่มีกรอบ
 	if inst then
@@ -1203,6 +1390,22 @@ function setSelected(inst, doReveal, toProps)
 	if inst and toProps and mode == "tabs" then setTab("props", true) end
 	-- ปุ่มคำสั่งจางลงเมื่อไม่ได้เลือกอะไร
 	genv.X2ZU_DEX_SEL = inst ~= nil
+end
+
+-- เพิ่ม/ลดชิ้นออกจากการเลือกหลายชิ้น (กดค้าง หรือ Ctrl+คลิก)
+toggleSelect = function(inst)
+	if selHas(inst) then
+		if #selOrder <= 1 then setSelected(nil, false, false) return end
+		selRemove(inst)
+		if selected == inst then selected = selOrder[#selOrder] end
+	else
+		selAdd(inst)
+		selected = inst
+	end
+	updateHeader()
+	buildPropItems(false)
+	treeList:Invalidate()
+	if selected then playSelectFx() end
 end
 
 ---------------- Modal (เลือกค่า / ยืนยัน) ----------------
@@ -1324,22 +1527,29 @@ local function tpToSelected()
 end
 
 local function cloneSelected()
-	local t = needSel()
-	if not t then return end
-	local ok, c = pcall(function() return t:Clone() end)
-	if not ok or not c then toast(T("cloneFail")) return end
-	if t:IsA("PVInstance") then
-		-- วางข้างๆ ตามแกน X ของโลก จะได้เห็นว่ามีสำเนาแล้ว
-		pcall(function() c:PivotTo(t:GetPivot() + Vector3.new(sizeOf(t).X + 1, 0, 0)) end)
+	if #selOrder == 0 then toast(T("needSel")) return end
+	local first
+	for _, t in ipairs(selOrder) do
+		local ok, c = pcall(function() return t:Clone() end)
+		if ok and c then
+			if t:IsA("PVInstance") then
+				pcall(function() c:PivotTo(t:GetPivot() + Vector3.new(sizeOf(t).X + 1, 0, 0)) end)
+			end
+			c.Parent = t.Parent
+			sortCache[t.Parent] = nil
+			first = c
+		end
 	end
-	c.Parent = t.Parent
-	sortCache[t.Parent] = nil
-	setSelected(c, true, false)
-	toast(T("cloned"))
+	if first then
+		setSelected(first, true, false)
+		toast(T("cloned"))
+	else
+		toast(T("cloneFail"))
+	end
 end
 
 -- คัดลอกข้อความ: ลองทุกฟังก์ชันคลิปบอร์ดที่ executor มี
-local function copyText(text)
+copyText = function(text)
 	if type(setclipboard) == "function" then pcall(setclipboard, text) return true end
 	if type(writeclipboard) == "function" then pcall(writeclipboard, text) return true end
 	if type(toclipboard) == "function" then pcall(toclipboard, text) return true end
@@ -1347,21 +1557,133 @@ local function copyText(text)
 end
 
 copyPath = function(target)
-	local t = target or needSel()
-	if not t then return end
-	if copyText(pathOf(t)) then
+	local list = target and {target} or selOrder
+	if #list == 0 then toast(T("needSel")) return end
+	local parts = {}
+	for _, t in ipairs(list) do parts[#parts + 1] = pathOf(t) end
+	if copyText(table.concat(parts, "\n")) then
 		toast(T("copied"))
 	else
-		oast(T("noClip"))
+		toast(T("noClip"))
 	end
 end
 propsPathBtn.Activated:Connect(function() copyPath() end)
 
+-- Attribute: เดาชนิดค่าจากข้อความ (bool / number / string)
+parseAttr = function(text)
+	local low = text:lower()
+	if low == "true" then return true end
+	if low == "false" then return false end
+	local n = tonumber(text)
+	if n then return n end
+	return text
+end
+
+local function addAttr()
+	local inst = needSel()
+	if not inst then return end
+	openModal(math.min(280, dockW - 30), 210, function(c)
+		mk("TextLabel", {Position = UDim2.new(0, 14, 0, 10), Size = UDim2.new(1, -28, 0, 22), BackgroundTransparency = 1, Text = T("addAttr"),
+			Font = FONT_B, TextSize = 14, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 42}, c)
+		local nameBox = mk("TextBox", {Position = UDim2.new(0, 14, 0, 38), Size = UDim2.new(1, -28, 0, 34), BackgroundColor3 = C.panel,
+			BorderSizePixel = 0, Font = FONT, TextSize = 13, TextColor3 = C.text, Text = "", PlaceholderText = T("attrName"),
+			PlaceholderColor3 = C.sub, ClearTextOnFocus = false, ZIndex = 42}, c)
+		corner(nameBox, 8)
+		pad(nameBox, 8, 8)
+		local valBox = mk("TextBox", {Position = UDim2.new(0, 14, 0, 80), Size = UDim2.new(1, -28, 0, 34), BackgroundColor3 = C.panel,
+			BorderSizePixel = 0, Font = FONT, TextSize = 13, TextColor3 = C.text, Text = "", PlaceholderText = T("attrValue"),
+			PlaceholderColor3 = C.sub, ClearTextOnFocus = false, ZIndex = 42}, c)
+		corner(valBox, 8)
+		pad(valBox, 8, 8)
+		local saveB = mk("TextButton", {Position = UDim2.new(0, 14, 1, -52), Size = UDim2.new(1, -28, 0, 38), BackgroundColor3 = C.accent,
+			Text = T("save"), Font = FONT_B, TextSize = 13, TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 42}, c)
+		corner(saveB, 10)
+		saveB.Activated:Connect(function()
+			local n = nameBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
+			if n == "" then return end
+			pcall(function() inst:SetAttribute(n, parseAttr(valBox.Text)) end)
+			closeModal()
+			buildPropItems(false)
+		end)
+	end)
+end
+
+-- ปุ่มลัดของชิ้นที่เลือก
+local function eachSel(fn)
+	for _, t in ipairs(selOrder) do pcall(fn, t) end
+end
+local function anchorSelected()
+	if #selOrder == 0 then toast(T("needSel")) return end
+	eachSel(function(t)
+		if t:IsA("BasePart") then
+			t.Anchored = not t.Anchored
+		elseif t:IsA("Model") then
+			for _, d in ipairs(t:GetDescendants()) do if d:IsA("BasePart") then d.Anchored = not d.Anchored end end
+		end
+	end)
+	buildPropItems(true)
+end
+local function freezeSelected()
+	if #selOrder == 0 then toast(T("needSel")) return end
+	eachSel(function(t)
+		if t:IsA("BasePart") then
+			t.Anchored = true
+			pcall(function() t.AssemblyLinearVelocity = Vector3.zero t.AssemblyAngularVelocity = Vector3.zero end)
+		elseif t:IsA("Model") then
+			for _, d in ipairs(t:GetDescendants()) do
+				if d:IsA("BasePart") then
+					d.Anchored = true
+					pcall(function() d.AssemblyLinearVelocity = Vector3.zero end)
+				end
+			end
+		end
+	end)
+	buildPropItems(true)
+end
+local function transSelected()
+	if #selOrder == 0 then toast(T("needSel")) return end
+	eachSel(function(t)
+		if t:IsA("BasePart") then
+			local v = t.Transparency
+			t.Transparency = (v < 0.05) and 0.5 or ((v < 0.55) and 1 or 0)
+		elseif t:IsA("Model") then
+			for _, d in ipairs(t:GetDescendants()) do if d:IsA("BasePart") then d.Transparency = 0.5 end end
+		end
+	end)
+	buildPropItems(true)
+end
+local function focusSelected()
+	local t = needSel()
+	if not t then return end
+	local cam = workspace.CurrentCamera
+	if not cam then return end
+	local pos, size
+	if t:IsA("Model") then
+		pos, size = t:GetPivot().Position, t:GetExtentsSize()
+	elseif t:IsA("BasePart") then
+		pos, size = t.Position, t.Size
+	else
+		toast(T("noPV")) return
+	end
+	local dist = math.max(size.Magnitude, 6) * 1.6
+	cam.CFrame = CFrame.lookAt(pos + Vector3.new(1, 0.7, 1).Unit * dist, pos)
+	toast(T("focused"))
+end
+
+quickAnchor.Activated:Connect(anchorSelected)
+quickTrp.Activated:Connect(transSelected)
+quickFreeze.Activated:Connect(freezeSelected)
+quickFocus.Activated:Connect(focusSelected)
+propsAttrBtn.Activated:Connect(addAttr)
+
 ---------------- Export ต้นไม้ (2 แบบ) ----------------
 -- แบบ 1: ชื่ออย่างเดียว   แบบ 2: ชื่อ + [ClassName] + property ของแต่ละชิ้น
 -- เริ่มจากชิ้นที่เลือก ถ้าไม่ได้เลือกจะเริ่มจาก game
-local function buildExport(withProps)
+---------------- Export ต้นไม้ / สคริปต์ (เขียนไฟล์ลงโฟลเดอร์ MiniDex) ----------------
+-- วนทีละนิดแล้ว task.wait() เพื่อไม่ให้จอค้าง
+local function buildTextTree(mode, progress)
 	local root = selected or game
+	local withProps = (mode == "props")
 	local out, nodes = {}, 0
 	local maxNodes = withProps and 300 or 4000
 	local maxLines = withProps and 3000 or 4000
@@ -1369,6 +1691,10 @@ local function buildExport(withProps)
 	local function walk(inst, depth)
 		if nodes >= maxNodes or #out >= maxLines then truncated = true return end
 		nodes = nodes + 1
+		if nodes % 100 == 0 then
+			if progress then progress(nodes) end
+			task.wait()
+		end
 		local indent = string.rep("  ", depth)
 		local name = (inst == game) and "game" or inst.Name
 		if withProps then
@@ -1397,9 +1723,92 @@ local function buildExport(withProps)
 	return table.concat(out, "\n")
 end
 
+-- แปลงค่าเป็นโค้ด Lua ที่เขียนกลับได้
+local function lit(v)
+	local t = typeof(v)
+	if t == "number" then
+		if v ~= v or v == math.huge or v == -math.huge then return "0" end
+		return fmtNum(v)
+	elseif t == "boolean" then return tostring(v)
+	elseif t == "string" then return string.format("%q", v)
+	elseif t == "Vector3" then return "Vector3.new(" .. fmtNum(v.X) .. "," .. fmtNum(v.Y) .. "," .. fmtNum(v.Z) .. ")"
+	elseif t == "Vector2" then return "Vector2.new(" .. fmtNum(v.X) .. "," .. fmtNum(v.Y) .. ")"
+	elseif t == "Color3" then return "Color3.new(" .. fmtNum(v.R) .. "," .. fmtNum(v.G) .. "," .. fmtNum(v.B) .. ")"
+	elseif t == "UDim2" then return "UDim2.new(" .. fmtNum(v.X.Scale) .. "," .. fmtNum(v.X.Offset) .. "," .. fmtNum(v.Y.Scale) .. "," .. fmtNum(v.Y.Offset) .. ")"
+	elseif t == "UDim" then return "UDim.new(" .. fmtNum(v.Scale) .. "," .. fmtNum(v.Offset) .. ")"
+	elseif t == "NumberRange" then return "NumberRange.new(" .. fmtNum(v.Min) .. "," .. fmtNum(v.Max) .. ")"
+	elseif t == "Rect" then return "Rect.new(" .. fmtNum(v.Min.X) .. "," .. fmtNum(v.Min.Y) .. "," .. fmtNum(v.Max.X) .. "," .. fmtNum(v.Max.Y) .. ")"
+	elseif t == "EnumItem" then return "Enum." .. v.EnumType.Name .. "." .. v.Name
+	elseif t == "BrickColor" then return "BrickColor.new(" .. string.format("%q", v.Name) .. ")"
+	elseif t == "CFrame" then
+		local x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 = v:GetComponents()
+		return "CFrame.new(" .. fmtNum(x) .. "," .. fmtNum(y) .. "," .. fmtNum(z) .. ","
+			.. fmtNum(r00) .. "," .. fmtNum(r01) .. "," .. fmtNum(r02) .. ","
+			.. fmtNum(r10) .. "," .. fmtNum(r11) .. "," .. fmtNum(r12) .. ","
+			.. fmtNum(r20) .. "," .. fmtNum(r21) .. "," .. fmtNum(r22) .. ")"
+	end
+	return nil
+end
+
+local SKIP_PROPS = {Position = true, Orientation = true, Parent = true, ClassName = true}
+
+-- สคริปต์ Lua ที่สร้างชิ้นงานกลับได้
+local function buildScript(progress)
+	local root = selected or game
+	local out, nodes = {}, 0
+	local skipped = false
+	out[#out + 1] = "-- MiNiDex export " .. os.date("%Y-%m-%d %H:%M:%S")
+	out[#out + 1] = "local dest = game:GetService(\"Workspace\") -- ปลายทางของชิ้นบนสุด"
+	out[#out + 1] = "local function build(t, parent)"
+	out[#out + 1] = "\tlocal o = Instance.new(t.c)"
+	out[#out + 1] = "\to.Name = t.n"
+	out[#out + 1] = "\tfor k, v in pairs(t.p) do pcall(function() o[k] = v end) end"
+	out[#out + 1] = "\to.Parent = parent"
+	out[#out + 1] = "\tfor _, ch in ipairs(t.k) do build(ch, o) end"
+	out[#out + 1] = "\treturn o"
+	out[#out + 1] = "end"
+	out[#out + 1] = "return build({"
+	local function node(inst)
+		if nodes >= 400 then skipped = true return nil end
+		nodes = nodes + 1
+		if nodes % 50 == 0 then
+			if progress then progress(nodes) end
+			task.wait()
+		end
+		local parts = {"c=" .. string.format("%q", inst.ClassName), "n=" .. string.format("%q", inst.Name)}
+		local pp = {}
+		for _, p in ipairs(collectProps(inst)) do
+			local pname = p[1]
+			if not SKIP_PROPS[pname] and isEditable(p) then
+				local ok, v = pcall(function() return inst[pname] end)
+				if ok and typeof(v) ~= "Instance" then
+					local code = lit(v)
+					if code then pp[#pp + 1] = "[" .. string.format("%q", pname) .. "]=" .. code end
+				end
+			end
+		end
+		parts[#parts + 1] = "p={" .. table.concat(pp, ",") .. "}"
+		local kids = {}
+		local okK, ch = pcall(function() return inst:GetChildren() end)
+		if okK then
+			for _, c in ipairs(ch) do
+				if nodes >= 400 then skipped = true break end
+				local s = node(c)
+				if s then kids[#kids + 1] = s end
+			end
+		end
+		parts[#parts + 1] = "k={" .. table.concat(kids, ",") .. "}"
+		return "{" .. table.concat(parts, ",") .. "}"
+	end
+	out[#out + 1] = node(root) or "nil"
+	out[#out + 1] = "}, dest)"
+	if skipped then out[#out + 1] = "-- ตัดที่ " .. nodes .. " ชิ้น" end
+	return table.concat(out, "\n")
+end
+
 -- เขียนไฟล์ลงโฟลเดอร์ MiniDex ใน workspace ของ executor
 local EXPORT_DIR = "MiniDex"
-local function saveExport(withProps, text)
+local function saveExport(mode, text)
 	if type(writefile) ~= "function" then return nil end
 	if type(makefolder) == "function" then
 		local has = false
@@ -1413,79 +1822,141 @@ local function saveExport(withProps, text)
 	local base = (root == game) and "game" or tostring(root.Name)
 	base = base:gsub("[^%w_%-%.]", "_")
 	if #base > 40 then base = base:sub(1, 40) end
-	local path = EXPORT_DIR .. "/" .. base .. (withProps and "_props.txt" or "_tree.txt")
+	local suffix = (mode == "script") and "_script.lua" or ((mode == "props") and "_props.txt" or "_tree.txt")
+	local path = EXPORT_DIR .. "/" .. base .. suffix
 	local ok = pcall(writefile, path, text)
 	if not ok then return nil end
 	return path
 end
 
-local showExport -- ประกาศก่อน ใช้ในปุ่ม
+-- แถบความคืบหน้า
+local progFrame = mk("Frame", {Position = UDim2.new(0, 8, 1, -ACT - 34), Size = UDim2.new(1, -16, 0, 26), BackgroundColor3 = C.panel,
+	BorderSizePixel = 0, Visible = false, ZIndex = 30}, dock)
+corner(progFrame, 8)
+local progFill = mk("Frame", {Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = C.accent, BorderSizePixel = 0, ZIndex = 30}, progFrame)
+corner(progFill, 8)
+local progLabel = mk("TextLabel", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Font = FONT_B, TextSize = 11,
+	TextColor3 = Color3.new(1, 1, 1), Text = "", ZIndex = 31}, progFrame)
+
+local showExport
+local exporting = false
 local function exportPicker()
 	openPicker(T("export"), {
-		{label = T("expNames"), value = false},
-		{label = T("expProps"), value = true},
+		{label = T("expNames"), value = "names"},
+		{label = T("expProps"), value = "props"},
+		{label = T("expLua"), value = "script"},
 	}, nil, function(opt) showExport(opt.value) end)
 end
 
-showExport = function(withProps)
-	local text = buildExport(withProps)
-	if not text or text == "" then toast(T("needSel")) return end
-	local path = saveExport(withProps, text)
-	if path then
-		toast(string.format(T("expSaved"), path))
-	elseif copyText(text) then
-		toast(T("expNoFs"))
-	else
-		toast(T("noClip"))
-	end
-	local w = math.min(340, dockW - 24)
-	local h = math.max(220, math.min(430, dock.AbsoluteSize.Y - 70))
-	openModal(w, h, function(c)
-		mk("TextLabel", {
-			Position = UDim2.new(0, 14, 0, 8), Size = UDim2.new(1, -28, 0, 24), BackgroundTransparency = 1,
-			Text = T(withProps and "expProps" or "expNames"), Font = FONT_B, TextSize = 13, TextColor3 = C.text,
-			TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 42,
-		}, c)
-		local box = mk("TextBox", {
-			Position = UDim2.new(0, 12, 0, 36), Size = UDim2.new(1, -24, 1, -88), BackgroundColor3 = C.panel,
-			BorderSizePixel = 0, ClearTextOnFocus = false, Font = Enum.Font.Code, TextSize = 11, TextColor3 = C.text,
-			TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = false,
-			MultiLine = true, Text = text, ZIndex = 42,
-		}, c)
-		corner(box, 8)
-		pad(box, 6, 6)
-		local copyB = mk("TextButton", {
-			Position = UDim2.new(0, 12, 1, -46), Size = UDim2.new(0.5, -18, 0, 34), BackgroundColor3 = C.accent,
-			Text = T("expCopy"), Font = FONT_B, TextSize = 13, TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = false,
-			BorderSizePixel = 0, ZIndex = 42,
-		}, c)
-		corner(copyB, 9)
-		local closeB = mk("TextButton", {
-			Position = UDim2.new(0.5, 6, 1, -46), Size = UDim2.new(0.5, -18, 0, 34), BackgroundColor3 = C.hover,
-			Text = T("expClose"), Font = FONT_B, TextSize = 13, TextColor3 = C.text, AutoButtonColor = false,
-			BorderSizePixel = 0, ZIndex = 42,
-		}, c)
-		corner(closeB, 9)
-		copyB.Activated:Connect(function()
-			if copyText(text) then toast(T("expDone")) else toast(T("noClip")) end
+showExport = function(mode)
+	if exporting then return end
+	exporting = true
+	progFrame.Visible = true
+	progFill.Size = UDim2.new(0, 0, 1, 0)
+	progLabel.Text = string.format(T("expBusy"), 0)
+	tween(progFill, 0.6, {Size = UDim2.new(0.9, 0, 1, 0)})
+	local function progress(n) progLabel.Text = string.format(T("expBusy"), n) end
+	task.spawn(function()
+		local ok, text = pcall(function()
+			if mode == "script" then return buildScript(progress) end
+			return buildTextTree(mode, progress)
 		end)
-		closeB.Activated:Connect(closeModal)
+		exporting = false
+		progFrame.Visible = false
+		if not ok or type(text) ~= "string" or text == "" then
+			toast(T("expFail"))
+			return
+		end
+		local path = saveExport(mode, text)
+		if path then
+			toast(string.format(T("expSaved"), path))
+		elseif copyText(text) then
+			toast(T("expNoFs"))
+		else
+			toast(T("noClip"))
+		end
+		local preview = (#text > 20000) and (text:sub(1, 20000) .. "\n...") or text
+		local w = math.min(340, dockW - 24)
+		local h = math.max(220, math.min(430, dock.AbsoluteSize.Y - 70))
+		openModal(w, h, function(c)
+			mk("TextLabel", {
+				Position = UDim2.new(0, 14, 0, 8), Size = UDim2.new(1, -28, 0, 24), BackgroundTransparency = 1,
+				Text = T(mode == "script" and "expLua" or (mode == "props" and "expProps" or "expNames")),
+				Font = FONT_B, TextSize = 13, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 42,
+			}, c)
+			local box = mk("TextBox", {
+				Position = UDim2.new(0, 12, 0, 36), Size = UDim2.new(1, -24, 1, -88), BackgroundColor3 = C.panel,
+				BorderSizePixel = 0, ClearTextOnFocus = false, Font = Enum.Font.Code, TextSize = 11, TextColor3 = C.text,
+				TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = false,
+				MultiLine = true, Text = preview, ZIndex = 42,
+			}, c)
+			corner(box, 8)
+			pad(box, 6, 6)
+			local copyB = mk("TextButton", {
+				Position = UDim2.new(0, 12, 1, -46), Size = UDim2.new(0.5, -18, 0, 34), BackgroundColor3 = C.accent,
+				Text = T("expCopy"), Font = FONT_B, TextSize = 13, TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = false,
+				BorderSizePixel = 0, ZIndex = 42,
+			}, c)
+			corner(copyB, 9)
+			local closeB = mk("TextButton", {
+				Position = UDim2.new(0.5, 6, 1, -46), Size = UDim2.new(0.5, -18, 0, 34), BackgroundColor3 = C.hover,
+				Text = T("expClose"), Font = FONT_B, TextSize = 13, TextColor3 = C.text, AutoButtonColor = false,
+				BorderSizePixel = 0, ZIndex = 42,
+			}, c)
+			corner(closeB, 9)
+			copyB.Activated:Connect(function()
+				if copyText(text) then toast(T("expDone")) else toast(T("noClip")) end
+			end)
+			closeB.Activated:Connect(closeModal)
+		end)
 	end)
 end
 
 expBtn.Activated:Connect(exportPicker)
 
+local trash = {}
 local function deleteSelected()
-	local t = needSel()
-	if not t then return end
-	openConfirm(string.format(T("confirmDel"), t.Name), "yes", function()
-		if selected == t then setSelected(nil, false, false) end
-		local par = t.Parent
-		pcall(function() t:Destroy() end)
-		if par then sortCache[par] = nil end
+	if #selOrder == 0 then toast(T("needSel")) return end
+	local list = {}
+	for _, t in ipairs(selOrder) do list[#list + 1] = t end
+	local function doDelete()
+		for _, t in ipairs(list) do
+			local par = t.Parent
+			if par then
+				trash[#trash + 1] = {inst = t, parent = par}
+				if #trash > 40 then table.remove(trash, 1) end
+				pcall(function() t.Parent = nil end)
+				sortCache[par] = nil
+			end
+		end
+		setSelected(nil, false, false)
 		rebuildFlat()
 		toast(T("deleted"))
-	end)
+	end
+	if #list == 1 then
+		openConfirm(string.format(T("confirmDel"), list[1].Name), "yes", doDelete)
+	else
+		openConfirm(string.format(T("confirmDelN"), #list), "yes", doDelete)
+	end
+end
+
+-- ลบแบบกู้คืนได้: เก็บ reference ไว้ ไม่ Destroy
+local function undoDelete()
+	if #trash == 0 then toast(T("nothingUndo")) return end
+	local last = trash[#trash]
+	trash[#trash] = nil
+	local par = last.parent
+	if par and (par == game or par.Parent ~= nil) then
+		local ok = pcall(function() last.inst.Parent = par end)
+		if ok then
+			sortCache[par] = nil
+			rebuildFlat()
+			setSelected(last.inst, true, false)
+			toast(T("undone"))
+			return
+		end
+	end
+	toast(T("nothingUndo"))
 end
 
 local function refreshAll()
@@ -1499,10 +1970,15 @@ local actions = mk("Frame", {Position = UDim2.new(0, 0, 1, -ACT), Size = UDim2.n
 local actBtns = {}
 local function actButton(i, n, key, color, cb)
 	local b = mk("TextButton", {
-		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new((i - 1) / n, 5, 0.5, 0), Size = UDim2.new(1 / n, -7, 0, 34),
-		BackgroundColor3 = color, AutoButtonColor = false, Text = "", Font = FONT_B, TextSize = 12, TextColor3 = C.text, BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new((i - 1) / n, 4, 0.5, 0), Size = UDim2.new(1 / n, -6, 0, 34),
+		BackgroundColor3 = color, AutoButtonColor = false, Text = "", Font = FONT_B, TextSize = 12, TextColor3 = C.text,
+		TextScaled = true, BorderSizePixel = 0,
 	}, actions)
 	corner(b, 9)
+	local tc = Instance.new("UITextSizeConstraint")
+	tc.MaxTextSize = 12
+	tc.MinTextSize = 8
+	tc.Parent = b
 	bind(b, "Text", key)
 	b.MouseButton1Down:Connect(function() tween(b, 0.08, {BackgroundTransparency = 0.4}) end)
 	local function up() tween(b, 0.18, {BackgroundTransparency = 0}) end
@@ -1512,12 +1988,13 @@ local function actButton(i, n, key, color, cb)
 	actBtns[#actBtns + 1] = b
 	return b
 end
-actButton(1, 6, "tp", C.tpBtn, tpToSelected)
-actButton(2, 6, "clone", C.hover, cloneSelected)
-actButton(3, 6, "path", C.hover, copyPath)
-actButton(4, 6, "del", C.danger, deleteSelected)
-actButton(5, 6, "clear", C.hover, function() setSelected(nil, false, false) end)
-actButton(6, 6, "refresh", C.hover, refreshAll)
+actButton(1, 7, "tp", C.tpBtn, tpToSelected)
+actButton(2, 7, "clone", C.hover, cloneSelected)
+actButton(3, 7, "path", C.hover, copyPath)
+actButton(4, 7, "del", C.danger, deleteSelected)
+actButton(5, 7, "clear", C.hover, function() setSelected(nil, false, false) end)
+actButton(6, 7, "undo", C.hover, undoDelete)
+actButton(7, 7, "refresh", C.hover, refreshAll)
 
 ---------------- Splitter (ลากปรับสัดส่วนในโหมดแบ่งจอ) ----------------
 local split = mk("TextButton", {Size = UDim2.new(1, 0, 0, SPLIT), BackgroundColor3 = C.header, Text = "", AutoButtonColor = false, BorderSizePixel = 0}, dock)
@@ -1588,13 +2065,67 @@ tabExpBtn.Activated:Connect(function() setTab("explorer", true) end)
 tabPropBtn.Activated:Connect(function() setTab("props", true) end)
 
 ---------------- ซ่อน / แสดงแผง ----------------
+---------------- ซ่อน / แสดงแผง + ลากย้ายแผง (มือถือ) ----------------
+local function vpSize()
+	local cam = workspace.CurrentCamera
+	return cam and cam.ViewportSize or Vector2.new(800, 600)
+end
+local dockX, dockY = nil, 0
+local function defaultX()
+	local w = dock.AbsoluteSize.X
+	if w == 0 then w = dockW end
+	return vpSize().X - w
+end
+local function placeDockNow()
+	local x = dockX or defaultX()
+	local y = dockY or 0
+	dock.Position = UDim2.fromOffset(x, y)
+	toggleBtn.Position = UDim2.fromOffset(x - 10, y + dock.AbsoluteSize.Y / 2)
+end
 function setDock(show)
 	dockShown = show
 	local w = dock.AbsoluteSize.X
-	tween(dock, 0.32, {Position = show and UDim2.new(1, 0, 0, 0) or UDim2.new(1, w + 12, 0, 0)}, Enum.EasingStyle.Quint)
-	tween(toggleBtn, 0.32, {Position = show and UDim2.new(1, -(w + 10), 0.5, 0) or UDim2.new(1, -10, 0.5, 0)}, Enum.EasingStyle.Quint)
-	if show then dirty = true end
+	local x = dockX or defaultX()
+	local y = dockY or 0
+	if show then
+		tween(dock, 0.28, {Position = UDim2.fromOffset(x, y)}, Enum.EasingStyle.Quint)
+		tween(toggleBtn, 0.28, {Position = UDim2.fromOffset(x - 10, y + dock.AbsoluteSize.Y / 2)}, Enum.EasingStyle.Quint)
+		dirty = true
+	else
+		local vp = vpSize()
+		tween(dock, 0.28, {Position = UDim2.fromOffset(x + w + 12, y)}, Enum.EasingStyle.Quint)
+		tween(toggleBtn, 0.28, {Position = UDim2.fromOffset(vp.X - 10, vp.Y / 2)}, Enum.EasingStyle.Quint)
+	end
 end
+
+-- ลากหัวแผงเพื่อย้ายตำแหน่ง
+local draggingDock, dragStartPos, dragStartDock = false, nil, nil
+dragGrip.InputBegan:Connect(function(i)
+	if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
+	draggingDock = true
+	dragStartPos = Vector2.new(i.Position.X, i.Position.Y)
+	dragStartDock = Vector2.new(dock.AbsolutePosition.X, dock.AbsolutePosition.Y)
+	tween(dragGrip, 0.12, {TextColor3 = C.accent})
+end)
+conns[#conns + 1] = UIS.InputChanged:Connect(function(i)
+	if not draggingDock then return end
+	if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
+	local now = Vector2.new(i.Position.X, i.Position.Y)
+	local d = now - dragStartPos
+	local vp = vpSize()
+	local w, h = dock.AbsoluteSize.X, dock.AbsoluteSize.Y
+	local x = math.clamp(dragStartDock.X + d.X, 0, math.max(0, vp.X - 80))
+	local y = math.clamp(dragStartDock.Y + d.Y, 0, math.max(0, vp.Y - 80))
+	dock.Position = UDim2.fromOffset(x, y)
+	toggleBtn.Position = UDim2.fromOffset(x - 10, y + h / 2)
+	dockX, dockY = x, y
+end)
+conns[#conns + 1] = UIS.InputEnded:Connect(function(i)
+	if draggingDock and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
+		draggingDock = false
+		tween(dragGrip, 0.15, {TextColor3 = C.sub})
+	end
+end)
 toggleBtn.Activated:Connect(function() setDock(not dockShown) end)
 hideBtn.Activated:Connect(function() setDock(false) end)
 
@@ -1606,9 +2137,9 @@ do
 			dockW = dockWidth()
 			dock.Size = UDim2.new(0, dockW, 1, 0)
 			if dockShown then
-				toggleBtn.Position = UDim2.new(1, -(dockW + 10), 0.5, 0)
+				placeDockNow()
 			else
-				dock.Position = UDim2.new(1, dockW + 12, 0, 0)
+				dock.Position = UDim2.fromOffset(defaultX() + dockW + 12, dockY or 0)
 			end
 			layout()
 		end)
@@ -1712,6 +2243,7 @@ end
 apiLabel.Text = T(apiKey)
 updateHeader()
 layout()
+placeDockNow()
 setTab("explorer", false)
 expanded[workspace] = true
 rebuildFlat()
