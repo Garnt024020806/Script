@@ -1,11 +1,11 @@
 --[[
-  The Forge | Mine Rock + Sell Ore   (v0.2.2)
+  The Forge | Mine Rock + Sell Ore   (v0.2.3)
   ขุดหิน + ขายแร่ / mine rocks + sell ore
 
-  >>> แก้อะไรไปในเวอร์ชันนี้ (v0.2.1 -> v0.2.2) <<<
-  1) readRockOres: รองรับ Ore ที่เป็น Attribute บนตัวหิน, TextLabel/TextButton, Ore หลายก้อน,
-     และข้าม BasePart / JointInstance (เช่น Cylinder.009) ไม่ให้หลุดเข้าชื่อแร่
-  2) collectOres: รีเซ็ต lastScan = 0 ก่อนสแกน เพื่อให้รีเฟรชรายการแร่ได้ทันทีไม่ติดคูลดาวน์
+  >>> แก้อะไรไปในเวอร์ชันนี้ (v0.2.2 -> v0.2.3) <<<
+  1) หินที่ถูกข้ามเพราะแร่ไม่ตรง: จำ HP ตอนข้ามไว้ (markSkip) ถ้า HP เปลี่ยน/รี (skipExpired)
+     จะกลับไปขุดก้อนนั้นใหม่ทันที ไม่ต้องรอครบ oreSkipSeconds
+  2) findRock + mineRock: ทุกจุดที่ตั้ง skipped[] ของหินเปลี่ยนมาใช้ markSkip เพื่อเก็บ HP ด้วย
 ]]
 
 -- กันรันซ้ำ / stop old copy
@@ -145,8 +145,10 @@ local function L(key) return TEXT[CFG.lang][key] end
 ------------------------------------------------------------
 local alive        = true
 local skipped      = {}
+local skipHP       = {} -- HP ตอนที่ข้ามหิน ไว้เช็คว่าเลือดรี/เปลี่ยนแล้วหรือยัง
 local function clearRockSkips()
     for k in pairs(skipped) do skipped[k] = nil end
+    for k in pairs(skipHP) do skipHP[k] = nil end
 end
 local rockCache    = {}
 local lastScan     = 0
@@ -416,6 +418,31 @@ local function zoneSummary()
 end
 
 local readRockHP
+
+-- บันทึกการข้าม + HP ตอนนั้น / remember the skip and the rock HP at that moment
+local function markSkip(obj, sec)
+    skipped[obj] = os.clock() + sec
+    skipHP[obj] = readRockHP and readRockHP(obj) or nil
+end
+
+-- หมดเวลาข้าม หรือ HP เปลี่ยนจากตอนที่ข้าม (หินรีเลือด / มีคนขุดต่อ) = ให้ลองใหม่
+local function skipExpired(obj)
+    local untilT = skipped[obj]
+    if not untilT then return true end
+    if untilT < os.clock() then
+        skipped[obj] = nil
+        skipHP[obj] = nil
+        return true
+    end
+    local hp0, hp = skipHP[obj], (readRockHP and readRockHP(obj) or nil)
+    if hp0 ~= nil and hp ~= nil and hp ~= hp0 then
+        print(("[ForgeMS][SkipRock] hp-reset rock=%s hp %s -> %s"):format(tostring(obj.Name), tostring(hp0), tostring(hp)))
+        skipped[obj] = nil
+        skipHP[obj] = nil
+        return true
+    end
+    return false
+end
 
 local function rockPart(r)
     if r:IsA("BasePart") then return r end
@@ -771,10 +798,10 @@ local function findRock()
     local best, bestDist = nil, math.huge
     for _, r in ipairs(rockCache) do
         seenRockNames[r.Name] = true
-        if r:IsDescendantOf(workspace) and (skipped[r] or 0) < os.clock() then
+        if r:IsDescendantOf(workspace) and skipExpired(r) then
             local hp = readRockHP and readRockHP(r)
             if hp ~= nil and hp <= 0 then
-                skipped[r] = os.clock() + 30
+                markSkip(r, 30)
             else
                 local p = rockPart(r)
                 if p then
@@ -960,17 +987,17 @@ local function mineRock(rock, tool)
 
     local hp0 = readRockHP(rock)
     if hp0 and hp0 <= 0 then
-        skipped[rock] = os.clock() + 30
+        markSkip(rock, 30)
         return true
     end
     if hp0 and CFG.skipHPAbove > 0 and hp0 > CFG.skipHPAbove then
-        skipped[rock] = os.clock() + 60
+        markSkip(rock, 60)
         return false
     end
 
     local function skipForSeconds(sec, reason, txt)
         print(("[ForgeMS][SkipRock] skip-for %ds rock=%s reason=%s ores=%s"):format(sec, tostring(rock.Name), reason, tostring(txt or "")))
-        skipped[rock] = os.clock() + sec
+        markSkip(rock, sec)
     end
     local decision: string, oreText = oreDecision(rock)
     if decision == "skip" then
@@ -1087,7 +1114,7 @@ local function mineRock(rock, tool)
     print(("[ForgeMS][Timing] rock=%s wait=%.1fs hp=%s"):format(rock.Name, os.clock() - lastDrop, tostring(readRockHP(rock))))
 
     if finished then
-        skipped[rock] = os.clock() + 30
+        markSkip(rock, 30)
         return true
     end
 
