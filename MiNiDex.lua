@@ -345,7 +345,9 @@ local function VList(parent, rowH, makeRow, bindRow)
 					r.idx, r.stamp = i, self.stamp
 					r.root.Position = UDim2.new(0, 0, 0, (i - 1) * rowH)
 					r.root.Visible = true
-					bindRow(r, self.items[i], i)
+					-- กันแถวเดียวพังแล้วลากทั้งลิสต์พังตาม / one failing row must not break the whole list
+					local okB, errB = pcall(bindRow, r, self.items[i], i)
+					if not okB then warn("[MiniDex] bindRow: " .. tostring(errB)) end
 				end
 			elseif r.idx ~= 0 then
 				r.idx = 0
@@ -776,7 +778,9 @@ end
 
 -- แถว property
 local function makePropRow(parent)
-	local root = mk("Frame", {Size = UDim2.new(1, -6, 0, PROP_ROW), BackgroundColor3 = C.header, BackgroundTransparency = 1, BorderSizePixel = 0}, parent)
+	-- ต้องเป็น TextButton: Frame ไม่มี event MouseButton2Click ถ้าเป็น Frame สคริปต์จะ error ตอนสร้างแถว แล้วลิสต์ property ว่างทั้งหมด
+-- Must be a TextButton: Frame has no MouseButton2Click event, so a Frame threw while building rows and left the whole property list empty
+local root = mk("TextButton", {Size = UDim2.new(1, -6, 0, PROP_ROW), BackgroundColor3 = C.header, BackgroundTransparency = 1, BorderSizePixel = 0, Text = "", AutoButtonColor = false}, parent)
 	mk("Frame", {Position = UDim2.new(0, 0, 1, -1), Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = C.border, BackgroundTransparency = 0.6, BorderSizePixel = 0}, root)
 
 	-- แบบหัวข้อหมวด
@@ -2355,11 +2359,52 @@ do -- ห่อด้วย do...end ไม่ให้นับ local ระด
 		return p.X >= a.X and p.X <= a.X + sz.X and p.Y >= a.Y and p.Y <= a.Y + sz.Y
 	end
 
+	-- UI ชิ้นนี้ "เห็นอยู่บนจอจริง" ไหม: ไม่ใช่ของแผง Dex เอง, ScreenGui เปิดอยู่, ทุกชั้นแม่ Visible,
+	-- ไม่โดน ClipsDescendants ตัดตรงจุดที่แตะ, และตัวมันเองมีอะไรวาดจริง (พื้นหลัง/ข้อความ/รูป/ขอบ ไม่ใช่เฟรมโปร่งใส)
+	-- Is this UI really visible on the player's screen: not our own Dex, ScreenGui enabled, every ancestor Visible,
+	-- not clipped away at the tap point, and it draws something itself (background/text/image/stroke, not a see-through frame)
+	local function isSeen(o, p)
+		if o:IsDescendantOf(gui) then return false end
+		local sz = o.AbsoluteSize
+		if sz.X <= 0 or sz.Y <= 0 then return false end
+		local anc = o.Parent
+		while anc do
+			if anc:IsA("ScreenGui") then
+				if not anc.Enabled then return false end
+				break
+			elseif anc:IsA("GuiObject") then
+				if not anc.Visible then return false end
+				if anc:IsA("CanvasGroup") and anc.GroupTransparency >= 1 then return false end
+				if anc.ClipsDescendants then
+					local a, s2 = anc.AbsolutePosition, anc.AbsoluteSize
+					if p.X < a.X or p.X > a.X + s2.X or p.Y < a.Y or p.Y > a.Y + s2.Y then return false end
+				end
+			end
+			anc = anc.Parent
+		end
+		if o:IsA("CanvasGroup") and o.GroupTransparency >= 1 then return false end
+		if o.BackgroundTransparency < 1 then return true end
+		if (o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox")) and o.Text ~= "" and o.TextTransparency < 1 then return true end
+		if (o:IsA("ImageLabel") or o:IsA("ImageButton")) and o.Image ~= "" and o.ImageTransparency < 1 then return true end
+		if o:IsA("ViewportFrame") or o:IsA("VideoFrame") then return true end
+		for _, ch in ipairs(o:GetChildren()) do
+			if ch:IsA("UIStroke") and ch.Enabled and ch.Transparency < 1 then return true end
+		end
+		return false
+	end
+
 	local function pickUI(p)
 		local pg = LP:FindFirstChildOfClass("PlayerGui")
 		if not pg then return end
-		local ok, hits = pcall(function() return pg:GetGuiObjectsAtPosition(p.X, p.Y) end)
-		if not ok or #hits == 0 then toast(T("noUi")) return end
+		local ok, all = pcall(function() return pg:GetGuiObjectsAtPosition(p.X, p.Y) end)
+		local hits = {}
+		if ok then
+			for _, o in ipairs(all) do
+				local okS, seen = pcall(isSeen, o, p)
+				if okS and seen then hits[#hits + 1] = o end
+			end
+		end
+		if #hits == 0 then toast(T("noUi")) return end
 		if lastPos and (p - lastPos).Magnitude < 8 and os.clock() - lastTime < 4 then
 			lastIdx = lastIdx % #hits + 1 -- แตะที่เดิม: ชิ้นถัดไปข้างล่าง / same spot: next one underneath
 		else
