@@ -1,8 +1,16 @@
 --[[
-  The Forge | Mine Rock + Sell Ore   (v0.2.3)
+  The Forge | Mine Rock + Sell Ore   (v0.3.0)
   ขุดหิน + ขายแร่ / mine rocks + sell ore
 
-  >>> แก้อะไรไปในเวอร์ชันนี้ (v0.2.2 -> v0.2.3) <<<
+  >>> แก้อะไรไปในเวอร์ชันนี้ (v0.2.3 -> v0.3.0) <<<
+  1) ขายแร่: เพิ่ม "เก็บแร่ไว้ชนิดละ N ชิ้น" (CFG.keepOre) แร่ใน rarity ที่เลือกจะขายเฉพาะส่วนที่เกิน N
+     (0 = ขายหมดเหมือนเดิม) ถ้าอ่านจำนวนในกระเป๋าไม่ได้จะไม่ขายตัวนั้น กันขายเกิน
+  2) โหลดรายชื่อแร่/หินจากหน้า Index เอง (autoLoadIndex) รอเมนูสร้างเสร็จแล้วกดแท็บให้ ไม่ต้องเปิด Index เอง
+     และอ่านทุก Grid ถ้าชื่อเกาะไม่ตรงตาราง ISLAND_INDEX_SECTIONS
+  3) กันยืนนิ่งค้าง: (ก) ตายแล้วเกิดใหม่ให้ลอยกลับไปหินเอง (ข) จุดคริหายไม่ต้องรอ 30 วิ
+     (ค) remote ตี/ขาย มีเวลาหมด (ง) watchdog ไม่ขยับนานเกิน CFG.watchdogSeconds = ข้ามหินก้อนนั้น
+
+  >>> เวอร์ชันก่อนหน้า (v0.2.2 -> v0.2.3) <<<
   1) หินที่ถูกข้ามเพราะแร่ไม่ตรง: จำ HP ตอนข้ามไว้ (markSkip) ถ้า HP เปลี่ยน/รี (skipExpired)
      จะกลับไปขุดก้อนนั้นใหม่ทันที ไม่ต้องรอครบ oreSkipSeconds
   2) findRock + mineRock: ทุกจุดที่ตั้ง skipped[] ของหินเปลี่ยนมาใช้ markSkip เพื่อเก็บ HP ด้วย
@@ -52,6 +60,10 @@ local CFG = {
     ores = {},
     skipRocks = {}, -- หินที่ต้องเช็คแร่ (ชื่อตรงเป๊ะ) ไม่เลือกเลย = เช็คทุกก้อน
     scanInterval = 5,
+    keepOre      = 0,    -- เก็บแร่แต่ละชนิดไว้กี่ชิ้น เกินนี้ขายทิ้ง 0 = ขายหมด / keep N of each ore, sell the rest, 0 = sell all
+    sellTimeout  = 10,   -- รอ remote ขายสูงสุดกี่วิ / max seconds to wait for the sell remote
+    hitTimeout   = 3,    -- รอ remote ตีสูงสุดกี่วิ กันเกมไม่ตอบแล้วยืนค้าง / max seconds to wait for a hit remote
+    watchdogSeconds = 25, -- ไม่ขยับ/ไม่ตีโดนนานเกินนี้ = ข้ามหินก้อนนี้ / no progress this long = skip the rock
     areas = {},
 }
 
@@ -97,6 +109,8 @@ local TEXT = {
         selling = "กำลังขายแร่...", noSellItems = "ไม่มีแร่ตาม rarity ที่เลือก (ข้าม Fav)",
         sellUiMissing = "ไม่พบ remote SellAnywhere",
         sold = "ขายแล้ว",
+        cardKeep = "เก็บแร่ไว้ชนิดละ", cardKeepDesc = "เก็บแร่แต่ละชนิดไว้กี่ชิ้น (ใน rarity ที่เลือก) เกินจากนี้ขายทิ้ง 0 = ขายหมด",
+        unstuck = "ยืนค้างนานเกินไป ข้ามหินก้อนนี้", noRockSkipped = "หินที่เหลือถูกข้ามอยู่ รอหินรีเกิด...",
     },
     EN = {
         title = "The Forge | Mine + Sell",
@@ -136,6 +150,8 @@ local TEXT = {
         selling = "Selling ores...", noSellItems = "No ores for the selected rarities (Fav skipped)",
         sellUiMissing = "SellAnywhere remote not found",
         sold = "Sold",
+        cardKeep = "Keep per ore", cardKeepDesc = "Keep this many of each ore (in selected rarities), sell the extra. 0 = sell all",
+        unstuck = "Stuck too long, skipping this rock", noRockSkipped = "Remaining rocks are skipped, waiting for respawn...",
     },
 }
 local function L(key) return TEXT[CFG.lang][key] end
@@ -160,6 +176,11 @@ local hideConn     = nil
 local oreWatchConn = nil
 local indexWatchConn = nil
 local uiHidden     = false
+-- watchdog: เก็บเวลาที่ "ขยับ/ตีโดน" ล่าสุด ถ้านิ่งนานเกิน CFG.watchdogSeconds จะสั่งเลิกหินก้อนนี้
+local lastProgress = os.clock()
+local abortRock    = false
+local lastHoverPos = Vector3.new(0, 0, 0)
+local function markProgress() lastProgress = os.clock() end
 local gui, statusLabel, startBtn, sellBtn, langBtn, speedLabel, zoneBtn, zoneFrame, tabRockBtn, tabMobBtn, modeAccent, modeSubtitle, mobBtn, mobFrame, oreBtn, oreFrame, mainFrame, showUiBtn, rarityBtn, rarityFrame, skipBtn, skipFrame
 local dropdownSearch = {zone="", ore="", mob="", rarity="", skip=""}
 local dropdownSearchBox = {}
@@ -318,6 +339,10 @@ hoverConn = RunService.Heartbeat:Connect(function(dt)
             end
         end
         root.CFrame = hoverCF
+        if (hoverCF.Position - lastHoverPos).Magnitude > 0.2 then
+            lastHoverPos = hoverCF.Position
+            markProgress() -- ตัวละครกำลังบินอยู่ = ไม่ค้าง
+        end
         root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
         root.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
     end
@@ -332,7 +357,7 @@ local function moveTo(part)
     local goal = part.Position + Vector3.new(0, 4, 0)
     local dist = (goal - hoverCF.Position).Magnitude
     local deadline = os.clock() + math.max(10, dist / math.max(1, CFG.tweenSpeed) * 2 + 5)
-    while alive and CFG.mining and hoverCF do
+    while alive and CFG.mining and hoverCF and not abortRock do
         if os.clock() > deadline then return false end
         local dt = RunService.Heartbeat:Wait()
         if not hoverCF then return false end
@@ -670,6 +695,9 @@ local ISLAND_INDEX_SECTIONS = {
     Island3 = { "Frostspire Expanse", "The Peak", "Raven Cave" },
 }
 
+-- อ่านรายชื่อจาก Grid ในหน้า Index (prefix = "Ores:" หรือ "Rocks:")
+-- เลือกเฉพาะ Grid ของเกาะที่อยู่ใน workspace.Rocks ตอนนี้ ถ้าเทียบชื่อไม่เจอสักอัน จะอ่านทุก Grid แทน
+-- (เดิมถ้าชื่อโซนไม่ตรงตารางด้านบน ลิสต์จะว่างเปล่า)
 local function loadWorldIndexItems(prefix, targetSet)
     local list = indexListFolder()
     if not list then return end
@@ -683,58 +711,81 @@ local function loadWorldIndexItems(prefix, targetSet)
             end
         end
     end
-    for sec in pairs(sections) do
-        local grid = list:FindFirstChild(prefix .. sec .. " Grid")
-        if grid then
-            for _, b in ipairs(grid:GetChildren()) do
-                if b:IsA("TextButton") then
-                    local c = cleanOreName(b.Name)
-                    if c ~= "" then targetSet[c] = true end
-                end
+    local allGrids, wantedGrids = {}, {}
+    for _, g in ipairs(list:GetChildren()) do
+        local gname = g.Name
+        if gname:sub(1, #prefix) == prefix and gname:match("Grid%s*$") then
+            table.insert(allGrids, g)
+            local sec = gname:sub(#prefix + 1):gsub("%s*Grid%s*$", "")
+            if sections[sec] then table.insert(wantedGrids, g) end
+        end
+    end
+    for _, grid in ipairs((#wantedGrids > 0) and wantedGrids or allGrids) do
+        for _, b in ipairs(grid:GetChildren()) do
+            if b:IsA("TextButton") then
+                local c = cleanOreName(b.Name)
+                if c ~= "" then targetSet[c] = true end
             end
         end
     end
 end
 
--- ดักจับ Index.List อัตโนมัติ + กดสลับแท็บ Ores/Rocks ให้เองตอนเริ่มสคริปต์
-task.spawn(function()
-    local list = indexListFolder()
-    if not list then return end
-    local idx = list.Parent
-    local tabs = idx and idx:FindFirstChild("Tabs")
-    local oresBtn = tabs and tabs:FindFirstChild("Ores") and tabs.Ores:FindFirstChild("Ores")
-    local rocksBtn = tabs and tabs:FindFirstChild("Rocks") and tabs.Rocks:FindFirstChild("Rocks")
-
-    local function sync()
-        loadWorldIndexItems("Ores:", seenOres)
-        loadWorldIndexItems("Rocks:", seenRockNames)
-    end
-    sync()
-
-    if firesignal then
-        if oresBtn and oresBtn:IsA("GuiButton") then
-            pcall(firesignal, oresBtn.MouseButton1Click)
-            task.wait(0.15)
+-- โหลดหน้า Index เองโดยไม่ต้องเปิดดู: รอเมนูสร้างเสร็จ -> กดแท็บ Ores / Rocks ให้ -> อ่านรายชื่อ
+-- เรียกซ้ำได้ (มี cooldown 15 วิ) ตอนเริ่มสคริปต์ / กดเริ่มขุด / เปิดหรือรีเฟรชลิสต์แร่และหิน
+-- ต้องมี firesignal หรือ getconnections ใน executor ถึงจะกดแท็บให้ได้ ถ้าไม่มีจะอ่านได้แค่ที่เกมโหลดไว้แล้ว
+local indexLoading, lastIndexLoad = false, -math.huge
+local function autoLoadIndex()
+    if indexLoading or os.clock() - lastIndexLoad < 15 then return end
+    indexLoading = true
+    lastIndexLoad = os.clock()
+    task.spawn(function()
+        local list
+        for _ = 1, 40 do -- รอเมนูสร้างเสร็จสูงสุด ~20 วิ
+            list = indexListFolder()
+            if list or not alive then break end
+            task.wait(0.5)
+        end
+        if list and alive then
+            local function sync()
+                loadWorldIndexItems("Ores:", seenOres)
+                loadWorldIndexItems("Rocks:", seenRockNames)
+            end
             sync()
-        end
-        if rocksBtn and rocksBtn:IsA("GuiButton") then
-            pcall(firesignal, rocksBtn.MouseButton1Click)
-            task.wait(0.15)
-            sync()
-        end
-    end
 
-    indexWatchConn = list.ChildAdded:Connect(function(c)
-        if not alive then return end
-        if c.Name:match("^Ores:.*Grid$") or c.Name:match("^Rocks:.*Grid$") then
-            task.delay(0.1, function()
-                if alive then sync() end
-            end)
+            local tabs = list.Parent and list.Parent:FindFirstChild("Tabs")
+            local function press(btn)
+                if not (btn and btn:IsA("GuiButton")) then return end
+                if firesignal then
+                    pcall(firesignal, btn.MouseButton1Click)
+                elseif getconnections then
+                    pcall(function()
+                        for _, c in ipairs(getconnections(btn.MouseButton1Click)) do c:Fire() end
+                    end)
+                end
+                task.wait(0.4) -- ให้ Grid สร้างเสร็จก่อนอ่าน
+                sync()
+            end
+            press(tabs and tabs:FindFirstChild("Ores") and tabs.Ores:FindFirstChild("Ores"))
+            press(tabs and tabs:FindFirstChild("Rocks") and tabs.Rocks:FindFirstChild("Rocks"))
+
+            if not indexWatchConn then
+                indexWatchConn = list.ChildAdded:Connect(function(c)
+                    if not alive then return end
+                    if c.Name:match("^Ores:.*Grid$") or c.Name:match("^Rocks:.*Grid$") then
+                        task.delay(0.1, function()
+                            if alive then sync() end
+                        end)
+                    end
+                end)
+            end
         end
+        indexLoading = false
     end)
-end)
+end
+autoLoadIndex()
 
 local function collectRockNames()
+    autoLoadIndex()
     local function add(n) if type(n) == "string" and n ~= "" then seenRockNames[n] = true end end
     loadWorldIndexItems("Rocks:", seenRockNames)
     for _, r in ipairs(rockCache) do add(r.Name) end
@@ -786,6 +837,7 @@ local function scanRocks()
 end
 
 local function collectOres()
+    autoLoadIndex()
     loadWorldIndexItems("Ores:", seenOres)
     lastScan = 0 -- บังคับสแกนใหม่ทันทีเมื่อเปิด/รีเฟรชรายการแร่
     scanRocks()
@@ -947,6 +999,7 @@ local function attackMonster(m)
     while alive and CFG.mining and hoverCF and monsterAlive(m)
         and os.clock() - t0 < CFG.monsterTimeout do
         local dt = RunService.Heartbeat:Wait()
+        markProgress() -- กำลังสู้กับมอน ไม่ใช่ค้าง (มี monsterTimeout คุมเวลาอยู่แล้ว)
         local part = monsterPart(m)
         if not part or not hoverCF then break end
         local back = part.Position - part.CFrame.LookVector * CFG.monsterBack
@@ -962,10 +1015,27 @@ end
 ------------------------------------------------------------
 -- 6) ตี + ขาย / hit + sell
 ------------------------------------------------------------
+-- เรียก remote แบบมีเวลาหมด: ถ้าเซิร์ฟเวอร์ไม่ตอบ ลูปหลักจะไม่ค้างตลอดไป (เดิม InvokeServer รอไม่จำกัด)
+-- คืนค่า ok, ผลลัพธ์ (ถ้าหมดเวลาได้ false, "timeout")
+local function invokeWithTimeout(remote, timeout, ...)
+    local args = table.pack(...)
+    local done, ok, res = false, false, nil
+    task.spawn(function()
+        ok, res = pcall(function() return remote:InvokeServer(table.unpack(args, 1, args.n)) end)
+        done = true
+    end)
+    local t0 = os.clock()
+    while not done and alive and os.clock() - t0 < timeout do
+        RunService.Heartbeat:Wait()
+    end
+    if not done then return false, "timeout" end
+    return ok, res
+end
+
 local function doHit()
     local remote = getRemote("ToolService", "ToolActivated")
     if not remote then return end
-    pcall(function() remote:InvokeServer(CFG.mineArg) end)
+    invokeWithTimeout(remote, CFG.hitTimeout, CFG.mineArg)
 end
 
 function readRockHP(rock)
@@ -984,6 +1054,8 @@ end
 
 local function mineRock(rock, tool)
     setStatus(L("mining") .. rock.Name)
+    abortRock = false
+    markProgress()
 
     local hp0 = readRockHP(rock)
     if hp0 and hp0 <= 0 then
@@ -1011,9 +1083,14 @@ local function mineRock(rock, tool)
     print(("[ForgeMS][Target] rock=%q skiplist=%s"):format(rock.Name, table.concat(skipNames, ", ")))
 
     local useCrit, arrived = false, false
+    local arriveDeadline = os.clock() + 30
     local function enableCrit()
         useCrit, arrived = true, false
         startHover()
+        -- เวลารอบินไปถึงจุดคริ คิดจากระยะจริง / ความเร็วบิน (เดิมตายตัว 30 วิ)
+        local rp = rockPart(rock)
+        local dist = (rp and hoverCF) and (rp.Position - hoverCF.Position).Magnitude or 0
+        arriveDeadline = os.clock() + math.max(10, dist / math.max(1, CFG.tweenSpeed) * 2 + 5)
         critFn = function()
             local cpos = readCritPos(rock)
             if not cpos then return nil end
@@ -1026,15 +1103,40 @@ local function mineRock(rock, tool)
         moveTo(rockPart(rock))
     end
 
-    local tStart = os.clock()
     local t0 = os.clock()
     local skipFor = 30
     local bestHP, lastDrop = nil, os.clock()
     local finished = false
     local lastMobCheck = 0
+    local lastToolCheck = 0
 
-    while alive and CFG.mining and rock:IsDescendantOf(workspace)
+    while alive and CFG.mining and rock:IsDescendantOf(workspace) and not abortRock
         and ((useCrit and not arrived) or os.clock() - t0 < CFG.rockTimeout) do
+
+        -- ตายแล้วเกิดใหม่: hoverCF ถูกเคลียร์ไว้ (CharacterAdded) ต้องเริ่มลอยใหม่
+        -- ไม่งั้นตัวละครยืนรออยู่ที่จุดเกิดจนหมดเวลา (สาเหตุยืนนิ่งค้างที่น่าจะเจอบ่อยสุด)
+        if not hoverCF then
+            if not hrp() then
+                RunService.Heartbeat:Wait() -- ตัวละครยังโหลดไม่เสร็จ
+                continue
+            end
+            if CFG.hitCrit and readCritPos(rock) then
+                enableCrit()
+            else
+                useCrit, critFn = false, nil
+                moveTo(rockPart(rock))
+            end
+            t0, lastDrop = os.clock(), os.clock()
+            RunService.Heartbeat:Wait()
+            continue
+        end
+
+        -- ไม่ได้ถือพิกแอกซ์ (เช่นเพิ่งเกิดใหม่ หรือหลังสู้มอน) ให้หยิบใหม่ เช็คทุก 1 วิ
+        if os.clock() - lastToolCheck >= 1 then
+            lastToolCheck = os.clock()
+            local hum = getHumanoid()
+            if hum and hum.Health > 0 and not heldToolMatches(true) then equipPickaxeTool() end
+        end
 
         if os.clock() - lastMobCheck >= 0.5 then
             lastMobCheck = os.clock()
@@ -1066,7 +1168,12 @@ local function mineRock(rock, tool)
             if goal and hoverCF and (hoverCF.Position - goal).Magnitude < 2 then
                 arrived = true
                 t0, lastDrop = os.clock(), os.clock()
-            elseif os.clock() - tStart > 30 then
+            elseif not goal then
+                -- จุดคริหาย (หินแตก/เปลี่ยนสภาพ) บินหาจุดนั้นไม่ได้ เปลี่ยนไปบินหาตัวหินแทน ไม่ยืนรอ 30 วิ
+                useCrit, critFn = false, nil
+                moveTo(rockPart(rock))
+                t0, lastDrop = os.clock(), os.clock()
+            elseif os.clock() > arriveDeadline then
                 arrived = true
                 t0, lastDrop = os.clock(), os.clock()
             else
@@ -1099,9 +1206,12 @@ local function mineRock(rock, tool)
                 line = line .. " | HP " .. tostring(hp)
                 if bestHP == nil or hp < bestHP then
                     bestHP, lastDrop = hp, os.clock()
+                    markProgress() -- เลือดหินลด = ตีโดน
                 elseif os.clock() - lastDrop > CFG.stuckSeconds then
                     break
                 end
+            else
+                markProgress() -- อ่านเลือดไม่ได้ ตัดสินไม่ได้ว่าติดไหม ให้ rockTimeout คุมเวลาแทน
             end
             setStatus(line)
 
@@ -1165,15 +1275,23 @@ local function collectSellItems()
         end
         return false
     end
+    -- คืนค่า (จำนวน, อ่านได้จริงไหม) ถ้าอ่านไม่ได้คืน (1, false) ระบบ keep จะไม่ขายตัวนั้นเพื่อกันขายเกิน
     local function countOf(o)
         for _, k in ipairs({ "Amount", "Count", "Quantity", "Qty", "Stack", "Num" }) do
             local v = tonumber(o:GetAttribute(k))
-            if v and v >= 1 then return math.floor(v) end
+            if v and v >= 1 then return math.floor(v), true end
         end
         for _, c in ipairs(o:GetChildren()) do
-            if c:IsA("ValueBase") then local v = tonumber(c.Value); if v and v >= 1 then return math.floor(v) end end
+            if c:IsA("ValueBase") then local v = tonumber(c.Value); if v and v >= 1 then return math.floor(v), true end end
         end
-        return 1
+        -- สำรอง: ป้ายข้อความบนปุ่มที่เขียนแบบ x12 หรือ 12x เท่านั้น (ไม่เอาเลขลอยๆ กันอ่านผิดเป็นราคา)
+        for _, d in ipairs(o:GetDescendants()) do
+            if d:IsA("TextLabel") then
+                local v = tonumber(d.Text:match("^%s*[xX]%s*(%d+)%s*$") or d.Text:match("^%s*(%d+)%s*[xX]%s*$"))
+                if v and v >= 1 then return math.floor(v), true end
+            end
+        end
+        return 1, false
     end
     local function scan(o, depth)
         if depth > 8 then return end
@@ -1184,8 +1302,9 @@ local function collectSellItems()
             if name and name ~= "" and oreRarity[name] then
                 local rarity = oreRarity[name]
                 seenSellRarities[rarity] = true
+                local cnt, counted = countOf(o)
                 table.insert(sellItemCache, {
-                    name = name, rarity = rarity, fav = isFav(o), count = countOf(o),
+                    name = name, rarity = rarity, fav = isFav(o), count = cnt, counted = counted,
                 })
                 return
             end
@@ -1212,12 +1331,36 @@ local function trySellOres()
     local items = collectSellItems()
     local sellMap, total = {}, 0
     local detail = {}
+    local keep = math.max(0, math.floor(tonumber(CFG.keepOre) or 0))
+    -- 1) รวมจำนวนต่อชนิดแร่ (เฉพาะ rarity ที่เลือก และไม่ติด Fav; ตัวที่ติด Fav ไม่นับเข้ากับ keep)
+    local perOre, order = {}, {}
     for _, it in ipairs(items) do
         if it.rarity and selectedSellRarities[it.rarity] and not it.fav then
-            local n = math.max(1, math.floor(tonumber(it.count) or 1))
-            sellMap[it.name] = (sellMap[it.name] or 0) + n
+            local e = perOre[it.name]
+            if not e then
+                e = { name = it.name, rarity = it.rarity, count = 0, counted = true }
+                perOre[it.name] = e
+                table.insert(order, e)
+            end
+            e.count = e.count + math.max(1, math.floor(tonumber(it.count) or 1))
+            if not it.counted then e.counted = false end
+        end
+    end
+    -- 2) ขายเฉพาะส่วนที่เกิน keep (keep = 0 ขายหมดเหมือนเดิม)
+    for _, e in ipairs(order) do
+        local n = e.count
+        if keep > 0 then
+            if e.counted then
+                n = e.count - keep
+            else
+                n = 0 -- อ่านจำนวนจริงไม่ได้ ไม่กล้าขาย เดี๋ยวขายเกินที่ตั้งเก็บไว้
+                print(("[ForgeMS][SellKeep] cannot read count of %s -> not selling it"):format(tostring(e.name)))
+            end
+        end
+        if n > 0 then
+            sellMap[e.name] = n
             total = total + n
-            table.insert(detail, { name = it.name, rarity = it.rarity, fav = it.fav, count = n })
+            table.insert(detail, { name = e.name, rarity = e.rarity, fav = false, count = n })
         end
     end
     if total == 0 then setStatus(L("noSellItems")); return end
@@ -1230,7 +1373,7 @@ local function trySellOres()
     for idx, d in ipairs(detail) do
         print(("[ForgeMS][SellAnywhere] #%d name=%s rarity=%s fav=%s count=%d"):format(idx, tostring(d.name), tostring(d.rarity), tostring(d.fav), d.count))
     end
-    local ok, err = pcall(function() return remote:InvokeServer(sellMap) end)
+    local ok, err = invokeWithTimeout(remote, CFG.sellTimeout, sellMap)
     if not ok then
         print("[ForgeMS][SellAbort] SellAnywhere failed: " .. tostring(err))
         setStatus(L("noSellItems"))
@@ -1245,23 +1388,44 @@ end
 -- 7) ลูปหลัก / main loop
 ------------------------------------------------------------
 local refreshUI
+local watchdogId = 0
 
 local function startMining()
     if CFG.mining then return end
     CFG.mining = true
     refreshUI()
+    markProgress()
+    abortRock = false
+    autoLoadIndex() -- โหลดรายชื่อแร่/หินจาก Index ให้เอง (มี cooldown)
+    -- watchdog: ไม่ขยับ/ตีไม่โดนนานเกิน CFG.watchdogSeconds ในโหมดขุดหิน = สั่งเลิกหินก้อนนี้ (กันยืนนิ่งค้าง)
+    watchdogId = watchdogId + 1
+    local myId = watchdogId
+    task.spawn(function()
+        while alive and CFG.mining and myId == watchdogId do
+            task.wait(1)
+            if CFG.mining and CFG.mode ~= "mob" and os.clock() - lastProgress > CFG.watchdogSeconds then
+                print(("[ForgeMS][Watchdog] no progress %.0fs -> abort current rock"):format(os.clock() - lastProgress))
+                setStatus(L("unstuck"))
+                abortRock = true
+                critFn = nil
+                markProgress()
+            end
+        end
+    end)
     task.spawn(function()
         while alive and CFG.mining do
           local ok, err = pcall(function()
             local tool = ensureModeTool()
             if not tool then
                 setStatus(L(CFG.mode == "mob" and "noWeapon" or "noTool"))
+                markProgress() -- ไม่มีของในมือ = รอผู้ใช้ ไม่ใช่ค้าง
                 task.wait(1)
             elseif CFG.mode == "mob" then
                 scanMonsters()
                 local mob = findMonster()
                 if not mob then
                     setStatus(L("noMob"))
+                    markProgress()
                     lastMobScan = 0
                     task.wait(1)
                 else
@@ -1271,7 +1435,13 @@ local function startMining()
                 scanRocks()
                 local rock = findRock()
                 if not rock then
-                    setStatus(L("noRock"))
+                    -- แยกให้เห็นว่ายืนรอเพราะไม่มีหินเลย หรือเพราะหินที่เหลือถูกข้ามอยู่
+                    local anySkipped = false
+                    for _, t in pairs(skipped) do
+                        if t > os.clock() then anySkipped = true; break end
+                    end
+                    setStatus(L(anySkipped and "noRockSkipped" or "noRock"))
+                    markProgress() -- รอหินรีเกิดคือรอปกติ ไม่ใช่ค้าง
                     lastScan = 0
                     task.wait(0.3) -- เดิม 2 วิ: สแกนใหม่ให้ไวจะได้ไม่ยืนค้าง
                 else
@@ -1655,6 +1825,7 @@ local function saveConfig()
             lang = CFG.lang,
             tweenSpeed = CFG.tweenSpeed,
             autoSell = CFG.autoSell,
+            keepOre = CFG.keepOre,
             hitCrit = CFG.hitCrit,
             mode = CFG.mode,
             areas = setToArray(selectedAreas),
@@ -1675,6 +1846,7 @@ local function loadConfig()
         if data.lang == "TH" or data.lang == "EN" then CFG.lang = data.lang end
         if type(data.tweenSpeed) == "number" then CFG.tweenSpeed = math.clamp(data.tweenSpeed, 1, 100) end
         if type(data.autoSell) == "boolean" then CFG.autoSell = data.autoSell end
+        if type(data.keepOre) == "number" then CFG.keepOre = math.clamp(math.floor(data.keepOre), 0, 999999) end
         if type(data.hitCrit) == "boolean" then CFG.hitCrit = data.hitCrit end
         if data.mode == "mine" or data.mode == "mob" then CFG.mode = data.mode end
         if data.areas then arrayToSet(data.areas, selectedAreas) end
@@ -1869,6 +2041,27 @@ local function buildGui()
     end)
     rarityFrame = makePanel(body, 33)
 
+    -- การ์ด "เก็บแร่ไว้ชนิดละ N ชิ้น" พิมพ์ตัวเลขแล้วกด Enter / คลิกที่อื่น ค่า 0 = ขายหมด
+    local keepCard, keepT, keepD = makeCard(body, 34)
+    local keepBox = Instance.new("TextBox")
+    keepBox.Size = UDim2.fromOffset(100, 28)
+    keepBox.AnchorPoint = Vector2.new(1, 0.5)
+    keepBox.Position = UDim2.new(1, -12, 0.5, 0)
+    keepBox.BackgroundColor3 = Color3.fromRGB(17, 18, 24)
+    keepBox.TextColor3 = Color3.fromRGB(240, 241, 245)
+    keepBox.Font = Enum.Font.SourceSansBold
+    keepBox.TextSize = 14
+    keepBox.ClearTextOnFocus = false
+    keepBox.BorderSizePixel = 0
+    keepBox.Text = tostring(CFG.keepOre)
+    keepBox.Parent = keepCard
+    round(keepBox, 8); outline(keepBox, Color3.fromRGB(62, 63, 76))
+    keepBox.FocusLost:Connect(function()
+        local n = tonumber(keepBox.Text)
+        if n then CFG.keepOre = math.clamp(math.floor(n), 0, 999999) end
+        refreshUI() -- ใส่ค่าที่ถูกต้องกลับเข้าช่อง + เซฟ config
+    end)
+
     local critCard, critT, critD = makeCard(body, 31)
     local critBtn, setCrit
     critBtn, setCrit = makeToggle(critCard, function()
@@ -1941,6 +2134,7 @@ local function buildGui()
         sellT.Text, sellD.Text = L("cardSell"), L("cardSellDesc")
         rarityT.Text, rarityD.Text = L("cardRarity"), L("cardRarityDesc")
         critT.Text, critD.Text = L("cardCrit"), L("cardCritDesc")
+        keepT.Text, keepD.Text = L("cardKeep"), L("cardKeepDesc")
         speedT.Text, speedD.Text = L("cardSpeed"), L("cardSpeedDesc")
         langT.Text, langD.Text = L("cardLang"), L("cardLangDesc")
         zoneCard.Visible = not mobMode
@@ -1949,6 +2143,7 @@ local function buildGui()
         sellCard.Visible = not mobMode
         rarityCard.Visible = not mobMode
         critCard.Visible = not mobMode
+        keepCard.Visible = not mobMode
         mobCard.Visible = mobMode
         if mobMode then zoneFrame.Visible = false; oreFrame.Visible = false; if skipFrame then skipFrame.Visible = false end; if rarityFrame then rarityFrame.Visible = false end else mobFrame.Visible = false end
         zoneBtn.Text = zoneSummary() .. (zoneFrame.Visible and "  v" or "  >")
@@ -1959,6 +2154,7 @@ local function buildGui()
         setSell(CFG.autoSell)
         setCrit(CFG.hitCrit)
         speedLabel.Text = tostring(CFG.tweenSpeed)
+        keepBox.Text = tostring(CFG.keepOre)
         langBtn.Text = L("valLang") .. "  >"
         if showUiBtn then showUiBtn.Text = L("showUi") end
         startBtn.Text = CFG.mining and L("stop") or (mobMode and L("startMob") or L("start"))
