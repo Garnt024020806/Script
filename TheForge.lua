@@ -1,8 +1,15 @@
 --[[
-  The Forge | Mine Rock + Sell Ore   (v0.3.0)
+  The Forge | Mine Rock + Sell Ore   (v0.3.1)
   ขุดหิน + ขายแร่ / mine rocks + sell ore
 
-  >>> แก้อะไรไปในเวอร์ชันนี้ (v0.2.3 -> v0.3.0) <<<
+  >>> แก้อะไรไปในเวอร์ชันนี้ (v0.3.0 -> v0.3.1) <<<
+  1) Farm Monster: มอนชื่อต่างกันแค่เลขท้าย (a1 a2 a3 a4) รวมเป็นรายการเดียวชื่อ "a" (mobBaseName)
+     ค่า monsters ที่เซฟไว้เป็นชื่อมีเลขท้าย จะถูกแปลงเป็นชื่อรวมให้ตอนโหลด
+  2) Farm Monster: เพิ่มการ์ด "โซนที่จะตีมอน" ใช้ลิสต์โซนเดียวกับโหมดขุด (zoneNameList)
+     ตีเฉพาะมอนที่อยู่ห่างหินของโซนนั้นไม่เกิน CFG.mobZoneRange (ผมไม่รู้ว่าเกมเก็บโซนของมอนไว้ตรงไหน
+     เลยใช้ตำแหน่งหินของโซนแทน) ไม่เลือกโซนเลย = ทุกโซน
+
+  >>> เวอร์ชันก่อนหน้า (v0.2.3 -> v0.3.0) <<<
   1) ขายแร่: เพิ่ม "เก็บแร่ไว้ชนิดละ N ชิ้น" (CFG.keepOre) แร่ใน rarity ที่เลือกจะขายเฉพาะส่วนที่เกิน N
      (0 = ขายหมดเหมือนเดิม) ถ้าอ่านจำนวนในกระเป๋าไม่ได้จะไม่ขายตัวนั้น กันขายเกิน
   2) โหลดรายชื่อแร่/หินจากหน้า Index เอง (autoLoadIndex) รอเมนูสร้างเสร็จแล้วกดแท็บให้ ไม่ต้องเปิด Index เอง
@@ -50,6 +57,7 @@ local CFG = {
     monsterInterrupt = true, -- ขุดอยู่แล้วเจอมอนรอบๆ ให้หยุดขุดไปตีมอนก่อน
     monsterRange = 30,       -- ระยะรอบตัว (studs) ที่ถือว่าเจอมอน
     monsters = {},
+    mobZoneRange = 80,       -- มอนต้องอยู่ห่างหินของโซนที่เลือกไม่เกินกี่ studs ถึงนับว่าอยู่ในโซน / max studs from a selected zone's rocks
     rockTimeout  = 20,
     stuckSeconds = 6,
     skipHPAbove  = 0,
@@ -93,7 +101,8 @@ local TEXT = {
         tabRockDesc = "ขุดหินตามโซน/แร่ที่เลือก + ขายออโต้",
         tabMonsterDesc = "ตีมอนสเตอร์ใน Living ตามรายการที่เลือก",
         cardZone = "โซนที่จะขุด", cardZoneDesc = "เลือกได้หลายโซน ไม่เลือกเลย = ทุกโซน",
-        cardMob = "มอนที่จะตี", cardMobDesc = "ชื่อซ้ำรวมเป็นรายการเดียว ไม่เลือกเลย = ทุกตัว ตัวเลข = จำนวนที่เจอ",
+        cardMob = "มอนที่จะตี", cardMobDesc = "ชื่อซ้ำ/เลขท้ายต่างกัน (a1 a2 a3) รวมเป็นอันเดียว ไม่เลือก = ทุกตัว เลข = จำนวนที่เจอ",
+        cardMobZone = "โซนที่จะตีมอน", cardMobZoneDesc = "ใช้ลิสต์โซนเดียวกับโหมดขุด ตีเฉพาะมอนที่อยู่ใกล้หินของโซนนั้น ไม่เลือก = ทุกโซน",
         cardSell = "ขายออโต้", cardSellDesc = "ขายแร่ผ่านหน้าขายในเกมตาม rarity ที่เลือกด้านล่าง ตัวที่ติด Fav จะไม่ถูกขาย",
         cardRarity = "Rarity ที่จะขาย", cardRarityDesc = "เลือกได้หลาย rarity จากในเกม ไม่เลือกเลย = ไม่ขายแร่ ตัวที่ติด Fav ไม่ขายเสมอ",
         rarityNone = "ไม่ขาย (ยังไม่เลือก)", allRaritiesBtn = "ล้าง rarity ที่เลือก", refreshRarities = "รีเฟรชรายชื่อ rarity",
@@ -134,7 +143,8 @@ local TEXT = {
         tabRockDesc = "Mine rocks by selected zone/ore + auto sell",
         tabMonsterDesc = "Hit monsters in Living by selected list",
         cardZone = "Target zones", cardZoneDesc = "Pick one or more zones, none = all zones",
-        cardMob = "Target mobs", cardMobDesc = "Same names are merged into one entry, none = all. Number = how many found",
+        cardMob = "Target mobs", cardMobDesc = "Same names / trailing numbers (a1 a2 a3) merge into one entry, none = all. Number = how many found",
+        cardMobZone = "Mob zones", cardMobZoneDesc = "Uses the same zone list as mining. Only mobs near that zone's rocks are hit, none = all zones",
         cardSell = "Auto sell", cardSellDesc = "Sells ores in the game sell UI by the rarities selected below. Favourited ores are never sold",
         cardRarity = "Rarities to sell", cardRarityDesc = "Pick one or more rarities from the game, none = sell nothing. Favourited ores are never sold",
         rarityNone = "Sell none (not picked)", allRaritiesBtn = "Clear selected rarities", refreshRarities = "Refresh rarity list",
@@ -181,8 +191,8 @@ local lastProgress = os.clock()
 local abortRock    = false
 local lastHoverPos = Vector3.new(0, 0, 0)
 local function markProgress() lastProgress = os.clock() end
-local gui, statusLabel, startBtn, sellBtn, langBtn, speedLabel, zoneBtn, zoneFrame, tabRockBtn, tabMobBtn, modeAccent, modeSubtitle, mobBtn, mobFrame, oreBtn, oreFrame, mainFrame, showUiBtn, rarityBtn, rarityFrame, skipBtn, skipFrame
-local dropdownSearch = {zone="", ore="", mob="", rarity="", skip=""}
+local gui, statusLabel, startBtn, sellBtn, langBtn, speedLabel, zoneBtn, zoneFrame, tabRockBtn, tabMobBtn, modeAccent, modeSubtitle, mobBtn, mobFrame, oreBtn, oreFrame, mainFrame, showUiBtn, rarityBtn, rarityFrame, skipBtn, skipFrame, mobZoneBtn, mobZoneFrame
+local dropdownSearch = {zone="", ore="", mob="", rarity="", skip="", mobzone=""}
 local dropdownSearchBox = {}
 local function searchMatches(kind, text)
     local q = dropdownSearch[kind]
@@ -880,6 +890,55 @@ end
 local selectedMobs = {}
 for _, n in ipairs(CFG.monsters) do selectedMobs[n] = true end
 
+-- ตัดเลขท้ายชื่อ (และช่องว่าง/_/- ที่ติดเลข) ให้ a1 a2 a3 a4 กลายเป็น "a" ตัวเดียว
+-- ถ้าตัดแล้วว่าง (ชื่อเป็นเลขล้วน) ใช้ชื่อเดิม
+local function mobBaseName(name)
+    local base = name:gsub("[%s_%-]*%d+$", "")
+    if base == "" then return name end
+    return base
+end
+
+-- โซนของโหมดตีมอน: ใช้ชื่อโซนเดียวกับโหมดขุด (ชื่อลูกของ workspace.Rocks)
+-- เกมไม่ได้บอกว่ามอนอยู่โซนไหน เลยเช็คจากระยะถึงหินของโซนที่เลือก (CFG.mobZoneRange)
+local selectedMobAreas = {}
+local mobZonePts, mobZonePtsAt = {}, -math.huge
+local function mobZonePoints()
+    if os.clock() - mobZonePtsAt < 10 then return mobZonePts end -- แคช 10 วิ ไม่ต้องไล่หินทุกรอบสแกน
+    mobZonePtsAt = os.clock()
+    mobZonePts = {}
+    local rocksRoot = workspace:FindFirstChild("Rocks")
+    if rocksRoot then
+        for _, area in ipairs(rocksRoot:GetChildren()) do
+            if selectedMobAreas[area.Name] then
+                for _, spawnLoc in ipairs(area:GetChildren()) do
+                    for _, rock in ipairs(spawnLoc:GetChildren()) do
+                        local p = rockPart(rock)
+                        if p then table.insert(mobZonePts, p.Position) end
+                    end
+                end
+            end
+        end
+    end
+    return mobZonePts
+end
+
+local function inMobZone(part)
+    if next(selectedMobAreas) == nil then return true end -- ไม่เลือกโซน = ทุกโซน
+    local pos = part.Position
+    for _, p in ipairs(mobZonePoints()) do
+        if (p - pos).Magnitude <= CFG.mobZoneRange then return true end
+    end
+    return false
+end
+
+local function mobZoneSummary()
+    local n, only = 0, nil
+    for k in pairs(selectedMobAreas) do n = n + 1; only = k end
+    if n == 0 then return L("zoneAll") end
+    if n == 1 then return only end
+    return n .. " " .. L("zones")
+end
+
 local function mobAllowed(name)
     return next(selectedMobs) == nil or selectedMobs[name] == true
 end
@@ -928,8 +987,9 @@ local function groupMonsters()
     local playerNames = playerNameSet()
     for _, m in ipairs(living:GetChildren()) do
         if isMonster(m, playerNames) then
-            local g = groups[m.Name]
-            if not g then g = {}; groups[m.Name] = g end
+            local key = mobBaseName(m.Name) -- a1 a2 a3 -> a
+            local g = groups[key]
+            if not g then g = {}; groups[key] = g end
             table.insert(g, m)
         end
     end
@@ -952,7 +1012,7 @@ local function findMonster()
             for _, m in ipairs(list) do
                 if monsterAlive(m) and (skipped[m] or 0) < os.clock() then
                     local part = monsterPart(m)
-                    if part then
+                    if part and inMobZone(part) then
                         local d = (part.Position - root.Position).Magnitude
                         if d < bestDist then best, bestDist = m, d end
                     end
@@ -1600,6 +1660,38 @@ local function rebuildMobList()
     if shownMobs == 0 and dropdownSearch.mob ~= "" then addPickerRow(mobFrame, L("searchNone"), false, function() end) end
 end
 
+local function rebuildMobZoneList()
+    if not mobZoneFrame then return end
+    for _, c in ipairs(mobZoneFrame:GetChildren()) do
+        if c:IsA("TextButton") then c:Destroy() end
+    end
+    if not mobZoneFrame:FindFirstChild("SearchBox") then makeSearchBox(mobZoneFrame, "mobzone", function() rebuildMobZoneList() end) end
+    addPickerRow(mobZoneFrame, L("allZonesBtn"), next(selectedMobAreas) == nil, function()
+        selectedMobAreas = {}
+        mobZonePtsAt = -math.huge
+        refreshUI(); rebuildMobZoneList()
+    end)
+    addPickerRow(mobZoneFrame, L("refreshZones"), false, function() rebuildMobZoneList() end)
+    local names, seen = {}, {}
+    for _, n in ipairs((zoneNameList())) do table.insert(names, n); seen[n] = true end
+    for n in pairs(selectedMobAreas) do
+        if not seen[n] then table.insert(names, n) end
+    end
+    table.sort(names)
+    local shown = 0
+    for _, name in ipairs(names) do
+        if searchMatches("mobzone", name) then
+            shown = shown + 1
+            addPickerRow(mobZoneFrame, name, selectedMobAreas[name] == true, function()
+                if selectedMobAreas[name] then selectedMobAreas[name] = nil else selectedMobAreas[name] = true end
+                mobZonePtsAt = -math.huge
+                refreshUI(); rebuildMobZoneList()
+            end)
+        end
+    end
+    if shown == 0 and dropdownSearch.mobzone ~= "" then addPickerRow(mobZoneFrame, L("searchNone"), false, function() end) end
+end
+
 local function rebuildOreList()
     collectOres()
     if not oreFrame then return end
@@ -1832,6 +1924,7 @@ local function saveConfig()
             ores = setToArray(selectedOres),
             skipRocks = setToArray(selectedSkipRocks),
             monsters = setToArray(selectedMobs),
+            mobAreas = setToArray(selectedMobAreas),
             sellRarities = setToArray(selectedSellRarities),
         }
         writefile(CONFIG_FILE, HttpService:JSONEncode(data))
@@ -1852,7 +1945,14 @@ local function loadConfig()
         if data.areas then arrayToSet(data.areas, selectedAreas) end
         if data.ores then arrayToSet(data.ores, selectedOres) end
         if data.skipRocks then arrayToSet(data.skipRocks, selectedSkipRocks) end
-        if data.monsters then arrayToSet(data.monsters, selectedMobs) end
+        if data.monsters then
+            arrayToSet(data.monsters, selectedMobs)
+            -- config เก่าเซฟชื่อมีเลขท้าย (a1 a2) แปลงเป็นชื่อรวม (a) ให้ตรงกับลิสต์ใหม่
+            local merged = {}
+            for n in pairs(selectedMobs) do merged[mobBaseName(n)] = true end
+            selectedMobs = merged
+        end
+        if data.mobAreas then arrayToSet(data.mobAreas, selectedMobAreas) end
         if data.sellRarities then arrayToSet(data.sellRarities, selectedSellRarities) end
     end)
 end
@@ -2016,11 +2116,22 @@ local function buildGui()
         oreFrame.Visible = false
         if skipFrame then skipFrame.Visible = false end
         if rarityFrame then rarityFrame.Visible = false end
+        if mobZoneFrame then mobZoneFrame.Visible = false end
         mobFrame.Visible = not mobFrame.Visible
         if mobFrame.Visible then rebuildMobList() end
         refreshUI()
     end)
     mobFrame = makePanel(body, 21)
+
+    -- การ์ดโซนของโหมดตีมอน (ใช้ลิสต์โซนเดียวกับโหมดขุด)
+    local mobZoneCard, mobZoneT, mobZoneD = makeCard(body, 22)
+    mobZoneBtn = makeDropdown(mobZoneCard, function()
+        mobFrame.Visible = false
+        mobZoneFrame.Visible = not mobZoneFrame.Visible
+        if mobZoneFrame.Visible then rebuildMobZoneList() end
+        refreshUI()
+    end)
+    mobZoneFrame = makePanel(body, 23)
 
     local sellCard, sellT, sellD = makeCard(body, 30)
     local setSell
@@ -2129,6 +2240,7 @@ local function buildGui()
         modeAccent.BackgroundColor3 = accent
         zoneT.Text, zoneD.Text = L("cardZone"), L("cardZoneDesc")
         mobT.Text, mobD.Text = L("cardMob"), L("cardMobDesc")
+        mobZoneT.Text, mobZoneD.Text = L("cardMobZone"), L("cardMobZoneDesc")
         oreT.Text, oreD.Text = L("cardOre"), L("cardOreDesc")
         skipT.Text, skipD.Text = L("cardSkip"), L("cardSkipDesc")
         sellT.Text, sellD.Text = L("cardSell"), L("cardSellDesc")
@@ -2145,9 +2257,11 @@ local function buildGui()
         critCard.Visible = not mobMode
         keepCard.Visible = not mobMode
         mobCard.Visible = mobMode
-        if mobMode then zoneFrame.Visible = false; oreFrame.Visible = false; if skipFrame then skipFrame.Visible = false end; if rarityFrame then rarityFrame.Visible = false end else mobFrame.Visible = false end
+        mobZoneCard.Visible = mobMode
+        if mobMode then zoneFrame.Visible = false; oreFrame.Visible = false; if skipFrame then skipFrame.Visible = false end; if rarityFrame then rarityFrame.Visible = false end else mobFrame.Visible = false; mobZoneFrame.Visible = false end
         zoneBtn.Text = zoneSummary() .. (zoneFrame.Visible and "  v" or "  >")
         mobBtn.Text = mobSummary() .. (mobFrame.Visible and "  v" or "  >")
+        mobZoneBtn.Text = mobZoneSummary() .. (mobZoneFrame.Visible and "  v" or "  >")
         oreBtn.Text = oreSummary() .. (oreFrame.Visible and "  v" or "  >")
         if skipFrame then skipBtn.Text = skipSummary() .. (skipFrame.Visible and "  v" or "  >") end
         if rarityFrame then rarityBtn.Text = raritySummary() .. (rarityFrame.Visible and "  v" or "  >") end
