@@ -1067,6 +1067,39 @@ function newButton(name, description, onClick)
     updateFunctionCanvas()
 end
 
+--- รวม remote ที่ยิงซ้ำ (remote + method + args เหมือนกัน) เป็นแถวเดียว โชว์จำนวนเป็น X1, X2, ...
+--- Merge repeated calls (same remote + method + args) into one row with an X<count> badge
+local repeatIndex = {} -- signature -> log
+
+--- ทำ signature ของ args แบบเบาๆ (จำกัดความลึกกันค้าง) / cheap args signature (depth-limited so it cannot hang)
+local function argSig(v, depth)
+    depth = depth or 0
+    local t = typeof(v)
+    if t == "table" then
+        if depth >= 3 then return "{...}" end
+        local parts, n = {}, 0
+        for k, x in next, v do
+            n += 1
+            if n > 50 then parts[#parts + 1] = "..." break end
+            parts[#parts + 1] = argSig(k, depth + 1) .. "=" .. argSig(x, depth + 1)
+        end
+        table.sort(parts) -- next ไม่รับประกันลำดับ ต้องเรียงก่อนเทียบ / pairs order is not stable
+        return "{" .. table.concat(parts, ",") .. "}"
+    elseif t == "Instance" then
+        return "I:" .. OldDebugId(v)
+    end
+    return t .. ":" .. rawtostring(v)
+end
+
+local function callSignature(data)
+    local ok, sig = pcall(function()
+        local parts = {}
+        for i, v in next, data.args do parts[#parts + 1] = argSig(v) end
+        return tostring(data.id) .. "|" .. tostring(data.method) .. "|" .. table.concat(parts, ",")
+    end)
+    return ok and sig or nil
+end
+
 --- Adds new Remote to logs
 --- @param name string The name of the remote being logged
 --- @param type string The type of the remote being logged (either 'function' or 'event')
@@ -1079,10 +1112,24 @@ function newRemote(type, data)
     local remote = data.remote
     local callingscript = data.callingscript
 
+    -- เคยเจอการยิงแบบนี้แล้ว: บวกจำนวน + ดันแถวขึ้นบนสุด ไม่สร้างแถวใหม่
+    -- seen this exact call before: bump the count and move the row to the top instead of adding a new one
+    local sig = callSignature(data)
+    local prev = sig and repeatIndex[sig]
+    if prev and prev.Log and prev.Log.Parent then
+        prev.Count += 1
+        prev.Badge.Text = "X" .. prev.Count
+        prev.Log.LayoutOrder = layoutOrderNum
+        layoutOrderNum -= 1
+        return
+    end
+
     local RemoteTemplate = Create("Frame",{LayoutOrder = layoutOrderNum,Name = "RemoteTemplate",Parent = LogList,BackgroundTransparency = 1,Size = UDim2.fromOffset(LEFT_W - 12, 30)})
     local Button = Round(Create("TextButton",{Name = "Button",Parent = RemoteTemplate,BackgroundColor3 = Theme.Item,BorderSizePixel = 0,Size = UDim2.new(1, 0, 0, 26),AutoButtonColor = false,Text = ""}))
     local ColorBar = Round(Create("Frame",{Name = "ColorBar",Parent = RemoteTemplate,BackgroundColor3 = (type == "event" and Theme.Event) or Theme.Func,BorderSizePixel = 0,Position = UDim2.fromOffset(5, 6),Size = UDim2.fromOffset(4, 14),ZIndex = 2}), 2)
-    local Text = Create("TextLabel",{TextTruncate = Enum.TextTruncate.AtEnd,Name = "Text",Parent = RemoteTemplate,BackgroundTransparency = 1,Position = UDim2.fromOffset(15, 0),Size = UDim2.new(1, -18, 0, 26),ZIndex = 2,Font = Enum.Font.Gotham,Text = remote.Name,TextColor3 = Theme.Text,TextSize = 12,TextXAlignment = Enum.TextXAlignment.Left})
+    local Text = Create("TextLabel",{TextTruncate = Enum.TextTruncate.AtEnd,Name = "Text",Parent = RemoteTemplate,BackgroundTransparency = 1,Position = UDim2.fromOffset(15, 0),Size = UDim2.new(1, -52, 0, 26),ZIndex = 2,Font = Enum.Font.Gotham,Text = remote.Name,TextColor3 = Theme.Text,TextSize = 12,TextXAlignment = Enum.TextXAlignment.Left})
+    -- ป้ายจำนวนครั้งที่ยิง (X1, X2, ...) ชิดขวาของแถว / call-count badge on the right of the row
+    local Badge = Create("TextLabel",{Name = "Badge",Parent = RemoteTemplate,BackgroundTransparency = 1,AnchorPoint = Vector2.new(1, 0),Position = UDim2.new(1, -4, 0, 0),Size = UDim2.fromOffset(34, 26),ZIndex = 2,Font = Enum.Font.GothamBold,Text = "X1",TextColor3 = Theme.Accent,TextSize = 11,TextXAlignment = Enum.TextXAlignment.Right})
 
     local log = {
         Name = remote.name,
@@ -1093,6 +1140,8 @@ function newRemote(type, data)
         args = data.args,
         Log = RemoteTemplate,
         Button = Button,
+        Badge = Badge,
+        Count = 1,
         Blocked = data.blocked,
         Source = callingscript,
         returnvalue = data.returnvalue,
@@ -1100,6 +1149,7 @@ function newRemote(type, data)
     }
 
     logs[#logs + 1] = log
+    if sig then repeatIndex[sig] = log end
     local connect = Button.MouseButton1Click:Connect(function()
         logthread(running())
         eventSelect(RemoteTemplate)
@@ -2006,6 +2056,7 @@ local function shutdown()
     clear(running_threads)
     clear(connections)
     clear(logs)
+    clear(repeatIndex)
     clear(remoteLogs)
     disablehooks()
     SimpleSpy3:Destroy()
@@ -2253,6 +2304,7 @@ newButton(
     function()
         TextLabel.Text = "Clearing..."
         clear(logs)
+        clear(repeatIndex)
         for i,v in next, LogList:GetChildren() do
             if not v:IsA("UIListLayout") then
                 v:Destroy()
