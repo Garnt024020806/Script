@@ -218,7 +218,7 @@ local toast, openPicker, openConfirm, layout, setTab, setDock, copyPath, toggleS
 
 ---------------- Dock (แผงขวาแบบ Dex) ----------------
 local dock = mk("Frame", {
-	Name = "Dock", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0),
+	Name = "Dock", AnchorPoint = Vector2.new(0, 0), Position = UDim2.new(1, 0, 0, 0),
 	Size = UDim2.new(0, dockW, 1, 0), BackgroundColor3 = C.bg, BorderSizePixel = 0,
 	Active = true, ClipsDescendants = true,   -- Active = กินอินพุต เวลาแตะแผงจะไม่ไปเลือกของในเกม
 }, gui)
@@ -236,27 +236,27 @@ stroke(toggleBtn, C.accent, 1, 0.4)
 ---- ส่วนหัว ----
 local header = mk("Frame", {Size = UDim2.new(1, 0, 0, HEADER), BackgroundColor3 = C.header, BorderSizePixel = 0}, dock)
 mk("TextLabel", {
-	Position = UDim2.new(0, 16, 0, 0), Size = UDim2.new(0, 36, 1, 0), BackgroundTransparency = 1,
-	Text = "DEX", Font = FONT_B, TextSize = 17, TextColor3 = C.accent, TextXAlignment = Enum.TextXAlignment.Left,
+	Position = UDim2.new(0, 28, 0, 0), Size = UDim2.new(0, 32, 1, 0), BackgroundTransparency = 1,
+	Text = "DEX", Font = FONT_B, TextSize = 16, TextColor3 = C.accent, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2,
 }, header)
 mk("TextLabel", {
-	Position = UDim2.new(0, 52, 0, 0), Size = UDim2.new(0, 30, 1, 0), BackgroundTransparency = 1,
-	Text = "v" .. VERSION, Font = FONT, TextSize = 11, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left,
+	Position = UDim2.new(0, 59, 0, 0), Size = UDim2.new(0, 26, 1, 0), BackgroundTransparency = 1,
+	Text = "v" .. VERSION, Font = FONT, TextSize = 10, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2,
 }, header)
--- ที่ลากย้ายแผง (มือถือ)
+-- ที่ลากย้ายแผง (มือถือ) : กดค้างแล้วลากได้ทั้งแถบหัว
 local dragGrip = mk("TextButton", {
-	Position = UDim2.new(0, 1, 0, 0), Size = UDim2.fromOffset(14, HEADER), BackgroundTransparency = 1,
-	Text = "::", Font = FONT_B, TextSize = 13, TextColor3 = C.sub, AutoButtonColor = false,
+	Position = UDim2.new(0, 0, 0, 0), Size = UDim2.fromOffset(28, HEADER), BackgroundTransparency = 1,
+	Text = "::", Font = FONT_B, TextSize = 15, TextColor3 = C.sub, AutoButtonColor = false, ZIndex = 3,
 }, header)
 local headRight = mk("Frame", {
-	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.new(0, 196, 0, 26), BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.new(0, 204, 0, 26), BackgroundTransparency = 1,
 }, header)
 do
 	local l = Instance.new("UIListLayout")
 	l.FillDirection = Enum.FillDirection.Horizontal
 	l.HorizontalAlignment = Enum.HorizontalAlignment.Right
 	l.VerticalAlignment = Enum.VerticalAlignment.Center
-	l.Padding = UDim.new(0, 6)
+	l.Padding = UDim.new(0, 4)
 	l.SortOrder = Enum.SortOrder.LayoutOrder
 	l.Parent = headRight
 end
@@ -287,13 +287,18 @@ local function pill(parent, w, order, key, init, onChange)
 	end)
 	return b
 end
-pill(headRight, 62, 1, "pick", true, function(v) pickEnabled = v end)
-pill(headRight, 58, 2, "model", false, function(v) wholeModel = v end)
-local langBtn = pill(headRight, 30, 3, nil, true, nil)
+pill(headRight, 58, 1, "pick", true, function(v) pickEnabled = v end)
+pill(headRight, 52, 2, "model", false, function(v) wholeModel = v end)
+local langBtn = pill(headRight, 26, 3, nil, true, nil)
 langBtn.Text = LANG
-local hideBtn = pill(headRight, 24, 4, nil, false, nil)
+local hideBtn = pill(headRight, 22, 4, nil, false, nil)
 hideBtn.Text = "-"
 hideBtn.TextSize = 16
+-- ปุ่มปิดสคริปต์ (ปิด UI และหยุดทำงานทั้งหมด)
+local closeBtn = pill(headRight, 22, 5, nil, false, nil)
+closeBtn.Text = "X"
+closeBtn.TextSize = 13
+closeBtn.TextColor3 = C.danger
 
 ---- แท็บ (ใช้เฉพาะโหมดจอเตี้ย) ----
 local tabBar = mk("Frame", {Position = UDim2.new(0, 0, 0, HEADER), Size = UDim2.new(1, 0, 0, TAB), BackgroundColor3 = C.header, BorderSizePixel = 0, Visible = false}, dock)
@@ -1685,13 +1690,13 @@ local function buildTextTree(mode, progress)
 	local root = selected or game
 	local withProps = (mode == "props")
 	local out, nodes = {}, 0
-	local maxNodes = withProps and 300 or 4000
-	local maxLines = withProps and 3000 or 4000
+	local maxNodes = 200000
+	local maxLines = 1000000
 	local truncated = false
 	local function walk(inst, depth)
 		if nodes >= maxNodes or #out >= maxLines then truncated = true return end
 		nodes = nodes + 1
-		if nodes % 100 == 0 then
+		if nodes % 200 == 0 then
 			if progress then progress(nodes) end
 			task.wait()
 		end
@@ -1750,40 +1755,84 @@ local function lit(v)
 	return nil
 end
 
-local SKIP_PROPS = {Position = true, Orientation = true, Parent = true, ClassName = true}
+local SKIP_PROPS = {Orientation = true, Parent = true, ClassName = true}
 
--- สคริปต์ Lua ที่สร้างชิ้นงานกลับได้
+-- ไฟล์สคริปต์ให้เล็ก: เอาเฉพาะ property ที่จำเป็น + จำกัดต่อชิ้น + ข้ามค่าที่เท่า default
+local SCRIPT_MAX_NODES = 20000
+local SCRIPT_MAX_PROPS = 12
+local SCRIPT_KEEP = {
+	-- ชิ้นส่วน 3D
+	"CFrame", "Size", "Color", "Material", "Transparency", "Reflectance", "Anchored", "CanCollide", "CanTouch", "CastShadow",
+	"Shape", "TextureID", "MeshId", "MeshType", "Scale", "NormalId", "Face",
+	-- GUI
+	"Visible", "BackgroundColor3", "BackgroundTransparency", "BorderSizePixel", "Position", "AnchorPoint", "ZIndex", "Rotation",
+	"ClipsDescendants", "Text", "TextColor3", "TextSize", "Font", "TextScaled", "TextWrapped", "TextXAlignment", "TextYAlignment",
+	"RichText", "Image", "ImageColor3", "ImageTransparency", "AutomaticSize",
+	-- อื่น ๆ
+	"Value", "SoundId", "Volume", "Looped", "Playing", "Brightness", "Range", "Enabled", "Angle",
+	"Health", "MaxHealth", "WalkSpeed", "JumpPower", "JumpHeight", "HipHeight",
+}
+
+-- ค่า default ของแต่ละ class (ไว้ข้าม property ที่ไม่ได้แก้อะไร)
+local DEF_CACHE = {}
+local function isDefault(class, pname, v)
+	local d = DEF_CACHE[class]
+	if d == nil then
+		local ok, o = pcall(Instance.new, class)
+		d = (ok and o) or false
+		DEF_CACHE[class] = d
+	end
+	if not d then return false end
+	local ok, dv = pcall(function() return d[pname] end)
+	if not ok then return false end
+	local okE, eq = pcall(function() return v == dv end)
+	return okE and eq == true
+end
+
+-- สคริปต์ Lua ที่สร้างชิ้นงานกลับได้ (โหมดประหยัด)
+local function safeDate()
+	local ok, d = pcall(function() return os.date("%Y-%m-%d %H:%M:%S") end)
+	return (ok and d) or ""
+end
 local function buildScript(progress)
 	local root = selected or game
 	local out, nodes = {}, 0
 	local skipped = false
-	out[#out + 1] = "-- MiNiDex export " .. os.date("%Y-%m-%d %H:%M:%S")
+	out[#out + 1] = "-- MiNiDex export " .. safeDate()
 	out[#out + 1] = "local dest = game:GetService(\"Workspace\") -- ปลายทางของชิ้นบนสุด"
-	out[#out + 1] = "local function build(t, parent)"
-	out[#out + 1] = "\tlocal o = Instance.new(t.c)"
-	out[#out + 1] = "\to.Name = t.n"
-	out[#out + 1] = "\tfor k, v in pairs(t.p) do pcall(function() o[k] = v end) end"
-	out[#out + 1] = "\to.Parent = parent"
-	out[#out + 1] = "\tfor _, ch in ipairs(t.k) do build(ch, o) end"
+	out[#out + 1] = "local function build(t,p)"
+	out[#out + 1] = "\tlocal o=Instance.new(t.c)"
+	out[#out + 1] = "\to.Name=t.n"
+	out[#out + 1] = "\tfor k,v in pairs(t.p)do pcall(function() o[k]=v end)end"
+	out[#out + 1] = "\to.Parent=p"
+	out[#out + 1] = "\tfor _,ch in ipairs(t.k)do build(ch,o)end"
 	out[#out + 1] = "\treturn o"
 	out[#out + 1] = "end"
 	out[#out + 1] = "return build({"
 	local function node(inst)
-		if nodes >= 400 then skipped = true return nil end
+		if nodes >= SCRIPT_MAX_NODES then skipped = true return nil end
 		nodes = nodes + 1
-		if nodes % 50 == 0 then
+		if nodes % 200 == 0 then
 			if progress then progress(nodes) end
 			task.wait()
 		end
 		local parts = {"c=" .. string.format("%q", inst.ClassName), "n=" .. string.format("%q", inst.Name)}
-		local pp = {}
-		for _, p in ipairs(collectProps(inst)) do
-			local pname = p[1]
-			if not SKIP_PROPS[pname] and isEditable(p) then
+		local have = {}
+		for _, p in ipairs(collectProps(inst)) do have[p[1]] = p end
+		local hasCF = have.CFrame ~= nil
+		local pp, nProps = {}, 0
+		for _, pname in ipairs(SCRIPT_KEEP) do
+			if nProps >= SCRIPT_MAX_PROPS then break end
+			local p = have[pname]
+			if p and isEditable(p) and not SKIP_PROPS[pname] and not (pname == "Position" and hasCF) then
 				local ok, v = pcall(function() return inst[pname] end)
-				if ok and typeof(v) ~= "Instance" then
-					local code = lit(v)
-					if code then pp[#pp + 1] = "[" .. string.format("%q", pname) .. "]=" .. code end
+				if ok and typeof(v) ~= "Instance" and not isDefault(inst.ClassName, pname, v) then
+					local okL, code = pcall(lit, v)
+					if okL and code then
+						nProps = nProps + 1
+						local key = pname:match("^[%a_][%w_]*$") and pname or ("[" .. string.format("%q", pname) .. "]")
+						pp[#pp + 1] = key .. "=" .. code
+					end
 				end
 			end
 		end
@@ -1792,7 +1841,7 @@ local function buildScript(progress)
 		local okK, ch = pcall(function() return inst:GetChildren() end)
 		if okK then
 			for _, c in ipairs(ch) do
-				if nodes >= 400 then skipped = true break end
+				if nodes >= SCRIPT_MAX_NODES then skipped = true break end
 				local s = node(c)
 				if s then kids[#kids + 1] = s end
 			end
@@ -1857,12 +1906,13 @@ showExport = function(mode)
 	tween(progFill, 0.6, {Size = UDim2.new(0.9, 0, 1, 0)})
 	local function progress(n) progLabel.Text = string.format(T("expBusy"), n) end
 	task.spawn(function()
-		local ok, text = pcall(function()
+		local ok, text, err = pcall(function()
 			if mode == "script" then return buildScript(progress) end
 			return buildTextTree(mode, progress)
 		end)
 		exporting = false
 		progFrame.Visible = false
+		if not ok then warn("MiNiDex export: " .. tostring(text)) end
 		if not ok or type(text) ~= "string" or text == "" then
 			toast(T("expFail"))
 			return
@@ -2074,60 +2124,77 @@ local dockX, dockY = nil, 0
 local function defaultX()
 	local w = dock.AbsoluteSize.X
 	if w == 0 then w = dockW end
-	return vpSize().X - w
+	return math.max(0, vpSize().X - w)
+end
+local function clampDock(x, y)
+	local vp = vpSize()
+	local w = dock.AbsoluteSize.X
+	if w == 0 then w = dockW end
+	local maxX = math.max(0, vp.X - w)
+	local maxY = math.max(0, vp.Y - HEADER)
+	return math.clamp(x, 0, maxX), math.clamp(y, 0, maxY)
 end
 local function placeDockNow()
-	local x = dockX or defaultX()
-	local y = dockY or 0
-	dock.Position = UDim2.fromOffset(x, y)
-	toggleBtn.Position = UDim2.fromOffset(x - 10, y + dock.AbsoluteSize.Y / 2)
+	dockX, dockY = clampDock(dockX or defaultX(), dockY or 0)
+	dock.Position = UDim2.fromOffset(dockX, dockY)
+	toggleBtn.Position = UDim2.fromOffset(dockX - 10, dockY + dock.AbsoluteSize.Y / 2)
 end
 function setDock(show)
 	dockShown = show
-	local w = dock.AbsoluteSize.X
-	local x = dockX or defaultX()
-	local y = dockY or 0
+	local vp = vpSize()
+	local x, y = dockX or defaultX(), dockY or 0
 	if show then
+		x, y = clampDock(x, y)
+		dockX, dockY = x, y
 		tween(dock, 0.28, {Position = UDim2.fromOffset(x, y)}, Enum.EasingStyle.Quint)
 		tween(toggleBtn, 0.28, {Position = UDim2.fromOffset(x - 10, y + dock.AbsoluteSize.Y / 2)}, Enum.EasingStyle.Quint)
 		dirty = true
 	else
-		local vp = vpSize()
-		tween(dock, 0.28, {Position = UDim2.fromOffset(x + w + 12, y)}, Enum.EasingStyle.Quint)
+		-- เลื่อนออกไปทางขวาให้พ้นจอ
+		tween(dock, 0.28, {Position = UDim2.fromOffset(vp.X + 12, y)}, Enum.EasingStyle.Quint)
 		tween(toggleBtn, 0.28, {Position = UDim2.fromOffset(vp.X - 10, vp.Y / 2)}, Enum.EasingStyle.Quint)
 	end
 end
 
 -- ลากหัวแผงเพื่อย้ายตำแหน่ง
 local draggingDock, dragStartPos, dragStartDock = false, nil, nil
-dragGrip.InputBegan:Connect(function(i)
+local function startDrag(i)
 	if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
 	draggingDock = true
 	dragStartPos = Vector2.new(i.Position.X, i.Position.Y)
 	dragStartDock = Vector2.new(dock.AbsolutePosition.X, dock.AbsolutePosition.Y)
 	tween(dragGrip, 0.12, {TextColor3 = C.accent})
-end)
-conns[#conns + 1] = UIS.InputChanged:Connect(function(i)
+end
+local function moveDrag(i)
 	if not draggingDock then return end
 	if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
+	dragGrip.TextColor3 = C.accent
 	local now = Vector2.new(i.Position.X, i.Position.Y)
 	local d = now - dragStartPos
-	local vp = vpSize()
-	local w, h = dock.AbsoluteSize.X, dock.AbsoluteSize.Y
-	local x = math.clamp(dragStartDock.X + d.X, 0, math.max(0, vp.X - 80))
-	local y = math.clamp(dragStartDock.Y + d.Y, 0, math.max(0, vp.Y - 80))
+	local x, y = clampDock(dragStartDock.X + d.X, dragStartDock.Y + d.Y)
 	dock.Position = UDim2.fromOffset(x, y)
-	toggleBtn.Position = UDim2.fromOffset(x - 10, y + h / 2)
+	toggleBtn.Position = UDim2.fromOffset(x - 10, y + dock.AbsoluteSize.Y / 2)
 	dockX, dockY = x, y
-end)
-conns[#conns + 1] = UIS.InputEnded:Connect(function(i)
+end
+local function endDrag(i)
 	if draggingDock and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
 		draggingDock = false
 		tween(dragGrip, 0.15, {TextColor3 = C.sub})
 	end
-end)
+end
+dragGrip.InputBegan:Connect(startDrag)
+conns[#conns + 1] = UIS.InputChanged:Connect(moveDrag)
+conns[#conns + 1] = UIS.InputEnded:Connect(endDrag)
 toggleBtn.Activated:Connect(function() setDock(not dockShown) end)
 hideBtn.Activated:Connect(function() setDock(false) end)
+closeBtn.Activated:Connect(function()
+	local fn = genv.X2ZU_DEX_CLEANUP
+	if type(fn) == "function" then
+		local ok = pcall(fn)
+		if ok then return end
+	end
+	pcall(function() gui:Destroy() end)
+end)
 
 -- จอหมุน/ขนาดเปลี่ยน -> ปรับความกว้างแผง
 do
@@ -2139,7 +2206,7 @@ do
 			if dockShown then
 				placeDockNow()
 			else
-				dock.Position = UDim2.fromOffset(defaultX() + dockW + 12, dockY or 0)
+				dock.Position = UDim2.fromOffset(vpSize().X + 12, dockY or 0)
 			end
 			layout()
 		end)
