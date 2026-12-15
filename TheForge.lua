@@ -46,7 +46,7 @@ local CFG = {
     autoSell     = true,
     sellInterval = 60,
     sellRarities = {}, -- rarity ที่จะขายผ่าน SellAnywhere (ว่าง = ไม่ขาย)
-    hitDelay     = 0.25,
+    hitDelay     = 0.001,
     mineArg      = "Pickaxe",
     mode         = "mine", -- "mine" = ขุดหิน, "mob" = ตีมอน
     weaponArg    = "Weapon",
