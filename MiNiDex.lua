@@ -59,7 +59,7 @@ local TXT = {
 		undo = "คืน", undone = "กู้คืนแล้ว", nothingUndo = "ไม่มีอะไรให้กู้",
 		selectedN = "%d ชิ้น", confirmDelN = "ลบ %d ชิ้นที่เลือก?",
 		attrs = "แอตทริบิวต์", addAttr = "เพิ่ม Attr", attrName = "ชื่อ", attrValue = "ค่า", save = "บันทึก",
-		anchor = "Anchor", trp = "โปร่ง", freeze = "Freeze", focus = "โฟกัส", focused = "โฟกัสกล้องแล้ว",
+		anchor = "Anchor", trp = "โปร่ง", freeze = "Freeze", focus = "โฟกัส", focused = "โฟกัสกล้องแล้ว", tween = "บินไป", tapUi = "UI", noUi = "ไม่เจอ UI ตรงนี้", tweening = "กำลังบินไปหา...", tweenDone = "ถึงแล้ว",
 		propsSearch = "ค้นหา property", multiHint = "กดค้างเพื่อเลือกหลายชิ้น",
 	},
 	EN = {
@@ -84,7 +84,7 @@ local TXT = {
 		undo = "Undo", undone = "Restored", nothingUndo = "Nothing to undo",
 		selectedN = "%d items", confirmDelN = "Delete %d selected items?",
 		attrs = "Attributes", addAttr = "Add Attr", attrName = "Name", attrValue = "Value", save = "Save",
-		anchor = "Anchor", trp = "Transp", freeze = "Freeze", focus = "Focus", focused = "Camera focused",
+		anchor = "Anchor", trp = "Transp", freeze = "Freeze", focus = "Focus", focused = "Camera focused", tween = "Tween", tapUi = "UI", noUi = "No UI there", tweening = "Flying to it...", tweenDone = "Arrived",
 		propsSearch = "Search property", multiHint = "Long-press to select many",
 	},
 }
@@ -249,7 +249,7 @@ local dragGrip = mk("TextButton", {
 	Text = "::", Font = FONT_B, TextSize = 15, TextColor3 = C.sub, AutoButtonColor = false, ZIndex = 3,
 }, header)
 local headRight = mk("Frame", {
-	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.new(0, 204, 0, 26), BackgroundTransparency = 1,
+	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.new(0, 216, 0, 26), BackgroundTransparency = 1,
 }, header)
 do
 	local l = Instance.new("UIListLayout")
@@ -287,15 +287,18 @@ local function pill(parent, w, order, key, init, onChange)
 	end)
 	return b
 end
-pill(headRight, 58, 1, "pick", true, function(v) pickEnabled = v end)
-pill(headRight, 52, 2, "model", false, function(v) wholeModel = v end)
-local langBtn = pill(headRight, 26, 3, nil, true, nil)
+pill(headRight, 50, 1, "pick", true, function(v) pickEnabled = v end)
+pill(headRight, 46, 2, "model", false, function(v) wholeModel = v end)
+-- โหมดแตะเลือก UI: เปิด = แตะจอแล้วเลือก GuiObject ที่อยู่ตรงนั้น (ปิดการเลือกของ 3D ชั่วคราว) / UI tap-pick mode: taps select the GuiObject under the finger (3D pick is paused)
+genv.X2ZU_UIPICK = false
+pill(headRight, 30, 3, "tapUi", false, function(v) genv.X2ZU_UIPICK = v end)
+local langBtn = pill(headRight, 26, 4, nil, true, nil)
 langBtn.Text = LANG
-local hideBtn = pill(headRight, 22, 4, nil, false, nil)
+local hideBtn = pill(headRight, 22, 5, nil, false, nil)
 hideBtn.Text = "-"
 hideBtn.TextSize = 16
 -- ปุ่มปิดสคริปต์ (ปิด UI และหยุดทำงานทั้งหมด)
-local closeBtn = pill(headRight, 22, 5, nil, false, nil)
+local closeBtn = pill(headRight, 22, 6, nil, false, nil)
 closeBtn.Text = "X"
 closeBtn.TextSize = 13
 closeBtn.TextColor3 = C.danger
@@ -626,7 +629,7 @@ end)
 local quickBar = mk("Frame", {Position = UDim2.new(0, 0, 0, 84), Size = UDim2.new(1, 0, 0, 30), BackgroundColor3 = C.panel, BorderSizePixel = 0}, props)
 local function quickBtn(i, key, color)
 	local b = mk("TextButton", {
-		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new((i - 1) / 4, 6, 0.5, 0), Size = UDim2.new(1 / 4, -10, 0, 24),
+		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new((i - 1) / 5, 6, 0.5, 0), Size = UDim2.new(1 / 5, -10, 0, 24),
 		BackgroundColor3 = color, AutoButtonColor = false, Text = "", Font = FONT_B, TextSize = 11,
 		TextColor3 = C.text, TextScaled = true, BorderSizePixel = 0,
 	}, quickBar)
@@ -1380,6 +1383,7 @@ function setSelected(inst, doReveal, toProps)
 	selClear()
 	if inst then selAdd(inst) end
 	selected = inst
+	box.Adornee = nil -- ล้างของเก่าก่อน (ถ้าตั้งใหม่ไม่ได้ เช่น GuiObject กรอบ 3D จะได้ไม่ค้างที่ชิ้นเดิม) / clear first so a stale box does not stay on the old item
 	pcall(function() box.Adornee = inst end) -- ชิ้นที่ไม่มีตำแหน่ง (เช่น Folder) จะไม่มีกรอบ
 	if inst then
 		ancestryConn = inst.AncestryChanged:Connect(function(_, parent)
@@ -1529,6 +1533,51 @@ local function tpToSelected()
 	root.CFrame = CFrame.new(top)
 	root.AssemblyLinearVelocity = Vector3.zero
 	toast(T("tpDone"))
+end
+
+-- บินไปหาชิ้นที่เลือกแบบนุ่มๆ (แทนวาร์ปทันที): เลื่อน CFrame ทุกเฟรม + easing + ล็อกความเร็วเป็น 0
+-- ไม่ใช้ TweenService กับตัวละครตรงๆ เพราะฟิสิกส์ (แรงโน้มถ่วง) จะสู้จนภาพกระตุก
+-- Smooth fly to the selected item (instead of an instant TP): move CFrame every frame with easing, velocity zeroed.
+-- TweenService on the character itself is avoided because physics (gravity) fights it and jitters.
+do -- ห่อด้วย do...end เพื่อไม่ให้นับ local ระดับบนสุดเพิ่ม (Roblox จำกัด 200) / wrapped so it adds no top-level locals (limit is 200)
+local TWEEN_SPEED = 80 -- studs/วินาที แก้ได้ / studs per second, edit here
+local tweenConn = nil
+local function cancelTween()
+	if tweenConn then tweenConn:Disconnect() tweenConn = nil end
+	local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+	if hum then hum.PlatformStand = false end
+end
+local function tweenToSelected()
+	local t = needSel()
+	if not t then return end
+	if not t:IsA("PVInstance") then toast(T("noPV")) return end
+	local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+	if not root then toast(T("noChar")) return end
+	cancelTween() -- กดใหม่ = ยกเลิกเที่ยวเก่า / pressing again cancels the previous flight
+	local startPos = root.Position
+	local goal = t:GetPivot().Position + Vector3.new(0, sizeOf(t).Y / 2 + 3, 0) -- ยืนเหนือชิ้นที่เลือก 3 studs (เหมือนปุ่มวาร์ป)
+	local duration = math.clamp((goal - startPos).Magnitude / TWEEN_SPEED, 0.4, 10)
+	local hum = LP.Character:FindFirstChildOfClass("Humanoid")
+	if hum then hum.PlatformStand = true end
+	toast(T("tweening"))
+	local elapsed = 0
+	tweenConn = RunService.Heartbeat:Connect(function(dt)
+		local r = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+		if not r then cancelTween() return end
+		elapsed = elapsed + dt
+		local a = math.clamp(elapsed / duration, 0, 1)
+		local e = TweenService:GetValue(a, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+		r.CFrame = CFrame.new(startPos:Lerp(goal, e)) * r.CFrame.Rotation
+		r.AssemblyLinearVelocity = Vector3.zero
+		r.AssemblyAngularVelocity = Vector3.zero
+		if a >= 1 then
+			cancelTween()
+			toast(T("tweenDone"))
+		end
+	end)
+end
+quickBtn(5, "tween", C.tpBtn).Activated:Connect(tweenToSelected)
+conns[#conns + 1] = {Disconnect = cancelTween} -- ให้ cleanup ตอนปิด/รันซ้ำ เรียก cancelTween ให้เอง / cleanup calls cancelTween on close or re-run
 end
 
 local function cloneSelected()
@@ -1686,8 +1735,7 @@ propsAttrBtn.Activated:Connect(addAttr)
 -- เริ่มจากชิ้นที่เลือก ถ้าไม่ได้เลือกจะเริ่มจาก game
 ---------------- Export ต้นไม้ / สคริปต์ (เขียนไฟล์ลงโฟลเดอร์ MiniDex) ----------------
 -- วนทีละนิดแล้ว task.wait() เพื่อไม่ให้จอค้าง
-local function buildTextTree(mode, progress)
-	local root = selected or game
+local function buildTextTree(mode, progress, roots)
 	local withProps = (mode == "props")
 	local out, nodes = {}, 0
 	local maxNodes = 200000
@@ -1723,7 +1771,10 @@ local function buildTextTree(mode, progress)
 			end
 		end
 	end
-	walk(root, 0)
+	for _, root in ipairs(roots) do
+		if nodes >= maxNodes or #out >= maxLines then truncated = true break end
+		walk(root, 0)
+	end
 	if truncated then out[#out + 1] = "... (" .. nodes .. ")" end
 	return table.concat(out, "\n")
 end
@@ -1794,8 +1845,7 @@ local function safeDate()
 	local ok, d = pcall(function() return os.date("%Y-%m-%d %H:%M:%S") end)
 	return (ok and d) or ""
 end
-local function buildScript(progress)
-	local root = selected or game
+local function buildScript(progress, roots)
 	local out, nodes = {}, 0
 	local skipped = false
 	out[#out + 1] = "-- MiNiDex export " .. safeDate()
@@ -1808,7 +1858,6 @@ local function buildScript(progress)
 	out[#out + 1] = "\tfor _,ch in ipairs(t.k)do build(ch,o)end"
 	out[#out + 1] = "\treturn o"
 	out[#out + 1] = "end"
-	out[#out + 1] = "return build({"
 	local function node(inst)
 		if nodes >= SCRIPT_MAX_NODES then skipped = true return nil end
 		nodes = nodes + 1
@@ -1849,15 +1898,19 @@ local function buildScript(progress)
 		parts[#parts + 1] = "k={" .. table.concat(kids, ",") .. "}"
 		return "{" .. table.concat(parts, ",") .. "}"
 	end
-	out[#out + 1] = node(root) or "nil"
-	out[#out + 1] = "}, dest)"
+	-- 1 ชิ้นที่เลือก = 1 บรรทัด build(...) (เดิมห่อด้วย { } เกินมา ทำให้ t.c เป็น nil แล้ว error)
+	-- one build(...) line per selected item (it used to be wrapped in an extra { } so t.c was nil and it errored)
+	for _, root in ipairs(roots) do
+		local n = node(root)
+		if n then out[#out + 1] = "build(" .. n .. ", dest)" end
+	end
 	if skipped then out[#out + 1] = "-- ตัดที่ " .. nodes .. " ชิ้น" end
 	return table.concat(out, "\n")
 end
 
 -- เขียนไฟล์ลงโฟลเดอร์ MiniDex ใน workspace ของ executor
 local EXPORT_DIR = "MiniDex"
-local function saveExport(mode, text)
+local function saveExport(mode, text, roots)
 	if type(writefile) ~= "function" then return nil end
 	if type(makefolder) == "function" then
 		local has = false
@@ -1867,9 +1920,10 @@ local function saveExport(mode, text)
 		end
 		if not has then pcall(makefolder, EXPORT_DIR) end
 	end
-	local root = selected or game
+	local root = roots[1]
 	local base = (root == game) and "game" or tostring(root.Name)
 	base = base:gsub("[^%w_%-%.]", "_")
+	if #roots > 1 then base = base .. "_and" .. (#roots - 1) .. "more" end -- หลายชิ้น: ชื่อไฟล์บอกจำนวน / several items: name shows the count
 	if #base > 40 then base = base:sub(1, 40) end
 	local suffix = (mode == "script") and "_script.lua" or ((mode == "props") and "_props.txt" or "_tree.txt")
 	local path = EXPORT_DIR .. "/" .. base .. suffix
@@ -1899,16 +1953,36 @@ end
 
 showExport = function(mode)
 	if exporting then return end
+	-- รายการที่จะ export = ทุกชิ้นที่เลือกไว้ (เรียงตามที่เลือก) ไม่ได้เลือกอะไรเลย = game ทั้งหมด
+	-- ชิ้นที่อยู่ใต้ชิ้นอื่นที่เลือกไว้แล้วจะข้าม เพราะถูก export รวมอยู่ในชิ้นแม่อยู่แล้ว (กันซ้ำ)
+	-- Export roots = every selected item (in pick order); nothing selected = the whole game.
+	-- Items already inside another selected item are skipped, they are exported with their parent (no duplicates).
+	local function exportRoots()
+		if #selOrder == 0 then return {game} end
+		local roots = {}
+		for _, inst in ipairs(selOrder) do
+			local covered = false
+			local par = inst.Parent
+			while par do
+				if selSet[par] then covered = true break end
+				par = par.Parent
+			end
+			if not covered then roots[#roots + 1] = inst end
+		end
+		return roots
+	end
+
 	exporting = true
 	progFrame.Visible = true
 	progFill.Size = UDim2.new(0, 0, 1, 0)
 	progLabel.Text = string.format(T("expBusy"), 0)
 	tween(progFill, 0.6, {Size = UDim2.new(0.9, 0, 1, 0)})
 	local function progress(n) progLabel.Text = string.format(T("expBusy"), n) end
+	local roots = exportRoots() -- จดรายการตอนกด กันเลือกเปลี่ยนระหว่าง export / snapshot now, selection may change while exporting
 	task.spawn(function()
 		local ok, text, err = pcall(function()
-			if mode == "script" then return buildScript(progress) end
-			return buildTextTree(mode, progress)
+			if mode == "script" then return buildScript(progress, roots) end
+			return buildTextTree(mode, progress, roots)
 		end)
 		exporting = false
 		progFrame.Visible = false
@@ -1917,7 +1991,7 @@ showExport = function(mode)
 			toast(T("expFail"))
 			return
 		end
-		local path = saveExport(mode, text)
+		local path = saveExport(mode, text, roots)
 		if path then
 			toast(string.format(T("expSaved"), path))
 		elseif copyText(text) then
@@ -2258,11 +2332,72 @@ conns[#conns + 1] = UIS.InputEnded:Connect(function(i)
 	if not downPos or not isTap(i) then return end
 	local start = downPos
 	downPos = nil
-	if not pickEnabled then return end
+	if not pickEnabled or genv.X2ZU_UIPICK then return end
 	local now = Vector2.new(i.Position.X, i.Position.Y)
 	if (now - start).Magnitude > 12 then return end
 	pick(now)
 end)
+
+---------------- แตะเลือก UI ในเกม (GuiObject) ----------------
+-- เปิดด้วยปุ่ม "UI" ที่หัวแผง: แตะตรงไหน เลือก UI ชิ้นบนสุดตรงนั้น แตะที่เดิมซ้ำ = ไล่ลงไปชิ้นที่อยู่ข้างใต้ (ทีละชั้น)
+-- ไม่เช็ค gameProcessed เพราะการแตะปุ่มของเกมจะถูกเกมกินไปก่อน แต่เราต้องการเลือกมันนั่นแหละ
+-- Enabled by the "UI" pill in the header: tap selects the top-most UI under the finger; tapping the same spot again
+-- walks down to the next one underneath. gameProcessed is ignored on purpose: game buttons eat the tap but we want to select them.
+do -- ห่อด้วย do...end ไม่ให้นับ local ระดับบนสุดเพิ่ม (Roblox จำกัด 200) / wrapped so it adds no top-level locals (limit is 200)
+	local GuiService = game:GetService("GuiService")
+	local hl = mk("Frame", {BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, ZIndex = 5, Active = false}, gui)
+	stroke(hl, C.accent, 2, 0)
+	local lastPos, lastIdx, lastTime = nil, 0, 0
+	local downAt = nil
+
+	local function insideOurs(obj, p) -- p = พิกัดหน้าจอจริง (รวม inset) / real screen point
+		local a, sz = obj.AbsolutePosition, obj.AbsoluteSize
+		return p.X >= a.X and p.X <= a.X + sz.X and p.Y >= a.Y and p.Y <= a.Y + sz.Y
+	end
+
+	local function pickUI(p)
+		local pg = LP:FindFirstChildOfClass("PlayerGui")
+		if not pg then return end
+		local ok, hits = pcall(function() return pg:GetGuiObjectsAtPosition(p.X, p.Y) end)
+		if not ok or #hits == 0 then toast(T("noUi")) return end
+		if lastPos and (p - lastPos).Magnitude < 8 and os.clock() - lastTime < 4 then
+			lastIdx = lastIdx % #hits + 1 -- แตะที่เดิม: ชิ้นถัดไปข้างล่าง / same spot: next one underneath
+		else
+			lastIdx = 1
+		end
+		lastPos, lastTime = p, os.clock()
+		setSelected(hits[lastIdx], true, true)
+	end
+
+	conns[#conns + 1] = UIS.InputBegan:Connect(function(i)
+		if genv.X2ZU_UIPICK and isTap(i) then downAt = Vector2.new(i.Position.X, i.Position.Y) end
+	end)
+	conns[#conns + 1] = UIS.InputEnded:Connect(function(i)
+		if not downAt or not isTap(i) then return end
+		local start = downAt
+		downAt = nil
+		if not genv.X2ZU_UIPICK then return end
+		local now = Vector2.new(i.Position.X, i.Position.Y)
+		if (now - start).Magnitude > 12 then return end -- ลากอยู่ ไม่ใช่แตะ / a drag, not a tap
+		local screenP = now + GuiService:GetGuiInset() -- gui ของเราใช้ IgnoreGuiInset เลยต้องบวก inset / our gui ignores the inset
+		if insideOurs(dock, screenP) or insideOurs(toggleBtn, screenP) then return end -- แตะแผงตัวเอง ไม่เลือก / ignore taps on our own panel
+		pickUI(now)
+	end)
+
+	-- กรอบฟ้าครอบ UI ที่เลือก (SelectionBox ใช้กับ GuiObject ไม่ได้) / blue outline for the selected UI (SelectionBox cannot adorn a GuiObject)
+	conns[#conns + 1] = RunService.Heartbeat:Connect(function()
+		local g = selected
+		if g and typeof(g) == "Instance" and g:IsA("GuiObject") and g:IsDescendantOf(game) then
+			local a, sz = g.AbsolutePosition, g.AbsoluteSize
+			local inset = GuiService:GetGuiInset()
+			hl.Position = UDim2.fromOffset(a.X, a.Y + inset.Y)
+			hl.Size = UDim2.fromOffset(sz.X, sz.Y)
+			hl.Visible = true
+		else
+			hl.Visible = false
+		end
+	end)
+end
 
 ---------------- ติดตามเกมเปลี่ยน + อัปเดตค่าสด ----------------
 conns[#conns + 1] = game.DescendantAdded:Connect(function(d)
