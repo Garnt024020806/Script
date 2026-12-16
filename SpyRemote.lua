@@ -77,7 +77,7 @@ local setclipboard = setclipboard or toclipboard or set_clipboard or (Clipboard 
     return ErrorPrompt("Attempted to set clipboard: "..(...),true)
 end
 
-local hookmetamethod = hookmetamethod or (makewriteable and makereadonly and getrawmetatable) and function(obj: object, metamethod: string, func: Function)
+local hookmetamethod = hookmetamethod or (makewriteable and makereadonly and getrawmetatable) and function(obj: any, metamethod: string, func: any)
     local old = getrawmetatable(obj)
 
     if hookfunction then
@@ -133,7 +133,7 @@ local function IsCyclicTable(tbl)
     return SearchTable(tbl)
 end
 
-local function deepclone(args: table, copies: table): table
+local function deepclone(args: any, copies: any): any
     local copy = nil
     copies = copies or {}
 
@@ -240,12 +240,16 @@ local Theme = {
     Func   = Color3.fromRGB(167, 139, 250),
 }
 local TOP_H, LEFT_W, FN_H = 30, 150, 130 -- top bar height, log list width, button area height
+local SEARCH_H = 26                       -- ความสูงช่องค้นหาเหนือลิสต์ / height of the search box above the log list
+-- UI state (ต้องประกาศก่อนสร้าง UI ด้านล่าง ไม่งั้นเป็น nil แล้วสคริปต์ล้ม / must be declared before the UI below is built, or it is nil and the script dies)
+--- UI state for the search box / pause toggle (kept in one table to save local slots)
+local Extra = {paused = false, query = "", box = nil}
 local MIN_W, MIN_H = 480, 300            -- smallest window size
 
 -- Thai text, keyed by the English text used in the code. Add new buttons here.
 local TH = {
     ["Copy Code"] = "ก๊อปโค้ด", ["Copy Remote"] = "ก๊อป Remote", ["Run Code"] = "รันโค้ด",
-    ["Get Script"] = "หา Script", ["Function Info"] = "ข้อมูล Func", ["Clr Logs"] = "ล้าง Log",
+    ["Get Script"] = "หา Script", ["Function Info"] = "ข้อมูล Func", ["Clr Logs"] = "ล้าง Log", ["Pause"] = "หยุดจด", ["Run Edited"] = "รันที่แก้",
     ["Exclude (i)"] = "ซ่อน (ตัวนี้)", ["Exclude (n)"] = "ซ่อน (ชื่อ)", ["Clr Blacklist"] = "เลิกซ่อน",
     ["Block (i)"] = "บล็อก (ตัวนี้)", ["Block (n)"] = "บล็อก (ชื่อ)", ["Clr Blocklist"] = "เลิกบล็อก",
     ["Decompile"] = "Decompile", ["Disable Info"] = "เปิดปิด Info", ["Autoblock"] = "กันสแปม",
@@ -271,6 +275,10 @@ local TH = {
     ["Display more remoteinfo"] = "แสดงข้อมูล remote เพิ่ม",
     ["ENABLED"] = "เปิด", ["DISABLED"] = "ปิด",
 
+    ["Search remote..."] = "ค้นหา remote...",
+    ["Pause logging new remotes (the game keeps running normally)"] = "หยุดจด remote ใหม่ชั่วคราว (เกมทำงานปกติ) กดอีกทีเพื่อจดต่อ",
+    ["Run the code currently in the code box (edit the args first, then click)"] = "รันโค้ดที่อยู่ในกล่องโค้ดตอนนี้ (แก้ args ก่อนแล้วกด)",
+    ["Paused"] = "หยุดจดแล้ว", ["Resumed"] = "จดต่อแล้ว",
     ["Copied successfully!"] = "ก๊อปแล้ว", ["Copied!"] = "ก๊อปแล้ว", ["Executing..."] = "กำลังรัน...",
     ["Executed successfully!"] = "รันสำเร็จ", ["Execution error!"] = "รันแล้ว error",
     ["Source not found"] = "ไม่เจอ source", ["Source not found!"] = "ไม่เจอ source", ["Done!"] = "เสร็จแล้ว",
@@ -306,8 +314,11 @@ local SimpleSpy3 = Create("ScreenGui",{ResetOnSpawn = false})
 local Storage = Create("Folder",{})
 local Background = Create("Frame",{Parent = SimpleSpy3,BackgroundTransparency = 1,Position = UDim2.new(0, 120, 0, 40),Size = UDim2.fromOffset(MIN_W, MIN_H)})
 local LeftPanel = Create("Frame",{Parent = Background,BackgroundColor3 = Theme.Side,BorderSizePixel = 0,Position = UDim2.fromOffset(0, TOP_H),Size = UDim2.fromOffset(LEFT_W, MIN_H - TOP_H)})
-local LogList = Create("ScrollingFrame",{Parent = LeftPanel,Active = true,BackgroundTransparency = 1,BorderSizePixel = 0,Position = UDim2.fromOffset(0, 6),Size = UDim2.fromOffset(LEFT_W, MIN_H - TOP_H - 12),CanvasSize = UDim2.new(0, 0, 0, 0),ScrollBarThickness = 4,ScrollBarImageColor3 = Theme.Accent})
+local LogList = Create("ScrollingFrame",{Parent = LeftPanel,Active = true,BackgroundTransparency = 1,BorderSizePixel = 0,Position = UDim2.fromOffset(0, 6 + SEARCH_H),Size = UDim2.fromOffset(LEFT_W, MIN_H - TOP_H - 12 - SEARCH_H),CanvasSize = UDim2.new(0, 0, 0, 0),ScrollBarThickness = 4,ScrollBarImageColor3 = Theme.Accent})
 local UIListLayout = Create("UIListLayout",{Parent = LogList,HorizontalAlignment = Enum.HorizontalAlignment.Center,SortOrder = Enum.SortOrder.LayoutOrder})
+-- ช่องค้นหาชื่อ remote (กรองแถวในลิสต์สด) / search box: filters the rows by remote name as you type
+Extra.box = Round(Create("TextBox",{Name = "Search",Parent = LeftPanel,BackgroundColor3 = Theme.Item,BorderSizePixel = 0,Position = UDim2.fromOffset(6, 5),Size = UDim2.fromOffset(LEFT_W - 12, SEARCH_H - 6),ClearTextOnFocus = false,Font = Enum.Font.Gotham,PlaceholderText = tr("Search remote..."),PlaceholderColor3 = Color3.fromRGB(140, 140, 150),Text = "",TextColor3 = Theme.Text,TextSize = 12,TextXAlignment = Enum.TextXAlignment.Left}))
+Create("UIPadding",{Parent = Extra.box,PaddingLeft = UDim.new(0, 6),PaddingRight = UDim.new(0, 6)})
 local RightPanel = Create("Frame",{Parent = Background,BackgroundColor3 = Theme.Main,BorderSizePixel = 0,Position = UDim2.fromOffset(LEFT_W, TOP_H),Size = UDim2.fromOffset(MIN_W - LEFT_W, MIN_H - TOP_H)})
 local CodeBox = Create("Frame",{Parent = RightPanel,BackgroundColor3 = Theme.Code,BorderSizePixel = 0,Size = UDim2.fromOffset(MIN_W - LEFT_W, MIN_H - TOP_H - FN_H)})
 local ScrollingFrame = Create("ScrollingFrame",{Parent = RightPanel,Active = true,BackgroundTransparency = 1,BorderSizePixel = 0,Position = UDim2.fromOffset(0, MIN_H - TOP_H - FN_H + 6),Size = UDim2.fromOffset(MIN_W - LEFT_W, FN_H - 10),CanvasSize = UDim2.new(0, 0, 0, 0),ScrollBarThickness = 4,ScrollBarImageColor3 = Theme.Accent})
@@ -460,7 +471,7 @@ end
 --- Prevents remote spam from causing lag (clears logs after `getgenv().SIMPLESPYCONFIG_MaxRemotes` or 500 remotes)
 function clean()
     local max = getgenv().SIMPLESPYCONFIG_MaxRemotes
-    if not typeof(max) == "number" and math.floor(max) ~= max then
+    if typeof(max) ~= "number" or math.floor(max) ~= max then -- เดิม `not typeof(max) == "number"` ผิดลำดับ ทำให้ไม่เคย reset เป็น 500 / old form had wrong precedence and never reset to 500
         max = 500
     end
     if #remoteLogs > max then
@@ -482,7 +493,7 @@ function clean()
 end
 
 local function ThreadIsNotDead(thread: thread): boolean
-    return not status(thread) == "dead"
+    return status(thread) ~= "dead" -- เดิม `not status(thread) == "dead"` ผิดลำดับ ได้ false เสมอ / old form was always false
 end
 
 --- Scales the ToolTip to fit containing text
@@ -855,7 +866,7 @@ function maximizeSize(speed)
     TweenService:Create(TopBar, TweenInfo.new(speed), { Size = UDim2.fromOffset(Background.AbsoluteSize.X, TopBar.AbsoluteSize.Y) }):Play()
     TweenService:Create(ScrollingFrame, TweenInfo.new(speed), { Size = UDim2.fromOffset(Background.AbsoluteSize.X - LeftPanel.AbsoluteSize.X, FN_H - 10), Position = UDim2.fromOffset(0, Background.AbsoluteSize.Y - FN_H - TopBar.AbsoluteSize.Y + 6) }):Play()
     TweenService:Create(CodeBox, TweenInfo.new(speed), { Size = UDim2.fromOffset(Background.AbsoluteSize.X - LeftPanel.AbsoluteSize.X, Background.AbsoluteSize.Y - FN_H - TopBar.AbsoluteSize.Y) }):Play()
-    TweenService:Create(LogList, TweenInfo.new(speed), { Size = UDim2.fromOffset(LogList.AbsoluteSize.X, Background.AbsoluteSize.Y - TopBar.AbsoluteSize.Y - 12) }):Play()
+    TweenService:Create(LogList, TweenInfo.new(speed), { Size = UDim2.fromOffset(LogList.AbsoluteSize.X, Background.AbsoluteSize.Y - TopBar.AbsoluteSize.Y - 12 - SEARCH_H) }):Play()
 end
 
 --- Adjusts the ui elements to close the side
@@ -868,7 +879,7 @@ function minimizeSize(speed)
     TweenService:Create(TopBar, TweenInfo.new(speed), { Size = UDim2.fromOffset(LeftPanel.AbsoluteSize.X, TopBar.AbsoluteSize.Y) }):Play()
     TweenService:Create(ScrollingFrame, TweenInfo.new(speed), { Size = UDim2.fromOffset(0, FN_H - 10), Position = UDim2.fromOffset(0, Background.AbsoluteSize.Y - FN_H - TopBar.AbsoluteSize.Y + 6) }):Play()
     TweenService:Create(CodeBox, TweenInfo.new(speed), { Size = UDim2.fromOffset(0, Background.AbsoluteSize.Y - FN_H - TopBar.AbsoluteSize.Y) }):Play()
-    TweenService:Create(LogList, TweenInfo.new(speed), { Size = UDim2.fromOffset(LogList.AbsoluteSize.X, Background.AbsoluteSize.Y - TopBar.AbsoluteSize.Y - 12) }):Play()
+    TweenService:Create(LogList, TweenInfo.new(speed), { Size = UDim2.fromOffset(LogList.AbsoluteSize.X, Background.AbsoluteSize.Y - TopBar.AbsoluteSize.Y - 12 - SEARCH_H) }):Play()
 end
 
 --- Ensures size is within screensize limitations
@@ -1071,6 +1082,31 @@ end
 --- Merge repeated calls (same remote + method + args) into one row with an X<count> badge
 local repeatIndex = {} -- signature -> log
 
+--- ซ่อน/โชว์แถวตามช่องค้นหา + แถวที่ถูก Exclude / show or hide rows by the search text and the Excluded flag
+function applyLogFilter()
+    local q = Extra.query
+    for _, log in next, logs do
+        local show = not log.Excluded
+        if show and q ~= "" then
+            show = tostring(log.Name or ""):lower():find(q, 1, true) ~= nil
+        end
+        if log.Log then log.Log.Visible = show end
+    end
+    updateRemoteCanvas()
+end
+
+--- ซ่อนแถวที่เข้าเงื่อนไขทันที (ใช้ตอนกด Exclude) / hide matching rows right away (used by Exclude)
+function hideLogsWhere(pred)
+    for _, log in next, logs do
+        if not log.Excluded and pred(log) then log.Excluded = true end
+    end
+    if selected and selected.Excluded then
+        selected = nil
+        if codebox then codebox:setRaw("") end
+    end
+    applyLogFilter()
+end
+
 --- ทำ signature ของ args แบบเบาๆ (จำกัดความลึกกันค้าง) / cheap args signature (depth-limited so it cannot hang)
 local function argSig(v, depth)
     depth = depth or 0
@@ -1108,6 +1144,7 @@ end
 --- @param function_info string
 --- @param blocked any
 function newRemote(type, data)
+    if Extra.paused then return end -- กด Pause อยู่: ไม่จดอันใหม่ / paused: do not log new calls
     if layoutOrderNum < 1 then layoutOrderNum = 999999999 end
     local remote = data.remote
     local callingscript = data.callingscript
@@ -1142,19 +1179,22 @@ function newRemote(type, data)
         Button = Button,
         Badge = Badge,
         Count = 1,
-        Blocked = data.blocked,
+        Blocked = data.blocked or data.blockcheck, -- hook ส่งมาชื่อ blockcheck / the hook passes it as blockcheck
         Source = callingscript,
         returnvalue = data.returnvalue,
         GenScript = "-- Generating, please wait...\n-- (If this message persists, the remote args are likely extremely long)"
     }
 
     logs[#logs + 1] = log
+    if Extra.query ~= "" and not tostring(log.Name or ""):lower():find(Extra.query, 1, true) then
+        RemoteTemplate.Visible = false -- ไม่ตรงกับคำค้น / does not match the current search
+    end
     if sig then repeatIndex[sig] = log end
     local connect = Button.MouseButton1Click:Connect(function()
         logthread(running())
         eventSelect(RemoteTemplate)
         log.GenScript = genScript(log.Remote, log.args)
-        if blocked then
+        if log.Blocked then
             log.GenScript = "-- THIS REMOTE WAS PREVENTED FROM FIRING TO THE SERVER BY SIMPLESPY\n\n" .. log.GenScript
         end
         if selected == log and RemoteTemplate then
@@ -1431,7 +1471,7 @@ function v2v(t)
     return ret
 end
 
-function tabletostring(tbl: table,format: boolean)
+function tabletostring(tbl: any,format: boolean)
     
 end
 
@@ -1664,7 +1704,7 @@ end
 
 --- Adds \'s to the text as a replacement to whitespace chars and other things because string.format can't yayeet
 
-local function isFinished(coroutines: table)
+local function isFinished(coroutines: {any})
     for _, v in next, coroutines do
         if status(v) == "running" then
             return false
@@ -2077,6 +2117,16 @@ if not getgenv().SimpleSpyExecuted then
             ErrorPrompt("Simple Spy V3 will not function to it's fullest capablity due to your executor not supporting hookmetamethod.",true)
         end
         codebox = Highlight.new(CodeBox)
+        -- ให้พิมพ์แก้โค้ดในกล่องได้ (ใช้กับปุ่ม Run Edited) / make the box editable for "Run Edited"
+        pcall(function()
+            for _, d in ipairs(CodeBox:GetDescendants()) do
+                if d:IsA("TextBox") then d.TextEditable = true d.ClearTextOnFocus = false end
+            end
+        end)
+        Extra.box:GetPropertyChangedSignal("Text"):Connect(function()
+            Extra.query = Extra.box.Text:lower()
+            applyLogFilter()
+        end)
         logthread(spawn(function()
             local suc,err = pcall(game.HttpGet,game,"https://raw.githubusercontent.com/78n/SimpleSpy/main/UpdateLog.lua")
             codebox:setRaw((suc and err) or "")
@@ -2115,6 +2165,7 @@ if not getgenv().SimpleSpyExecuted then
             for _, entry in next, buttonLabels do
                 entry[1].Text = tr(entry[2])
             end
+            Extra.box.PlaceholderText = tr("Search remote...")
             makeToolTip(false)
         end)
         table.insert(connections, UserInputService.InputBegan:Connect(backgroundUserInput))
@@ -2221,6 +2272,28 @@ newButton("Run Code",
     end
 )
 
+-- รันโค้ดที่อยู่ในกล่องโค้ดตอนนี้ (แก้ args ในสคริปต์ที่ gen ให้ก่อน แล้วกดปุ่มนี้)
+-- ส่วน "Run Code" เดิมจะยิง remote ด้วย args ต้นฉบับเสมอ ไม่สนสิ่งที่แก้
+-- Runs whatever is in the code box now (edit the generated args, then click). The old "Run Code" always re-fires the ORIGINAL args.
+newButton(
+    "Run Edited",
+    function() return "Run the code currently in the code box (edit the args first, then click)" end,
+    function()
+        local fn, err = loadstring(codebox:getString())
+        if not fn then
+            TextLabel.Text = ("Execution error!\n%s"):format(tostring(err))
+            return
+        end
+        TextLabel.Text = "Executing..."
+        xpcall(function()
+            fn()
+            TextLabel.Text = "Executed successfully!"
+        end, function(e)
+            TextLabel.Text = ("Execution error!\n%s"):format(tostring(e))
+        end)
+    end
+)
+
 --- Gets the calling script (not super reliable but w/e)
 newButton(
     "Get Script",
@@ -2316,6 +2389,17 @@ newButton(
     end
 )
 
+--- หยุด/จดต่อ: ปุ่มเป็นสี accent ตอนหยุดอยู่ / toggles logging, the button is tinted while paused
+newButton(
+    "Pause",
+    function() return "Pause logging new remotes (the game keeps running normally)" end,
+    function(tpl)
+        Extra.paused = not Extra.paused
+        tpl.Button.BackgroundColor3 = Extra.paused and Theme.Accent or Theme.Item
+        TextLabel.Text = Extra.paused and "Paused" or "Resumed"
+    end
+)
+
 --- Excludes the selected.Log Remote from the RemoteSpy
 newButton(
     "Exclude (i)",
@@ -2323,6 +2407,8 @@ newButton(
     function()
         if selected then
             blacklist[OldDebugId(selected.Remote)] = true
+            local r = selected.Remote
+            hideLogsWhere(function(l) return l.Remote == r end)
             TextLabel.Text = "Excluded!"
         end
     end
@@ -2335,6 +2421,8 @@ newButton(
     function()
         if selected then
             blacklist[selected.Name] = true
+            local nm = selected.Name
+            hideLogsWhere(function(l) return l.Name == nm end)
             TextLabel.Text = "Excluded!"
         end
     end
@@ -2345,6 +2433,8 @@ newButton("Clr Blacklist",
 function() return "Click to clear the blacklist.\nExcluding a remote makes SimpleSpy ignore it, but it will continue to be usable." end,
 function()
     blacklist = {}
+    for _, log in next, logs do log.Excluded = nil end -- แถวที่ซ่อนไว้กลับมาโชว์ / hidden rows come back
+    applyLogFilter()
     TextLabel.Text = "Blacklist cleared!"
 end)
 
