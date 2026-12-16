@@ -4,7 +4,8 @@
   - แตะ/คลิกของในเกม -> กรอบสีฟ้า + เปิดต้นไม้ไปที่ชิ้นนั้นให้เอง
   - ปุ่ม: วาร์ปไปหา / Clone / คัดลอก Path / ลบ / ล้างการเลือก / รีเฟรช
   - Export ต้นไม้ 2 แบบ: ชื่ออย่างเดียว / ชื่อ + property (เขียนไฟล์ลงโฟลเดอร์ MiniDex)
-  - ค้นหา: ชื่อ | class:Part | isa:BasePart | regex:^Ore  (คั่นหลายคำด้วย |)
+  - ค้นหา: ชื่อ | class:Part | isa:BasePart | regex:^Ore | prop:Material=Slate | prop:Transparency>0.5 | attr:Ore=Iron | attr:Ore  (คั่นหลายคำด้วย |)
+  - ดูค่า (Watch): กดปุ่ม Watch ที่หัว Properties เลือก property แล้วดูล็อกว่าเปลี่ยนจาก->เป็นอะไรตอนไหน / ปุ่ม Code = ก๊อปเป็น local x = game...
   - มือถือ: จอเตี้ยจะเปลี่ยนเป็นโหมดแท็บ (Explorer / Properties) ปัดสลับได้
   - ปุ่ม DEX ลอยข้างแผง กดเพื่อซ่อน/แสดง
   - Properties โหลดรายชื่อจาก Roblox API dump ครั้งแรกครั้งเดียวแล้วเก็บแคชใน workspace
@@ -40,7 +41,7 @@ local TXT = {
 	TH = {
 		pick = "แตะเลือก", model = "ทั้งก้อน",
 		tabExp = "Explorer", tabProps = "Properties",
-		expTitle = "EXPLORER", search = "ค้นหา  (ชื่อ | class:Part | isa:BasePart)",
+		expTitle = "EXPLORER", search = "ค้นหา  (ชื่อ | class:Part | prop:Material=Slate)",
 		nosel = "ยังไม่ได้เลือกอะไร", propsEmpty = "แตะของในเกม หรือเลือกใน Explorer\nเพื่อดู Properties",
 		tp = "วาร์ป", clone = "โคลน", path = "Path", del = "ลบ", clear = "ล้าง", refresh = "รีเฟรช",
 		confirmDel = "ลบ \"%s\" ออกจากเกม?\n(ลบเฉพาะฝั่งเรา เซิร์ฟเวอร์ไม่รู้)",
@@ -59,13 +60,15 @@ local TXT = {
 		undo = "คืน", undone = "กู้คืนแล้ว", nothingUndo = "ไม่มีอะไรให้กู้",
 		selectedN = "%d ชิ้น", confirmDelN = "ลบ %d ชิ้นที่เลือก?",
 		attrs = "แอตทริบิวต์", addAttr = "เพิ่ม Attr", attrName = "ชื่อ", attrValue = "ค่า", save = "บันทึก",
-		anchor = "Anchor", trp = "โปร่ง", freeze = "Freeze", focus = "โฟกัส", focused = "โฟกัสกล้องแล้ว", tween = "บินไป", tapUi = "UI", noUi = "ไม่เจอ UI ตรงนี้", tweening = "กำลังบินไปหา...", tweenDone = "ถึงแล้ว",
+		anchor = "Anchor", trp = "โปร่ง", freeze = "Freeze", focus = "โฟกัส", focused = "โฟกัสกล้องแล้ว", tween = "บินไป",
+		watch = "ดูค่า", codeCopy = "Code", watchTitle = "ดูค่าที่เปลี่ยน (เลือก property ที่จะจับตา)", watchLog = "📋 ดูล็อก (%d)",
+		watchStop = "✖ เลิกดูทั้งหมด", watchOn = "กำลังดู %s", watchOff = "เลิกดู %s", watchEmpty = "ยังไม่มีค่าที่เปลี่ยน", watchCopy = "ก๊อปล็อก", tapUi = "UI", noUi = "ไม่เจอ UI ตรงนี้", tweening = "กำลังบินไปหา...", tweenDone = "ถึงแล้ว",
 		propsSearch = "ค้นหา property", multiHint = "กดค้างเพื่อเลือกหลายชิ้น",
 	},
 	EN = {
 		pick = "Tap pick", model = "Model",
 		tabExp = "Explorer", tabProps = "Properties",
-		expTitle = "EXPLORER", search = "Search  (name | class:Part | isa:BasePart)",
+		expTitle = "EXPLORER", search = "Search  (name | class:Part | prop:Material=Slate)",
 		nosel = "Nothing selected", propsEmpty = "Tap something in the game or pick one\nin Explorer to see its Properties",
 		tp = "TP", clone = "Clone", path = "Path", del = "Delete", clear = "Clear", refresh = "Refresh",
 		confirmDel = "Delete \"%s\" from the game?\n(Client-side only, the server won't know)",
@@ -84,7 +87,9 @@ local TXT = {
 		undo = "Undo", undone = "Restored", nothingUndo = "Nothing to undo",
 		selectedN = "%d items", confirmDelN = "Delete %d selected items?",
 		attrs = "Attributes", addAttr = "Add Attr", attrName = "Name", attrValue = "Value", save = "Save",
-		anchor = "Anchor", trp = "Transp", freeze = "Freeze", focus = "Focus", focused = "Camera focused", tween = "Tween", tapUi = "UI", noUi = "No UI there", tweening = "Flying to it...", tweenDone = "Arrived",
+		anchor = "Anchor", trp = "Transp", freeze = "Freeze", focus = "Focus", focused = "Camera focused", tween = "Tween",
+		watch = "Watch", codeCopy = "Code", watchTitle = "Watch changes (pick a property to track)", watchLog = "📋 View log (%d)",
+		watchStop = "✖ Stop all watches", watchOn = "Watching %s", watchOff = "Stopped %s", watchEmpty = "No changes yet", watchCopy = "Copy log", tapUi = "UI", noUi = "No UI there", tweening = "Flying to it...", tweenDone = "Arrived",
 		propsSearch = "Search property", multiHint = "Long-press to select many",
 	},
 }
@@ -471,7 +476,7 @@ local function makeTreeRow(parent)
 		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 0), BackgroundTransparency = 1, Font = FONT, TextSize = 11,
 		TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd, Text = "",
 	}, root)
-	local row = {root = root, bar = bar, arrow = arrow, icon = icon, iconTxt = iconTxt, nameL = nameL, subL = subL}
+	local row = {root = root, bar = bar, arrow = arrow, icon = icon, iconTxt = iconTxt, nameL = nameL, subL = subL, sel = false}
 	root.MouseEnter:Connect(function()
 		if not row.sel then tween(root, 0.1, {BackgroundTransparency = 0.6}) end
 	end)
@@ -821,7 +826,7 @@ local root = mk("TextButton", {Size = UDim2.new(1, -6, 0, PROP_ROW), BackgroundC
 	stroke(swatch, C.border, 1, 0)
 
 	local row = {root = root, catBtn = catBtn, catArrow = catArrow, catLabel = catLabel, nameL = nameL, holder = holder,
-		valBox = valBox, valBtn = valBtn, track = track, knob = knob, swatch = swatch}
+		valBox = valBox, valBtn = valBtn, track = track, knob = knob, swatch = swatch, item = false}
 
 	-- คลิกขวาที่แถว = คัดลอกค่า
 	root.MouseButton2Click:Connect(function()
@@ -1209,6 +1214,33 @@ local function parseSearch(text)
 				checks[#checks + 1] = function(o)
 					local ok, r = pcall(o.IsA, o, val)
 					return ok and r
+				end
+			elseif key == "prop" or key == "attr" then
+				-- prop:Material=Slate | prop:Transparency>0.5 | attr:Ore=Iron | attr:Ore (แค่มีค่านี้) / attr:Ore alone = just exists
+				-- เทียบตัวเลขด้วย = > < ส่วนค่าอื่นเทียบเป็นข้อความ (ไม่สนตัวพิมพ์ใหญ่เล็ก, Enum เทียบชื่อท้ายได้)
+				-- numbers compare with = > <, everything else compares as text (case-insensitive, Enum matches its last name)
+				local name, op, rhs = val:match("^([%w_]+)%s*([=<>])%s*(.+)$")
+				if not name then name = val:match("^([%w_]+)$") end
+				if name then
+					local isAttr = (key == "attr")
+					local want = rhs and rhs:lower()
+					local wantNum = rhs and tonumber(rhs)
+					checks[#checks + 1] = function(o)
+						local ok, v
+						if isAttr then ok, v = pcall(o.GetAttribute, o, name) else ok, v = pcall(function() return o[name] end) end
+						if not ok or v == nil then return false end
+						if not op then return true end
+						if type(v) == "number" and wantNum then
+							if op == "=" then return math.abs(v - wantNum) < 1e-6 end
+							if op == ">" then return v > wantNum end
+							return v < wantNum
+						end
+						if op ~= "=" then return false end
+						local okF, txt = pcall(fmt, v)
+						if okF and tostring(txt):lower() == want then return true end
+						local s2 = tostring(v):lower()
+						return s2 == want or s2:match("([^%.]+)$") == want
+					end
 				end
 			elseif key == "regex" or key == "re" then
 				checks[#checks + 1] = function(o)
@@ -2341,6 +2373,189 @@ conns[#conns + 1] = UIS.InputEnded:Connect(function(i)
 	if (now - start).Magnitude > 12 then return end
 	pick(now)
 end)
+
+---------------- Watch property + Copy as code ----------------
+-- Watch: กดปุ่ม Watch ที่หัว Properties -> เลือก property ของชิ้นที่เลือก -> ทุกครั้งที่ค่าเปลี่ยน จะจดเวลา + ค่าเก่า -> ค่าใหม่ ลงล็อก
+--        กดปุ่ม Watch อีกทีแล้วเลือก "ดูล็อก" เพื่ออ่าน (เปิดค้างไว้ได้ ล็อกขยับสด)
+-- Code:  ก๊อปชิ้นที่เลือกเป็น `local ชื่อ = game:GetService(...)...` พร้อมวางในสคริปต์ (เลือกหลายชิ้น = หลายบรรทัด)
+-- Watch: tap Watch in the Properties header, pick a property of the selected item; every change is logged with time and old -> new.
+--        Tap Watch again and choose "View log" to read it (can stay open, updates live).
+-- Code:  copies the selection as `local name = game:GetService(...)...`, one line per selected item.
+do -- ห่อด้วย do...end ไม่ให้นับ local ระดับบนสุดเพิ่ม (Roblox จำกัด 200) / wrapped so it adds no top-level locals (limit is 200)
+	local WATCH_MAX_LOG = 300   -- เก็บล็อกล่าสุดกี่บรรทัด / max log lines kept
+	local WATCH_MAX_RATE = 20   -- ค่าที่เปลี่ยนถี่เกินนี้ต่อวินาทีจะข้าม (กันล็อกท่วม) / changes per second before a watch is throttled
+	local watches = {}          -- watches[inst][prop] = {conn, last, n, t0}
+	local watchLog = {}
+	local liveLabel, liveScroll = nil, nil
+
+	local function addLog(text)
+		watchLog[#watchLog + 1] = os.date("%H:%M:%S") .. "  " .. text
+		if #watchLog > WATCH_MAX_LOG then table.remove(watchLog, 1) end
+		if liveLabel and liveLabel.Parent and modal.Visible then
+			liveLabel.Text = table.concat(watchLog, "\n")
+			if liveScroll then liveScroll.CanvasPosition = Vector2.new(0, liveScroll.AbsoluteCanvasSize.Y) end
+		end
+	end
+
+	local function countWatches()
+		local n = 0
+		for _, byInst in pairs(watches) do
+			for _ in pairs(byInst) do n = n + 1 end
+		end
+		return n
+	end
+
+	local function stopAll()
+		for _, byInst in pairs(watches) do
+			for _, w in pairs(byInst) do pcall(function() w.conn:Disconnect() end) end
+		end
+		watches = {}
+	end
+
+	local function stopWatch(inst, prop)
+		local byInst = watches[inst]
+		local w = byInst and byInst[prop]
+		if w then
+			pcall(function() w.conn:Disconnect() end)
+			byInst[prop] = nil
+		end
+	end
+
+	local function startWatch(inst, prop)
+		local ok, cur = pcall(function() return inst[prop] end)
+		if not ok then return false end
+		local w = {last = fmt(cur), n = 0, t0 = os.clock()}
+		local okC, conn = pcall(function()
+			return inst:GetPropertyChangedSignal(prop):Connect(function()
+				local okV, v = pcall(function() return inst[prop] end)
+				if not okV then return end
+				local now = os.clock()
+				if now - w.t0 >= 1 then w.t0, w.n = now, 0 end
+				w.n = w.n + 1
+				local new = fmt(v)
+				if new == w.last then return end
+				if w.n <= WATCH_MAX_RATE then
+					addLog(inst.Name .. "." .. prop .. ":  " .. w.last .. "  ->  " .. new)
+				elseif w.n == WATCH_MAX_RATE + 1 then
+					addLog(inst.Name .. "." .. prop .. ":  (>" .. WATCH_MAX_RATE .. "/s, skipping)")
+				end
+				w.last = new
+			end)
+		end)
+		if not okC then return false end
+		w.conn = conn
+		watches[inst] = watches[inst] or {}
+		watches[inst][prop] = w
+		return true
+	end
+
+	local function openWatchLog()
+		openModal(math.min(300, dockW - 20), math.max(200, math.min(380, dock.AbsoluteSize.Y - 60)), function(c)
+			mk("TextLabel", {Position = UDim2.new(0, 14, 0, 8), Size = UDim2.new(1, -28, 0, 24), BackgroundTransparency = 1, Text = T("watchTitle"), Font = FONT_B,
+				TextSize = 13, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 42}, c)
+			liveScroll = mk("ScrollingFrame", {Position = UDim2.new(0, 8, 0, 36), Size = UDim2.new(1, -16, 1, -92), BackgroundColor3 = C.panel, BackgroundTransparency = 0.3,
+				BorderSizePixel = 0, ScrollBarThickness = 3, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, ZIndex = 42}, c)
+			corner(liveScroll, 8)
+			liveLabel = mk("TextLabel", {Size = UDim2.new(1, -8, 0, 0), Position = UDim2.new(0, 4, 0, 2), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+				Text = (#watchLog > 0) and table.concat(watchLog, "\n") or T("watchEmpty"), Font = FONT, TextSize = 12, TextColor3 = C.text, TextWrapped = true,
+				TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 43}, liveScroll)
+			local function foot(xScale, xOff, key, color, cb)
+				local b = mk("TextButton", {Position = UDim2.new(xScale, xOff, 1, -48), Size = UDim2.new(0.5, -20, 0, 36), BackgroundColor3 = color, Text = T(key), Font = FONT_B,
+					TextSize = 13, TextColor3 = C.text, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 42}, c)
+				corner(b, 10)
+				b.Activated:Connect(cb)
+			end
+			foot(0, 14, "watchCopy", C.hover, function()
+				if #watchLog == 0 then return end
+				if copyText(table.concat(watchLog, "\n")) then toast(T("copied")) else toast(T("noClip")) end
+			end)
+			foot(0.5, 6, "clear", C.hover, function()
+				watchLog = {}
+				liveLabel.Text = T("watchEmpty")
+			end)
+			task.defer(function()
+				if liveScroll and liveScroll.Parent then liveScroll.CanvasPosition = Vector2.new(0, liveScroll.AbsoluteCanvasSize.Y) end
+			end)
+		end)
+	end
+
+	local function openWatchMenu()
+		local inst = selected
+		local opts = {{label = string.format(T("watchLog"), #watchLog), value = "__log"}}
+		if countWatches() > 0 then opts[#opts + 1] = {label = T("watchStop"), value = "__stop"} end
+		if inst then
+			local names = {}
+			for _, p in ipairs(collectProps(inst)) do
+				if pcall(function() return inst[p[1]] end) then names[#names + 1] = p[1] end
+			end
+			table.sort(names)
+			for _, n in ipairs(names) do
+				local on = watches[inst] and watches[inst][n]
+				opts[#opts + 1] = {label = (on and "● " or "") .. n, value = n}
+			end
+		end
+		openPicker(T("watchTitle"), opts, nil, function(opt)
+			if opt.value == "__log" then openWatchLog()
+			elseif opt.value == "__stop" then stopAll() toast(string.format(T("watchOff"), "*"))
+			elseif inst then
+				if watches[inst] and watches[inst][opt.value] then
+					stopWatch(inst, opt.value)
+					toast(string.format(T("watchOff"), opt.value))
+				elseif startWatch(inst, opt.value) then
+					toast(string.format(T("watchOn"), opt.value))
+				end
+			end
+		end)
+	end
+
+	-- Copy as code
+	local RESERVED = {["and"] = 1, ["break"] = 1, ["do"] = 1, ["else"] = 1, ["elseif"] = 1, ["end"] = 1, ["false"] = 1, ["for"] = 1,
+		["function"] = 1, ["if"] = 1, ["in"] = 1, ["local"] = 1, ["nil"] = 1, ["not"] = 1, ["or"] = 1, ["repeat"] = 1,
+		["return"] = 1, ["then"] = 1, ["true"] = 1, ["until"] = 1, ["while"] = 1, ["game"] = 1, ["workspace"] = 1}
+	local function codeOf(list)
+		local used, lines = {}, {}
+		for _, inst in ipairs(list) do
+			local base = tostring(inst.Name):gsub("[^%w_]", "_")
+			if base == "" or base:match("^%d") then base = "_" .. base end
+			base = base:sub(1, 1):lower() .. base:sub(2)
+			if RESERVED[base] then base = base .. "Obj" end
+			local name, n = base, 1
+			while used[name] do n = n + 1 name = base .. n end -- ชื่อซ้ำ: ต่อเลข / duplicate names get a number
+			used[name] = true
+			lines[#lines + 1] = "local " .. name .. " = " .. pathOf(inst)
+		end
+		return table.concat(lines, "\n")
+	end
+	local function copyAsCode()
+		local list = (#selOrder > 0) and selOrder or (selected and {selected}) or {}
+		if #list == 0 then toast(T("needSel")) return end
+		if copyText(codeOf(list)) then toast(T("copied")) else toast(T("noClip")) end
+	end
+
+	-- ปุ่มเล็กบนแถวชื่อของ Properties (Watch เห็นตลอด / Code เห็นเมื่อมีชิ้นที่เลือก ผูกกับปุ่ม Path)
+	-- small buttons on the name row (Watch is always shown, Code follows the Path button's visibility)
+	propsName.Size = UDim2.new(1, -130, 0, 22)
+	local function smallBtn(x, key, followsPath, cb)
+		local b = mk("TextButton", {
+			AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, x, 0, 5), Size = UDim2.fromOffset(50, 18),
+			BackgroundColor3 = C.hover, BackgroundTransparency = 0.35, AutoButtonColor = false, Font = FONT_B, TextSize = 11,
+			TextColor3 = C.accent, Text = "", BorderSizePixel = 0, Visible = (not followsPath) or propsPathBtn.Visible,
+		}, propsHead)
+		corner(b, 6)
+		bind(b, "Text", key)
+		b.MouseEnter:Connect(function() tween(b, 0.12, {BackgroundColor3 = C.accent, TextColor3 = Color3.new(1, 1, 1)}) end)
+		b.MouseLeave:Connect(function() tween(b, 0.15, {BackgroundColor3 = C.hover, TextColor3 = C.accent}) end)
+		b.Activated:Connect(cb)
+		if followsPath then
+			propsPathBtn:GetPropertyChangedSignal("Visible"):Connect(function() b.Visible = propsPathBtn.Visible end)
+		end
+		return b
+	end
+	smallBtn(-12, "watch", false, openWatchMenu)
+	smallBtn(-66, "codeCopy", true, copyAsCode)
+
+	conns[#conns + 1] = {Disconnect = stopAll} -- ปิดสคริปต์ = เลิก watch ทั้งหมด / closing the script drops every watch
+end
 
 ---------------- แตะเลือก UI ในเกม (GuiObject) ----------------
 -- เปิดด้วยปุ่ม "UI" ที่หัวแผง: แตะตรงไหน เลือก UI ชิ้นบนสุดตรงนั้น แตะที่เดิมซ้ำ = ไล่ลงไปชิ้นที่อยู่ข้างใต้ (ทีละชั้น)
