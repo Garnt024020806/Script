@@ -240,11 +240,13 @@ local Theme = {
     Func   = Color3.fromRGB(167, 139, 250),
 }
 local TOP_H, LEFT_W, FN_H = 30, 150, 130 -- top bar height, log list width, button area height
-local SEARCH_H = 26                       -- ความสูงช่องค้นหาเหนือลิสต์ / height of the search box above the log list
+local SEARCH_H = 52                       -- ความสูงช่องค้นหาเหนือลิสต์ / height of the search box above the log list
 -- UI state (ต้องประกาศก่อนสร้าง UI ด้านล่าง ไม่งั้นเป็น nil แล้วสคริปต์ล้ม / must be declared before the UI below is built, or it is nil and the script dies)
 --- UI state for the search box / pause toggle (kept in one table to save local slots)
 local Extra = {
     paused = false, query = "", box = nil,
+    view = "all",                    -- แท็บที่เปิดอยู่: all / out (เรายิงออก) / in (เกมยิงมาหาเรา) / current tab
+    cnt = {out = 0, ["in"] = 0}, tabs = {}, -- จำนวนครั้งของแต่ละหมู่ + ปุ่มแท็บ / call counts per group + the tab buttons
     pins = {},                       -- ปักหมุด: pins[remote] = true / pinned remotes
     recording = false, rec = {},     -- อัดสคริปต์ / script recorder
     logReturns = true,               -- จับค่าที่ server ตอบกลับ / capture RemoteFunction return values
@@ -255,7 +257,7 @@ local MIN_W, MIN_H = 480, 300            -- smallest window size
 -- Thai text, keyed by the English text used in the code. Add new buttons here.
 local TH = {
     ["Copy Code"] = "ก๊อปโค้ด", ["Copy Remote"] = "ก๊อป Remote", ["Run Code"] = "รันโค้ด",
-    ["Get Script"] = "หา Script", ["Function Info"] = "ข้อมูล Func", ["Clr Logs"] = "ล้าง Log", ["Pause"] = "หยุดจด", ["Pin"] = "ปักหมุด", ["Stats"] = "สถิติ", ["Record"] = "อัดสคริปต์", ["Save Log"] = "บันทึก Log",
+    ["Get Script"] = "หา Script", ["Function Info"] = "ข้อมูล Func", ["Clr Logs"] = "ล้าง Log", ["Pause"] = "หยุดจด", ["All"] = "รวม", ["Out"] = "ออก", ["In"] = "เข้า", ["Pin"] = "ปักหมุด", ["Stats"] = "สถิติ", ["Record"] = "อัดสคริปต์", ["Save Log"] = "บันทึก Log",
     ["Incoming"] = "รับจาก Server", ["Returns"] = "ค่าตอบกลับ", ["Run Edited"] = "รันที่แก้",
     ["Exclude (i)"] = "ซ่อน (ตัวนี้)", ["Exclude (n)"] = "ซ่อน (ชื่อ)", ["Clr Blacklist"] = "เลิกซ่อน",
     ["Block (i)"] = "บล็อก (ตัวนี้)", ["Block (n)"] = "บล็อก (ชื่อ)", ["Clr Blocklist"] = "เลิกบล็อก",
@@ -334,8 +336,18 @@ local LeftPanel = Create("Frame",{Parent = Background,BackgroundColor3 = Theme.S
 local LogList = Create("ScrollingFrame",{Parent = LeftPanel,Active = true,BackgroundTransparency = 1,BorderSizePixel = 0,Position = UDim2.fromOffset(0, 6 + SEARCH_H),Size = UDim2.fromOffset(LEFT_W, MIN_H - TOP_H - 12 - SEARCH_H),CanvasSize = UDim2.new(0, 0, 0, 0),ScrollBarThickness = 4,ScrollBarImageColor3 = Theme.Accent})
 local UIListLayout = Create("UIListLayout",{Parent = LogList,HorizontalAlignment = Enum.HorizontalAlignment.Center,SortOrder = Enum.SortOrder.LayoutOrder})
 -- ช่องค้นหาชื่อ remote (กรองแถวในลิสต์สด) / search box: filters the rows by remote name as you type
-Extra.box = Round(Create("TextBox",{Name = "Search",Parent = LeftPanel,BackgroundColor3 = Theme.Item,BorderSizePixel = 0,Position = UDim2.fromOffset(6, 5),Size = UDim2.fromOffset(LEFT_W - 12, SEARCH_H - 6),ClearTextOnFocus = false,Font = Enum.Font.Gotham,PlaceholderText = tr("Search remote..."),PlaceholderColor3 = Color3.fromRGB(140, 140, 150),Text = "",TextColor3 = Theme.Text,TextSize = 12,TextXAlignment = Enum.TextXAlignment.Left}))
+Extra.box = Round(Create("TextBox",{Name = "Search",Parent = LeftPanel,BackgroundColor3 = Theme.Item,BorderSizePixel = 0,Position = UDim2.fromOffset(6, 4),Size = UDim2.fromOffset(LEFT_W - 12, 20),ClearTextOnFocus = false,Font = Enum.Font.Gotham,PlaceholderText = tr("Search remote..."),PlaceholderColor3 = Color3.fromRGB(140, 140, 150),Text = "",TextColor3 = Theme.Text,TextSize = 12,TextXAlignment = Enum.TextXAlignment.Left}))
 Create("UIPadding",{Parent = Extra.box,PaddingLeft = UDim.new(0, 6),PaddingRight = UDim.new(0, 6)})
+-- แท็บแยกหมู่: รวม / ออก (เรายิงไปหา server) / เข้า (เกมยิงมาหาเรา) / tabs: All / Out (we fire) / In (the game fires at us)
+for i, key in ipairs({"all", "out", "in"}) do
+    local tab = Round(Create("TextButton",{Name = "Tab_" .. key,Parent = LeftPanel,BackgroundColor3 = Theme.Item,BorderSizePixel = 0,Position = UDim2.fromOffset(6 + (i - 1) * 46, 28),Size = UDim2.fromOffset(43, 20),AutoButtonColor = false,Font = Enum.Font.GothamMedium,Text = "",TextColor3 = Theme.Text,TextSize = 11}), 5)
+    tab.MouseButton1Click:Connect(function()
+        Extra.view = key
+        refreshTabs()
+        applyLogFilter()
+    end)
+    Extra.tabs[key] = tab
+end
 local RightPanel = Create("Frame",{Parent = Background,BackgroundColor3 = Theme.Main,BorderSizePixel = 0,Position = UDim2.fromOffset(LEFT_W, TOP_H),Size = UDim2.fromOffset(MIN_W - LEFT_W, MIN_H - TOP_H)})
 local CodeBox = Create("Frame",{Parent = RightPanel,BackgroundColor3 = Theme.Code,BorderSizePixel = 0,Size = UDim2.fromOffset(MIN_W - LEFT_W, MIN_H - TOP_H - FN_H)})
 local ScrollingFrame = Create("ScrollingFrame",{Parent = RightPanel,Active = true,BackgroundTransparency = 1,BorderSizePixel = 0,Position = UDim2.fromOffset(0, MIN_H - TOP_H - FN_H + 6),Size = UDim2.fromOffset(MIN_W - LEFT_W, FN_H - 10),CanvasSize = UDim2.new(0, 0, 0, 0),ScrollBarThickness = 4,ScrollBarImageColor3 = Theme.Accent})
@@ -1099,11 +1111,27 @@ end
 --- Merge repeated calls (same remote + method + args) into one row with an X<count> badge
 local repeatIndex = {} -- signature -> log
 
---- ซ่อน/โชว์แถวตามช่องค้นหา + แถวที่ถูก Exclude / show or hide rows by the search text and the Excluded flag
+--- แถวนี้อยู่ในหมู่ที่เปิดอยู่ไหม / does this row belong to the open tab
+function viewMatches(log)
+    return Extra.view == "all" or ((Extra.view == "in") == (log.Incoming == true))
+end
+
+--- อัปเดตตัวหนังสือ + สีของแท็บ (มีตัวเลขจำนวนครั้ง) / refresh the tab labels (with counts) and highlight the open one
+function refreshTabs()
+    local c = Extra.cnt
+    Extra.tabs.all.Text = tr("All")
+    Extra.tabs.out.Text = tr("Out") .. " " .. c.out
+    Extra.tabs["in"].Text = tr("In") .. " " .. c["in"]
+    for key, tab in next, Extra.tabs do
+        tab.BackgroundColor3 = (key == Extra.view) and Theme.Select or Theme.Item
+    end
+end
+
+--- ซ่อน/โชว์แถวตามช่องค้นหา + แท็บ + แถวที่ถูก Exclude / show or hide rows by the search text, the open tab and the Excluded flag
 function applyLogFilter()
     local q = Extra.query
     for _, log in next, logs do
-        local show = not log.Excluded
+        local show = (not log.Excluded) and viewMatches(log)
         if show and q ~= "" then
             show = tostring(log.Name or ""):lower():find(q, 1, true) ~= nil
         end
@@ -1284,6 +1312,9 @@ function newRemote(type, data)
     local prev = sig and repeatIndex[sig]
     if prev and prev.Log and prev.Log.Parent then
         prev.Count += 1
+        local grp = prev.Incoming and "in" or "out"
+        Extra.cnt[grp] += 1
+        refreshTabs()
         prev.Badge.Text = "X" .. prev.Count
         prev.Last = data.time or os.clock()
         prev.Log.LayoutOrder = layoutOrderNum + pinOffset(prev.Remote)
@@ -1323,8 +1354,10 @@ function newRemote(type, data)
 
     logs[#logs + 1] = log
     relabelLog(log)
-    if Extra.query ~= "" and not tostring(log.Name or ""):lower():find(Extra.query, 1, true) then
-        RemoteTemplate.Visible = false -- ไม่ตรงกับคำค้น / does not match the current search
+    Extra.cnt[log.Incoming and "in" or "out"] += 1
+    refreshTabs()
+    if (Extra.query ~= "" and not tostring(log.Name or ""):lower():find(Extra.query, 1, true)) or not viewMatches(log) then
+        RemoteTemplate.Visible = false -- ไม่ตรงกับคำค้นหรืออยู่คนละแท็บ / does not match the search or belongs to another tab
     end
     if sig then repeatIndex[sig] = log end
     local connect = Button.MouseButton1Click:Connect(function()
@@ -2334,6 +2367,7 @@ if not getgenv().SimpleSpyExecuted then
             applyLogFilter()
         end)
         startIncoming()
+        refreshTabs()
         logthread(spawn(function()
             local suc,err = pcall(game.HttpGet,game,"https://raw.githubusercontent.com/78n/SimpleSpy/main/UpdateLog.lua")
             codebox:setRaw((suc and err) or "")
@@ -2373,6 +2407,7 @@ if not getgenv().SimpleSpyExecuted then
                 entry[1].Text = tr(entry[2])
             end
             Extra.box.PlaceholderText = tr("Search remote...")
+            refreshTabs()
             makeToolTip(false)
         end)
         table.insert(connections, UserInputService.InputBegan:Connect(backgroundUserInput))
@@ -2589,6 +2624,8 @@ newButton(
         TextLabel.Text = "Clearing..."
         clear(logs)
         clear(repeatIndex)
+        Extra.cnt = {out = 0, ["in"] = 0}
+        refreshTabs()
         for i,v in next, LogList:GetChildren() do
             if not v:IsA("UIListLayout") then
                 v:Destroy()
