@@ -5,6 +5,7 @@
   - ปุ่ม: วาร์ปไปหา / Clone / คัดลอก Path / ลบ / ล้างการเลือก / รีเฟรช
   - Export ต้นไม้ 2 แบบ: ชื่ออย่างเดียว / ชื่อ + property (เขียนไฟล์ลงโฟลเดอร์ MiniDex)
   - ค้นหา: ชื่อ | class:Part | isa:BasePart | regex:^Ore | prop:Material=Slate | prop:Transparency>0.5 | attr:Ore=Iron | attr:Ore  (คั่นหลายคำด้วย |)
+  - Tools: Compare 2 ชิ้น / Snapshot+Diff / Watch children / Highlight ผลค้นหา / Bookmark (เก็บไฟล์แยก PlaceId)
   - ดูค่า (Watch): กดปุ่ม Watch ที่หัว Properties เลือก property แล้วดูล็อกว่าเปลี่ยนจาก->เป็นอะไรตอนไหน / ปุ่ม Code = ก๊อปเป็น local x = game...
   - มือถือ: จอเตี้ยจะเปลี่ยนเป็นโหมดแท็บ (Explorer / Properties) ปัดสลับได้
   - ปุ่ม DEX ลอยข้างแผง กดเพื่อซ่อน/แสดง
@@ -66,7 +67,14 @@ local TXT = {
 		anchor = "Anchor", trp = "โปร่ง", freeze = "Freeze", focus = "โฟกัส", focused = "โฟกัสกล้องแล้ว", tween = "บินไป",
 		watch = "ดูค่า", codeCopy = "Code", watchTitle = "ดูค่าที่เปลี่ยน (เลือก property ที่จะจับตา)", watchLog = "📋 ดูล็อก (%d)",
 		watchStop = "✖ เลิกดูทั้งหมด", watchOn = "กำลังดู %s", watchOff = "เลิกดู %s", watchEmpty = "ยังไม่มีค่าที่เปลี่ยน", watchCopy = "ก๊อปล็อก", watchSave = "บันทึก .txt",
-		gone = "🗑 ถูกลบแล้ว", goneToast = "เกมลบชิ้นที่เลือกแล้ว (ยังดูค่าล่าสุดต่อได้)", goneLog = "ลบ: %s [%s]", tapUi = "UI", noUi = "ไม่เจอ UI ตรงนี้", tweening = "กำลังบินไปหา...", tweenDone = "ถึงแล้ว",
+		gone = "🗑 ถูกลบแล้ว", goneToast = "เกมลบชิ้นที่เลือกแล้ว (ยังดูค่าล่าสุดต่อได้)", goneLog = "ลบ: %s [%s]",
+		tools = "Tools", toolsTitle = "เครื่องมือ (เลือกอย่างที่ต้องการ)", tCompare = "⚖ เทียบ 2 ชิ้น (เลือก 2 ชิ้นก่อน)", tSnap = "📸 ถ่าย Snapshot ชิ้นที่เลือก",
+		tDiff = "🔍 เทียบกับ Snapshot (%s)", tDiffNone = "ยังไม่ได้ถ่าย", tKids = "👀 Watch children ของชิ้นที่เลือก", tHl = "💡 Highlight ผลค้นหา (%d)",
+		tBmAdd = "★ Bookmark ชิ้นที่เลือก", tBmOpen = "📂 เปิด Bookmark (%d)", tBmClear = "🗑 ล้าง Bookmark ทั้งหมด",
+		needTwo = "เลือก 2 ชิ้นก่อน (กดค้าง หรือ Ctrl+คลิก)", cmpTitle = "เทียบ 2 ชิ้น", diffTitle = "ต่างจาก Snapshot", snapDone = "ถ่าย Snapshot แล้ว %d ชิ้น",
+		snapBusy = "กำลังถ่าย Snapshot...", noSnap = "ยังไม่มี Snapshot (ถ่ายก่อน)", kidsOn = "เริ่มดู children ของ %s", kidsOff = "เลิกดู children ของ %s",
+		hlOn = "Highlight %d ชิ้น", hlOff = "เลิก Highlight แล้ว", noResults = "ยังไม่มีผลค้นหา (ค้นหาใน Explorer ก่อน)", bmAdded = "เพิ่ม Bookmark แล้ว",
+		bmExists = "มี Bookmark นี้อยู่แล้ว", bmMissing = "หาชิ้นนี้ไม่เจอ (เกมอาจสร้างใหม่หรือลบไปแล้ว)", bmCleared = "ล้าง Bookmark แล้ว", close = "ปิด", tapUi = "UI", noUi = "ไม่เจอ UI ตรงนี้", tweening = "กำลังบินไปหา...", tweenDone = "ถึงแล้ว",
 		propsSearch = "ค้นหา property", multiHint = "กดค้างเพื่อเลือกหลายชิ้น",
 	},
 	EN = {
@@ -94,7 +102,14 @@ local TXT = {
 		anchor = "Anchor", trp = "Transp", freeze = "Freeze", focus = "Focus", focused = "Camera focused", tween = "Tween",
 		watch = "Watch", codeCopy = "Code", watchTitle = "Watch changes (pick a property to track)", watchLog = "📋 View log (%d)",
 		watchStop = "✖ Stop all watches", watchOn = "Watching %s", watchOff = "Stopped %s", watchEmpty = "No changes yet", watchCopy = "Copy log", watchSave = "Save .txt",
-		gone = "🗑 Deleted", goneToast = "The game deleted the selected item (last values still readable)", goneLog = "Deleted: %s [%s]", tapUi = "UI", noUi = "No UI there", tweening = "Flying to it...", tweenDone = "Arrived",
+		gone = "🗑 Deleted", goneToast = "The game deleted the selected item (last values still readable)", goneLog = "Deleted: %s [%s]",
+		tools = "Tools", toolsTitle = "Tools (pick one)", tCompare = "⚖ Compare 2 items (select 2 first)", tSnap = "📸 Snapshot the selected item",
+		tDiff = "🔍 Diff against Snapshot (%s)", tDiffNone = "none yet", tKids = "👀 Watch children of the selected item", tHl = "💡 Highlight search results (%d)",
+		tBmAdd = "★ Bookmark the selected item", tBmOpen = "📂 Open bookmarks (%d)", tBmClear = "🗑 Clear all bookmarks",
+		needTwo = "Select 2 items first (long-press or Ctrl+click)", cmpTitle = "Compare 2 items", diffTitle = "Changes since Snapshot", snapDone = "Snapshot taken: %d items",
+		snapBusy = "Taking snapshot...", noSnap = "No snapshot yet (take one first)", kidsOn = "Watching children of %s", kidsOff = "Stopped watching children of %s",
+		hlOn = "Highlighting %d items", hlOff = "Highlight off", noResults = "No search results yet (search in Explorer first)", bmAdded = "Bookmark added",
+		bmExists = "Already bookmarked", bmMissing = "Could not find it (the game may have recreated or removed it)", bmCleared = "Bookmarks cleared", close = "Close", tapUi = "UI", noUi = "No UI there", tweening = "Flying to it...", tweenDone = "Arrived",
 		propsSearch = "Search property", multiHint = "Long-press to select many",
 	},
 }
@@ -2637,6 +2652,383 @@ end)
 	smallBtn(-66, "codeCopy", true, copyAsCode)
 
 	conns[#conns + 1] = {Disconnect = stopAll} -- ปิดสคริปต์ = เลิก watch ทั้งหมด / closing the script drops every watch
+end)()
+
+---------------- Tools: Compare / Snapshot+Diff / Watch children / Highlight / Bookmarks ----------------
+-- ปุ่ม Tools ที่หัว Properties รวมเครื่องมือค้นหาสาเหตุบั๊ก:
+--   Compare   เลือก 2 ชิ้น (กดค้าง/Ctrl+คลิก) แล้วโชว์เฉพาะ property / attribute / tag ที่ต่างกัน (ซ่อน Position, CFrame, Orientation ที่ต่างอยู่แล้วทุกชิ้น)
+--   Snapshot  ถ่ายสภาพชิ้นที่เลือกกับลูกหลาน (สูงสุด 400 ชิ้น) แล้วกด Diff ทีหลังเพื่อดูว่าเกมเปลี่ยน/ลบ/เพิ่มอะไร
+--   Watch children  จดลงล็อก (ที่เดียวกับ Watch) ว่ามีอะไรโผล่ขึ้นมาหรือหายไปใต้ชิ้นที่เลือก
+--   Highlight  ใส่กรอบในเกมให้ทุกชิ้นที่เจอจากช่องค้นหา (สูงสุด 200)
+--   Bookmark   จำชิ้นที่ใช้บ่อย เก็บในไฟล์ MiniDex/<PlaceId>/bookmarks.json
+-- Tools button in the Properties header: Compare 2 items (only the differing props/attributes/tags), Snapshot + Diff,
+-- Watch children (logged next to Watch), Highlight search results in 3D, and Bookmarks saved per PlaceId.
+;(function() -- ห่อด้วย function: local ข้างในไม่นับรวมกับ local ระดับบนสุด (จำกัด 200) / wrapped in a function so its locals do not count toward the main chunk (limit 200)
+	local SNAP_MAX = 400          -- Snapshot สูงสุดกี่ชิ้น / max items per snapshot
+	local HL_MAX = 200            -- Highlight สูงสุดกี่ชิ้น / max highlighted items
+	local TEXT_LINES_PER_LABEL = 60 -- แบ่งข้อความยาวเป็นก้อนละกี่บรรทัด (กัน TextLabel ยาวเกิน) / long text is split into chunks so no single label gets huge
+	local DIFF_MAX_LINES = 600
+	-- Position/CFrame/Orientation ต่างกันอยู่แล้วทุกชิ้น เลยซ่อนตอน Compare ไม่งั้นรกจนมองไม่เห็นตัวที่สำคัญ
+	-- these always differ between two items, so Compare hides them or they would drown the interesting rows
+	local COMPARE_SKIP = {Position = true, CFrame = true, Orientation = true, Rotation = true, AssemblyLinearVelocity = true, AssemblyAngularVelocity = true}
+	local snap = nil              -- Snapshot ล่าสุด / latest snapshot
+	local kidWatch = {}           -- kidWatch[inst] = {conn, conn}
+	local hlFolder = nil
+	local bookmarks = {}          -- {{chain = {"Workspace","Rocks","X"}}, ...}
+	local CollectionService = nil
+	pcall(function() CollectionService = game:GetService("CollectionService") end)
+
+	-- ---------- โฟลเดอร์ / ไฟล์ ----------
+	local function ensureDir()
+		local dir = EXPORT_DIR .. "/" .. tostring(game.PlaceId)
+		if type(makefolder) == "function" then
+			for _, d in ipairs({EXPORT_DIR, dir}) do
+				local has = false
+				if type(isfolder) == "function" then
+					local okF, ex = pcall(isfolder, d)
+					has = okF and ex == true
+				end
+				if not has then pcall(makefolder, d) end
+			end
+		end
+		return dir
+	end
+	-- เขียน .txt ลง MiniDex/<PlaceId>/ ถ้าเขียนไม่ได้ก๊อปลงคลิปบอร์ด / writes a .txt there, falls back to the clipboard
+	local function saveText(prefix, text)
+		if type(writefile) == "function" then
+			local path = ensureDir() .. "/" .. prefix .. "_" .. os.date("%Y%m%d_%H%M%S") .. ".txt"
+			if pcall(writefile, path, text) then toast(string.format(T("expSaved"), path)) return end
+		end
+		if copyText(text) then toast(T("expNoFs")) else toast(T("noClip")) end
+	end
+
+	-- ---------- หน้าอ่านข้อความ (ก๊อป / บันทึก .txt / ปิด) ----------
+	local function openTextViewer(title, text, prefix)
+		openModal(math.min(310, dockW - 16), math.max(220, math.min(430, dock.AbsoluteSize.Y - 50)), function(c)
+			mk("TextLabel", {Position = UDim2.new(0, 14, 0, 8), Size = UDim2.new(1, -28, 0, 24), BackgroundTransparency = 1, Text = title, Font = FONT_B,
+				TextSize = 13, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 42}, c)
+			local sf = mk("ScrollingFrame", {Position = UDim2.new(0, 8, 0, 36), Size = UDim2.new(1, -16, 1, -92), BackgroundColor3 = C.panel, BackgroundTransparency = 0.3,
+				BorderSizePixel = 0, ScrollBarThickness = 3, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, ZIndex = 42}, c)
+			corner(sf, 8)
+			local holder = mk("Frame", {Size = UDim2.new(1, -8, 0, 0), Position = UDim2.new(0, 4, 0, 2), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 43}, sf)
+			local lay = Instance.new("UIListLayout")
+			lay.SortOrder = Enum.SortOrder.LayoutOrder
+			lay.Parent = holder
+			local lines = {}
+			for line in (text .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = line end
+			local order = 0
+			for i = 1, #lines, TEXT_LINES_PER_LABEL do
+				order = order + 1
+				mk("TextLabel", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = order,
+					Text = table.concat(lines, "\n", i, math.min(i + TEXT_LINES_PER_LABEL - 1, #lines)), Font = FONT, TextSize = 12, TextColor3 = C.text, TextWrapped = true,
+					TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 43}, holder)
+			end
+			local function foot(i, key, color, cb)
+				local b = mk("TextButton", {Position = UDim2.new((i - 1) / 3, (i == 1) and 8 or 4, 1, -48), Size = UDim2.new(1 / 3, -12, 0, 36), BackgroundColor3 = color, Text = T(key), Font = FONT_B,
+					TextSize = 12, TextColor3 = C.text, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 42}, c)
+				corner(b, 10)
+				b.Activated:Connect(cb)
+			end
+			foot(1, "watchCopy", C.hover, function()
+				if copyText(text) then toast(T("copied")) else toast(T("noClip")) end
+			end)
+			foot(2, "watchSave", C.tpBtn, function() saveText(prefix or "tools", text) end)
+			foot(3, "close", C.hover, closeModal)
+		end)
+	end
+
+	-- ---------- ค่าทั้งหมดของชิ้นหนึ่ง (property + attribute + tag) เป็น map ข้อความ ----------
+	-- all values of one item (properties + attributes + tags) as a text map
+	local function propMap(inst)
+		local m = {}
+		for _, p in ipairs(collectProps(inst)) do
+			local ok, v = pcall(function() return inst[p[1]] end)
+			if ok then
+				local okF, txt = pcall(fmt, v)
+				m[p[1]] = okF and txt or tostring(v)
+			end
+		end
+		local okA, attrs = pcall(function() return inst:GetAttributes() end)
+		if okA and type(attrs) == "table" then
+			for k, v in pairs(attrs) do
+				local okF, txt = pcall(fmt, v)
+				m["@" .. tostring(k)] = okF and txt or tostring(v)
+			end
+		end
+		if CollectionService then
+			local okT, tags = pcall(function() return CollectionService:GetTags(inst) end)
+			if okT and type(tags) == "table" and #tags > 0 then
+				table.sort(tags)
+				m["#tags"] = table.concat(tags, ", ")
+			end
+		end
+		return m
+	end
+
+	local function sortedKeys(a, b)
+		local seen, keys = {}, {}
+		for k in pairs(a) do if not seen[k] then seen[k] = true keys[#keys + 1] = k end end
+		for k in pairs(b) do if not seen[k] then seen[k] = true keys[#keys + 1] = k end end
+		table.sort(keys)
+		return keys
+	end
+
+	-- ---------- Compare ----------
+	local function compareText(a, b)
+		local ma, mb = propMap(a), propMap(b)
+		local out = {
+			"A = " .. a:GetFullName() .. "  [" .. a.ClassName .. "]",
+			"B = " .. b:GetFullName() .. "  [" .. b.ClassName .. "]",
+			"-- @ = attribute, # = tag. Position/CFrame/Orientation are hidden.",
+			"",
+		}
+		local diffs, same = 0, 0
+		for _, k in ipairs(sortedKeys(ma, mb)) do
+			if not COMPARE_SKIP[k] then
+				local va, vb = ma[k], mb[k]
+				if va ~= vb then
+					diffs = diffs + 1
+					out[#out + 1] = k .. ":"
+					out[#out + 1] = "   A: " .. (va or "(none)")
+					out[#out + 1] = "   B: " .. (vb or "(none)")
+				else
+					same = same + 1
+				end
+			end
+		end
+		out[#out + 1] = ""
+		out[#out + 1] = string.format("-- %d different, %d identical", diffs, same)
+		return table.concat(out, "\n")
+	end
+	local function doCompare()
+		if #selOrder < 2 then toast(T("needTwo")) return end
+		openTextViewer(T("cmpTitle"), compareText(selOrder[1], selOrder[2]), "compare")
+	end
+
+	-- ---------- Snapshot + Diff ----------
+	local function takeSnapshot(root)
+		local items, order = {}, {}
+		local function add(inst)
+			if #order >= SNAP_MAX then return false end
+			items[inst] = {path = inst:GetFullName(), cls = inst.ClassName, props = propMap(inst)}
+			order[#order + 1] = inst
+			return true
+		end
+		add(root)
+		local ok, desc = pcall(function() return root:GetDescendants() end)
+		if ok then
+			for i, d in ipairs(desc) do
+				if not add(d) then break end
+				if i % 100 == 0 then task.wait() end -- ไม่ให้จอค้าง / keep the game responsive
+			end
+		end
+		return {t = os.date("%H:%M:%S"), root = root, items = items, order = order, truncated = #order >= SNAP_MAX}
+	end
+	local function diffText(sn)
+		local out = {("-- Snapshot %s vs now | root: %s%s"):format(sn.t, sn.items[sn.root].path, sn.truncated and (" | only the first " .. SNAP_MAX .. " items were captured") or ""), ""}
+		local changed, gone, new = 0, 0, 0
+		local function push(line)
+			if #out < DIFF_MAX_LINES then out[#out + 1] = line elseif #out == DIFF_MAX_LINES then out[#out + 1] = "... (too many lines, the rest is cut)" end
+		end
+		for _, inst in ipairs(sn.order) do
+			local old = sn.items[inst]
+			if not inst:IsDescendantOf(game) then
+				gone = gone + 1
+				push("DELETED  " .. old.path .. "  [" .. old.cls .. "]")
+			else
+				local cur = propMap(inst)
+				local any = false
+				for _, k in ipairs(sortedKeys(cur, old.props)) do
+					if cur[k] ~= old.props[k] then
+						if not any then any = true changed = changed + 1 push("CHANGED  " .. old.path .. "  [" .. old.cls .. "]") end
+						push("   " .. k .. ":  " .. (old.props[k] or "(none)") .. "  ->  " .. (cur[k] or "(none)"))
+					end
+				end
+			end
+		end
+		local ok, desc = pcall(function() return sn.root:GetDescendants() end)
+		if ok then
+			for _, d in ipairs(desc) do
+				if not sn.items[d] then
+					new = new + 1
+					push("NEW      " .. d:GetFullName() .. "  [" .. d.ClassName .. "]")
+				end
+			end
+		end
+		out[#out + 1] = ""
+		out[#out + 1] = string.format("-- %d changed, %d deleted, %d new", changed, gone, new)
+		return table.concat(out, "\n")
+	end
+	local function doSnapshot()
+		local inst = selected
+		if not inst then toast(T("needSel")) return end
+		toast(T("snapBusy"))
+		task.spawn(function()
+			snap = takeSnapshot(inst)
+			toast(string.format(T("snapDone"), #snap.order))
+		end)
+	end
+	local function doDiff()
+		if not snap then toast(T("noSnap")) return end
+		openTextViewer(T("diffTitle"), diffText(snap), "diff")
+	end
+
+	-- ---------- Watch children ----------
+	local function doKids()
+		local inst = selected
+		if not inst then toast(T("needSel")) return end
+		local w = kidWatch[inst]
+		if w then
+			for _, c in ipairs(w) do pcall(function() c:Disconnect() end) end
+			kidWatch[inst] = nil
+			toast(string.format(T("kidsOff"), inst.Name))
+			return
+		end
+		local n, t0 = 0, os.clock()
+		local function note(text)
+			local now = os.clock()
+			if now - t0 >= 1 then t0, n = now, 0 end
+			n = n + 1
+			if not genv.X2ZU_DEX_LOG then return end
+			if n <= 20 then genv.X2ZU_DEX_LOG(text)
+			elseif n == 21 then genv.X2ZU_DEX_LOG(inst.Name .. ":  (>20/s, skipping)") end
+		end
+		local c1 = inst.DescendantAdded:Connect(function(d) note(inst.Name .. ":  + " .. d.Name .. " [" .. d.ClassName .. "]") end)
+		local c2 = inst.DescendantRemoving:Connect(function(d) note(inst.Name .. ":  - " .. d.Name .. " [" .. d.ClassName .. "]") end)
+		kidWatch[inst] = {c1, c2}
+		toast(string.format(T("kidsOn"), inst.Name))
+	end
+
+	-- ---------- Highlight ผลค้นหา ----------
+	local function clearHl()
+		if hlFolder then pcall(function() hlFolder:Destroy() end) hlFolder = nil end
+	end
+	local function doHighlight()
+		if hlFolder then clearHl() toast(T("hlOff")) return end
+		if not searchResults or #searchResults == 0 then toast(T("noResults")) return end
+		hlFolder = Instance.new("Folder")
+		hlFolder.Name = "MiniDexHL"
+		hlFolder.Parent = gui
+		local n = 0
+		for _, r in ipairs(searchResults) do
+			if n >= HL_MAX then break end
+			local sb = Instance.new("SelectionBox")
+			sb.Color3 = C.accent
+			sb.LineThickness = 0.05
+			sb.SurfaceColor3 = C.accent
+			sb.SurfaceTransparency = 0.8
+			if pcall(function() sb.Adornee = r.inst end) and sb.Adornee then -- ชิ้นที่ไม่มีตำแหน่ง (Folder ฯลฯ) ใส่กรอบไม่ได้ ข้าม / items without a position (Folder etc.) are skipped
+				sb.Parent = hlFolder
+				n = n + 1
+			else
+				sb:Destroy()
+			end
+		end
+		toast(string.format(T("hlOn"), n))
+	end
+
+	-- ---------- Bookmarks (เก็บแยกตาม PlaceId) ----------
+	local function bmPath() return EXPORT_DIR .. "/" .. tostring(game.PlaceId) .. "/bookmarks.json" end
+	do
+		if type(isfile) == "function" and type(readfile) == "function" then
+			local okE, ex = pcall(isfile, bmPath())
+			if okE and ex then
+				local ok, data = pcall(function() return HttpService:JSONDecode(readfile(bmPath())) end)
+				if ok and type(data) == "table" then bookmarks = data end
+			end
+		end
+	end
+	local function saveBookmarks()
+		if type(writefile) ~= "function" then return end
+		ensureDir()
+		pcall(writefile, bmPath(), HttpService:JSONEncode(bookmarks))
+	end
+	local function chainOf(inst)
+		local chain, cur = {}, inst
+		while cur and cur ~= game do table.insert(chain, 1, cur.Name) cur = cur.Parent end
+		return chain
+	end
+	local function resolve(chain)
+		local cur = game
+		for i, name in ipairs(chain) do
+			local nxt = cur:FindFirstChild(name)
+			if not nxt and i == 1 then pcall(function() nxt = game:GetService(name) end) end
+			if not nxt then return nil end
+			cur = nxt
+		end
+		return cur
+	end
+	local function bmLabel(chain)
+		local txt = table.concat(chain, ".")
+		if #txt > 34 then txt = "…" .. txt:sub(-33) end
+		return txt
+	end
+	local function doBmAdd()
+		local inst = selected
+		if not inst then toast(T("needSel")) return end
+		local chain = chainOf(inst)
+		local key = table.concat(chain, "\0")
+		for _, b in ipairs(bookmarks) do
+			if table.concat(b.chain, "\0") == key then toast(T("bmExists")) return end
+		end
+		bookmarks[#bookmarks + 1] = {chain = chain}
+		saveBookmarks()
+		toast(T("bmAdded"))
+	end
+	local function doBmOpen()
+		if #bookmarks == 0 then toast(string.format(T("tBmOpen"), 0)) return end
+		local opts = {}
+		for i, b in ipairs(bookmarks) do opts[i] = {label = bmLabel(b.chain), value = i} end
+		openPicker(string.format(T("tBmOpen"), #bookmarks), opts, nil, function(opt)
+			local inst = resolve(bookmarks[opt.value].chain)
+			if inst then setSelected(inst, true, true) else toast(T("bmMissing")) end
+		end)
+	end
+	local function doBmClear()
+		bookmarks = {}
+		saveBookmarks()
+		toast(T("bmCleared"))
+	end
+
+	-- ---------- เมนู Tools ----------
+	local function openToolsMenu()
+		local opts = {
+			{label = T("tCompare"), value = "cmp"},
+			{label = T("tSnap"), value = "snap"},
+			{label = string.format(T("tDiff"), snap and snap.t or T("tDiffNone")), value = "diff"},
+			{label = ((selected and kidWatch[selected]) and "● " or "") .. T("tKids"), value = "kids"},
+			{label = string.format(T("tHl"), searchResults and #searchResults or 0) .. (hlFolder and "  ●" or ""), value = "hl"},
+			{label = T("tBmAdd"), value = "bmadd"},
+			{label = string.format(T("tBmOpen"), #bookmarks), value = "bmopen"},
+			{label = T("tBmClear"), value = "bmclear"},
+		}
+		local actions = {cmp = doCompare, snap = doSnapshot, diff = doDiff, kids = doKids, hl = doHighlight, bmadd = doBmAdd, bmopen = doBmOpen, bmclear = doBmClear}
+		openPicker(T("toolsTitle"), opts, nil, function(opt)
+			local fn = actions[opt.value]
+			if fn then fn() end
+		end)
+	end
+
+	-- ปุ่ม Tools บนแถวชื่อของ Properties (ซ้ายของปุ่ม Code) / the Tools button on the name row, left of Code
+	propsName.Size = UDim2.new(1, -184, 0, 22)
+	local tb = mk("TextButton", {
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -120, 0, 5), Size = UDim2.fromOffset(50, 18),
+		BackgroundColor3 = C.hover, BackgroundTransparency = 0.35, AutoButtonColor = false, Font = FONT_B, TextSize = 11,
+		TextColor3 = C.accent, Text = "", BorderSizePixel = 0,
+	}, propsHead)
+	corner(tb, 6)
+	bind(tb, "Text", "tools")
+	tb.MouseEnter:Connect(function() tween(tb, 0.12, {BackgroundColor3 = C.accent, TextColor3 = Color3.new(1, 1, 1)}) end)
+	tb.MouseLeave:Connect(function() tween(tb, 0.15, {BackgroundColor3 = C.hover, TextColor3 = C.accent}) end)
+	tb.Activated:Connect(openToolsMenu)
+
+	conns[#conns + 1] = {Disconnect = function() -- ปิดสคริปต์: เลิก watch children + ลบ highlight / on close: drop child watches and highlights
+		clearHl()
+		for _, w in pairs(kidWatch) do
+			for _, c in ipairs(w) do pcall(function() c:Disconnect() end) end
+		end
+		kidWatch = {}
+	end}
 end)()
 
 ---------------- แตะเลือก UI ในเกม (GuiObject) ----------------
