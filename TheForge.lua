@@ -180,6 +180,10 @@ local TEXT = {
         cardBoss = "Auto boss (ปุ่ม B)", cardBossDesc = "บินไป Boss Gate สร้างปาร์ตี้ ขุดเสาโล่ แล้วตีบอส หยุดรอเมื่อมี Comet",
         cardBossTier = "Boss tier (1-4)", cardBossTierDesc = "1 normal · 2 epic · 3 legendary · 4 mythic",
         cardBossCd = "Boss cooldown wait (s)", cardBossCdDesc = "รอบเกิดบอสตามเวลาจริง (วินาที) 600-3600 (ค่าเริ่มต้น 600 = ทุก 10 นาที) โดน cooldown ในรอบ 00:00-00:10 จะรอถึง 00:11",
+        grpCombat = "ต่อสู้: Parry / Comet",
+        grpBoss = "บอสออโต้",
+        grpPotion = "โพชั่นออโต้",
+        grpForge = "ฟอร์จออโต้",
     },
     EN = {
         title = "The Forge | Mine + Sell",
@@ -251,6 +255,10 @@ local TEXT = {
         cardBoss = "Auto boss (key B)", cardBossDesc = "Fly to Boss Gate, create a party, break shield pillars, then hit the boss. Waits while a Comet exists",
         cardBossTier = "Boss tier (1-4)", cardBossTierDesc = "1 normal · 2 epic · 3 legendary · 4 mythic",
         cardBossCd = "Boss cooldown wait (s)", cardBossCdDesc = "Boss real-time respawn cycle in seconds, 600-3600 (default 600 = every 10 min). Cooldown inside 00:00-00:10 waits until 00:11",
+        grpCombat = "Auto Parry / Auto Comet",
+        grpBoss = "Auto Boss",
+        grpPotion = "Auto Potion",
+        grpForge = "Auto Forge",
     },
 }
 local function L(key) return TEXT[CFG.lang][key] end
@@ -8924,6 +8932,12 @@ local function makeMulti(section, nameKey, kind)
                 local news = {}
                 for name in pairs(sel) do news[name] = true end
                 selectedSellRarities = news
+            elseif kind == "forgeOre" then
+                local news = {}
+                for name in pairs(sel) do news[name] = true end
+                if Addons.forge and Addons.forge.setSelectedOres then
+                    pcall(Addons.forge.setSelectedOres, news)
+                end
             end
             refreshUI()
         end,
@@ -9019,6 +9033,29 @@ win.onUnloaded(function()
     if unloading then return end
     unloading = true
     if Addons.ms then pcall(Addons.ms.stop) end
+end)
+
+-- ปรับขนาดหน้าต่างให้เหลือ 4.25/10 (42.5%) ของหน้าจอ และอัปเดตตามขนาดจอ
+local WINDOW_SCREEN_FRACTION = 0.425
+local function fitWindowToScreen()
+    local cam = workspace.CurrentCamera
+    local vp = cam and cam.ViewportSize or Vector2.new(1920, 1080)
+    if not vp or vp.X <= 0 or vp.Y <= 0 then return end
+    local okSize, baseUDim = pcall(function() return win:GetSize() end)
+    local baseW = (okSize and baseUDim and baseUDim.X.Offset > 0) and baseUDim.X.Offset or 880
+    local baseH = (okSize and baseUDim and baseUDim.Y.Offset > 0) and baseUDim.Y.Offset or 640
+    local scale = math.min((vp.X * WINDOW_SCREEN_FRACTION) / baseW, (vp.Y * WINDOW_SCREEN_FRACTION) / baseH)
+    scale = math.clamp(scale, 0.2, 2)
+    pcall(function() win:SetScale(scale) end)
+end
+fitWindowToScreen()
+task.spawn(function()
+    local cam = workspace.CurrentCamera
+    if cam then
+        cam:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+            task.defer(fitWindowToScreen)
+        end)
+    end
 end)
 
 local tabGroup = win:TabGroup()
@@ -9199,7 +9236,8 @@ buildRightSection(mobR)
 -- Addons tab
 local addL = tabAddons:Section({ Side = "Left" })
 local addR = tabAddons:Section({ Side = "Right" })
-addL:Header({ Name = "Auto Parry / Auto Comet" })
+local hdrCombat = addL:Header({ Name = L("grpCombat") })
+addLoc(hdrCombat, "Header", "grpCombat")
 
 addDesc(addL, "cardParry", "cardParryDesc")
 local parryToggle = makeToggle(addL, "cardParry", CFG.autoParry, function(value)
@@ -9231,55 +9269,58 @@ local cometDelayInput = makeNumberInput(addL, "cardCometDelay", CFG.cometDelayMs
 end)
 uiRefs.cometDelayMs = cometDelayInput
 
-addR:Header({ Name = "Auto Boss" })
+local hdrBoss = addL:Header({ Name = L("grpBoss") })
+addLoc(hdrBoss, "Header", "grpBoss")
 
-addDesc(addR, "cardBoss", "cardBossDesc")
-local bossToggle = makeToggle(addR, "cardBoss", CFG.autoBoss, function(value)
+addDesc(addL, "cardBoss", "cardBossDesc")
+local bossToggle = makeToggle(addL, "cardBoss", CFG.autoBoss, function(value)
     CFG.autoBoss = value
     if Addons.boss and Addons.boss.setEnabled then pcall(Addons.boss.setEnabled, CFG.autoBoss) end
     saveConfig()
 end)
 uiRefs.autoBoss = bossToggle
 
-addDesc(addR, "cardBossTier", "cardBossTierDesc")
-local bossTierInput = makeNumberInput(addR, "cardBossTier", CFG.bossTier, 1, 4, function(v)
+addDesc(addL, "cardBossTier", "cardBossTierDesc")
+local bossTierInput = makeNumberInput(addL, "cardBossTier", CFG.bossTier, 1, 4, function(v)
     CFG.bossTier = v
     if Addons.boss and Addons.boss.setTier then pcall(Addons.boss.setTier, CFG.bossTier) end
 end)
 uiRefs.bossTier = bossTierInput
 
-addDesc(addR, "cardBossCd", "cardBossCdDesc")
-local bossCdInput = makeNumberInput(addR, "cardBossCd", CFG.bossCooldown, 600, 3600, function(v)
+addDesc(addL, "cardBossCd", "cardBossCdDesc")
+local bossCdInput = makeNumberInput(addL, "cardBossCd", CFG.bossCooldown, 600, 3600, function(v)
     CFG.bossCooldown = v
     if Addons.boss and Addons.boss.setCooldownWait then pcall(Addons.boss.setCooldownWait, CFG.bossCooldown) end
 end)
 uiRefs.bossCooldown = bossCdInput
 
-addR:Header({ Name = "Auto Potion" })
+local hdrPotion = addL:Header({ Name = L("grpPotion") })
+addLoc(hdrPotion, "Header", "grpPotion")
 
-addDesc(addR, "cardPotion", "cardPotionDesc")
-local potionToggle = makeToggle(addR, "cardPotion", CFG.autoPotion, function(value)
+addDesc(addL, "cardPotion", "cardPotionDesc")
+local potionToggle = makeToggle(addL, "cardPotion", CFG.autoPotion, function(value)
     CFG.autoPotion = value
     if Addons.potion and Addons.potion.setEnabled then pcall(Addons.potion.setEnabled, CFG.autoPotion) end
     saveConfig()
 end)
 uiRefs.autoPotion = potionToggle
 
-addDesc(addR, "cardPotionInterval", "cardPotionIntervalDesc")
-local potionIntervalInput = makeNumberInput(addR, "cardPotionInterval", CFG.potionIntervalMin, 1, 5, function(v)
+addDesc(addL, "cardPotionInterval", "cardPotionIntervalDesc")
+local potionIntervalInput = makeNumberInput(addL, "cardPotionInterval", CFG.potionIntervalMin, 1, 5, function(v)
     CFG.potionIntervalMin = v
     if Addons.potion and Addons.potion.setInterval then pcall(Addons.potion.setInterval, CFG.potionIntervalMin) end
 end)
 uiRefs.potionIntervalMin = potionIntervalInput
 
-addDesc(addR, "cardPotionBuy", "cardPotionBuyDesc")
-local potionBuyInput = makeNumberInput(addR, "cardPotionBuy", CFG.potionBuyCount, 1, 10, function(v)
+addDesc(addL, "cardPotionBuy", "cardPotionBuyDesc")
+local potionBuyInput = makeNumberInput(addL, "cardPotionBuy", CFG.potionBuyCount, 1, 10, function(v)
     CFG.potionBuyCount = v
     if Addons.potion and Addons.potion.setBuyCount then pcall(Addons.potion.setBuyCount, CFG.potionBuyCount) end
 end)
 uiRefs.potionBuyCount = potionBuyInput
 
-addR:Header({ Name = "Auto Forge" })
+local hdrForge = addR:Header({ Name = L("grpForge") })
+addLoc(hdrForge, "Header", "grpForge")
 
 addDesc(addR, "cardForge", "cardForgeDesc")
 local forgeToggle = makeToggle(addR, "cardForge", CFG.autoForge, function(value)
@@ -12495,17 +12536,7 @@ end
 
 local function log(msg)
     print("[ForgeMS][AutoForge] " .. tostring(msg))
-    pcall(function()
-        local line = tostring(os.date and os.date("%Y-%m-%d %H:%M:%S") or os.clock()) .. " [Forge] " .. tostring(msg) .. "\n"
-        if appendfile then
-            appendfile("ForgeMineSell_log.txt", line)
-        elseif writefile then
-            local prev = ""
-            if isfile and readfile and isfile("ForgeMineSell_log.txt") then prev = readfile("ForgeMineSell_log.txt") or "" end
-            if #prev > 200000 then prev = prev:sub(-100000) end
-            writefile("ForgeMineSell_log.txt", prev .. line)
-        end
-    end)
+    logToFile("[Forge] " .. tostring(msg))
 end
 
 local lastOnceMsg = ""
