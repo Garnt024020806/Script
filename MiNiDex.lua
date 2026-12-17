@@ -60,7 +60,7 @@ local TXT = {
 		export = "ส่งออก", expNames = "ต้นไม้ (ชื่อ)", expProps = "ต้นไม้ + Properties",
 		expDone = "คัดลอกต้นไม้แล้ว", expCopy = "คัดลอก", expClose = "ปิด",
 		expSaved = "บันทึกไฟล์แล้ว: %s", expNoFs = "เขียนไฟล์ไม่ได้ ใช้คลิปบอร์ดแทน",
-		expLua = "สคริปต์ Lua", expBusy = "กำลังส่งออก %d", expFail = "ส่งออกไม่ได้",
+		expLua = "สคริปต์ Lua", expAll = "ทุกอย่าง (game ทั้งหมด ครบ 3 แบบ)", expAllDone = "ส่งออกครบแล้ว %d/3 ไฟล์", expBusy = "กำลังส่งออก %d", expFail = "ส่งออกไม่ได้",
 		undo = "คืน", undone = "กู้คืนแล้ว", nothingUndo = "ไม่มีอะไรให้กู้",
 		selectedN = "%d ชิ้น", confirmDelN = "ลบ %d ชิ้นที่เลือก?",
 		attrs = "แอตทริบิวต์", addAttr = "เพิ่ม Attr", attrName = "ชื่อ", attrValue = "ค่า", save = "บันทึก",
@@ -95,7 +95,7 @@ local TXT = {
 		export = "Export", expNames = "Tree (names)", expProps = "Tree + properties",
 		expDone = "Tree copied", expCopy = "Copy", expClose = "Close",
 		expSaved = "Saved file: %s", expNoFs = "Can't write file, used clipboard",
-		expLua = "Lua script", expBusy = "Exporting %d", expFail = "Export failed",
+		expLua = "Lua script", expAll = "Everything (whole game, all 3 formats)", expAllDone = "Exported %d/3 files", expBusy = "Exporting %d", expFail = "Export failed",
 		undo = "Undo", undone = "Restored", nothingUndo = "Nothing to undo",
 		selectedN = "%d items", confirmDelN = "Delete %d selected items?",
 		attrs = "Attributes", addAttr = "Add Attr", attrName = "Name", attrValue = "Value", save = "Save",
@@ -2033,13 +2033,49 @@ local progLabel = mk("TextLabel", {Size = UDim2.new(1, 0, 1, 0), BackgroundTrans
 	TextColor3 = Color3.new(1, 1, 1), Text = "", ZIndex = 31}, progFrame)
 
 local showExport
+local showExportAll
 local exporting = false
 local function exportPicker()
 	openPicker(T("export"), {
 		{label = T("expNames"), value = "names"},
 		{label = T("expProps"), value = "props"},
 		{label = T("expLua"), value = "script"},
-	}, nil, function(opt) showExport(opt.value) end)
+		{label = T("expAll"), value = "all"},
+	}, nil, function(opt)
+		if opt.value == "all" then showExportAll() else showExport(opt.value) end
+	end)
+end
+
+-- Export ทุกอย่าง: ทั้ง game (ไม่สนว่าเลือกอะไรอยู่) ครบ names + props + script ทีเดียว เก็บลง MiniDex/<PlaceId>/
+-- Export everything: whole game (ignores selection), all 3 formats in one go, saved to MiniDex/<PlaceId>/
+showExportAll = function()
+	if exporting then return end
+	exporting = true
+	progFrame.Visible = true
+	progFill.Size = UDim2.new(0, 0, 1, 0)
+	progLabel.Text = string.format(T("expBusy"), 0)
+	tween(progFill, 0.6, {Size = UDim2.new(0.9, 0, 1, 0)})
+	local function progress(n) progLabel.Text = string.format(T("expBusy"), n) end
+	local roots = {game}
+	task.spawn(function()
+		local saved, lastPath = 0, nil
+		for _, mode in ipairs({"names", "props", "script"}) do
+			local ok, text = pcall(function()
+				if mode == "script" then return buildScript(progress, roots) end
+				return buildTextTree(mode, progress, roots)
+			end)
+			if ok and type(text) == "string" and text ~= "" then
+				local path = saveExport(mode, text, roots)
+				if path then saved = saved + 1 lastPath = path
+				elseif saved == 0 and copyText(text) then toast(T("expNoFs")) end
+			else
+				warn("MiNiDex export all (" .. mode .. "): " .. tostring(text))
+			end
+		end
+		exporting = false
+		progFrame.Visible = false
+		toast(saved > 0 and string.format(T("expAllDone"), saved) or T("expFail"))
+	end)
 end
 
 showExport = function(mode)
