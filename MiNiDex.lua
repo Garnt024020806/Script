@@ -20,6 +20,9 @@ local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 local LP = Players.LocalPlayer
 local genv = (getgenv and getgenv()) or _G
+-- ชิ้นที่ถูกเกมลบตอนเรากำลังเลือกอยู่: dead[inst] = {t = เวลา, path = path เดิม}  (key เป็น weak ไม่กัน GC)
+-- instances the game deleted while we had them selected: dead[inst] = {t = time, path = old full name} (weak keys, no leaks)
+genv.X2ZU_DEAD = setmetatable({}, {__mode = "k"})
 
 -- ถ้ารันซ้ำ เก็บกวาดของรอบก่อน (รวมสคริปต์รุ่นเก่าด้วย) กันซ้อนกัน
 if genv.X2ZU_PICKER_CLEANUP then pcall(genv.X2ZU_PICKER_CLEANUP) end
@@ -62,7 +65,8 @@ local TXT = {
 		attrs = "แอตทริบิวต์", addAttr = "เพิ่ม Attr", attrName = "ชื่อ", attrValue = "ค่า", save = "บันทึก",
 		anchor = "Anchor", trp = "โปร่ง", freeze = "Freeze", focus = "โฟกัส", focused = "โฟกัสกล้องแล้ว", tween = "บินไป",
 		watch = "ดูค่า", codeCopy = "Code", watchTitle = "ดูค่าที่เปลี่ยน (เลือก property ที่จะจับตา)", watchLog = "📋 ดูล็อก (%d)",
-		watchStop = "✖ เลิกดูทั้งหมด", watchOn = "กำลังดู %s", watchOff = "เลิกดู %s", watchEmpty = "ยังไม่มีค่าที่เปลี่ยน", watchCopy = "ก๊อปล็อก", tapUi = "UI", noUi = "ไม่เจอ UI ตรงนี้", tweening = "กำลังบินไปหา...", tweenDone = "ถึงแล้ว",
+		watchStop = "✖ เลิกดูทั้งหมด", watchOn = "กำลังดู %s", watchOff = "เลิกดู %s", watchEmpty = "ยังไม่มีค่าที่เปลี่ยน", watchCopy = "ก๊อปล็อก",
+		gone = "🗑 ถูกลบแล้ว", goneToast = "เกมลบชิ้นที่เลือกแล้ว (ยังดูค่าล่าสุดต่อได้)", goneLog = "ลบ: %s [%s]", tapUi = "UI", noUi = "ไม่เจอ UI ตรงนี้", tweening = "กำลังบินไปหา...", tweenDone = "ถึงแล้ว",
 		propsSearch = "ค้นหา property", multiHint = "กดค้างเพื่อเลือกหลายชิ้น",
 	},
 	EN = {
@@ -89,7 +93,8 @@ local TXT = {
 		attrs = "Attributes", addAttr = "Add Attr", attrName = "Name", attrValue = "Value", save = "Save",
 		anchor = "Anchor", trp = "Transp", freeze = "Freeze", focus = "Focus", focused = "Camera focused", tween = "Tween",
 		watch = "Watch", codeCopy = "Code", watchTitle = "Watch changes (pick a property to track)", watchLog = "📋 View log (%d)",
-		watchStop = "✖ Stop all watches", watchOn = "Watching %s", watchOff = "Stopped %s", watchEmpty = "No changes yet", watchCopy = "Copy log", tapUi = "UI", noUi = "No UI there", tweening = "Flying to it...", tweenDone = "Arrived",
+		watchStop = "✖ Stop all watches", watchOn = "Watching %s", watchOff = "Stopped %s", watchEmpty = "No changes yet", watchCopy = "Copy log",
+		gone = "🗑 Deleted", goneToast = "The game deleted the selected item (last values still readable)", goneLog = "Deleted: %s [%s]", tapUi = "UI", noUi = "No UI there", tweening = "Flying to it...", tweenDone = "Arrived",
 		propsSearch = "Search property", multiHint = "Long-press to select many",
 	},
 }
@@ -1347,6 +1352,8 @@ end
 
 ---------------- เลือกชิ้นงาน ----------------
 local function pathOf(inst)
+	local dead = genv.X2ZU_DEAD[inst]
+	if dead then return "nil --[==[deleted: " .. dead.path .. "]==]" end -- ถูกลบแล้ว เดินขึ้น game ไม่ได้ / deleted, cannot walk up to game
 	local chain = {}
 	local cur = inst
 	while cur and cur ~= game do
@@ -1398,8 +1405,15 @@ function updateHeader()
 		propsSub.Text = string.format(T("selectedN"), #selOrder) .. "  -  " .. selected.ClassName
 	else
 		propsName.Text = selected.Name
-		propsSub.Text = selected.ClassName .. "  -  " .. selected:GetFullName()
+		local dead = genv.X2ZU_DEAD[selected]
+		if dead then
+			propsSub.Text = T("gone") .. " " .. dead.t .. "  -  " .. dead.path
+		else
+			propsSub.Text = selected.ClassName .. "  -  " .. selected:GetFullName()
+		end
 	end
+	local d2 = selected and genv.X2ZU_DEAD[selected]
+	propsSub.TextColor3 = d2 and Color3.fromRGB(235, 110, 110) or C.sub -- แดง = ถูกลบแล้ว / red = deleted
 end
 
 -- tween ตอนเลือก: กรอบวิ่งเข้าหาชิ้นงาน + หัว Properties กะพริบเบาๆ
@@ -1422,8 +1436,25 @@ function setSelected(inst, doReveal, toProps)
 	box.Adornee = nil -- ล้างของเก่าก่อน (ถ้าตั้งใหม่ไม่ได้ เช่น GuiObject กรอบ 3D จะได้ไม่ค้างที่ชิ้นเดิม) / clear first so a stale box does not stay on the old item
 	pcall(function() box.Adornee = inst end) -- ชิ้นที่ไม่มีตำแหน่ง (เช่น Folder) จะไม่มีกรอบ
 	if inst then
-		ancestryConn = inst.AncestryChanged:Connect(function(_, parent)
-			if not parent then setSelected(nil, false, false) end
+		-- เดิม: เกมลบชิ้นที่เลือก = ล้างการเลือกทันที แผง Properties ว่างกลางคัน
+		-- ตอนนี้: ค้างชิ้นนั้นไว้ (instance ที่ Destroy แล้วยังอ่านค่าล่าสุดได้) ใส่ป้าย "ถูกลบแล้ว" + จดลงล็อก
+		-- Before: the game deleting the selected item cleared the selection and emptied Properties mid-look.
+		-- Now: keep it (a destroyed instance still holds its last values), show a "Deleted" tag, and write it to the log.
+		local lastPath = inst:GetFullName()
+		ancestryConn = inst.AncestryChanged:Connect(function()
+			if inst:IsDescendantOf(game) then
+				genv.X2ZU_DEAD[inst] = nil -- ถูกย้ายที่/ใส่กลับมา / moved or put back
+				lastPath = inst:GetFullName()
+				if selected == inst then updateHeader() end
+			elseif not genv.X2ZU_DEAD[inst] then
+				genv.X2ZU_DEAD[inst] = {t = os.date("%H:%M:%S"), path = lastPath}
+				if genv.X2ZU_DEX_LOG then pcall(genv.X2ZU_DEX_LOG, string.format(T("goneLog"), lastPath, inst.ClassName)) end
+				if selected == inst then
+					box.Adornee = nil
+					updateHeader()
+					toast(T("goneToast"))
+				end
+			end
 		end)
 	end
 	updateHeader()
@@ -1948,13 +1979,18 @@ end
 local EXPORT_DIR = "MiniDex"
 local function saveExport(mode, text, roots)
 	if type(writefile) ~= "function" then return nil end
+	-- แยกโฟลเดอร์ตาม PlaceId: MiniDex/<PlaceId>/ชื่อ_tree.txt (เกมเดียวหลาย place ไม่ปนกัน)
+	-- one folder per PlaceId: MiniDex/<PlaceId>/name_tree.txt (places of the same game do not mix)
+	local placeDir = EXPORT_DIR .. "/" .. tostring(game.PlaceId)
 	if type(makefolder) == "function" then
-		local has = false
-		if type(isfolder) == "function" then
-			local okF, ex = pcall(isfolder, EXPORT_DIR)
-			has = okF and ex == true
+		for _, dir in ipairs({EXPORT_DIR, placeDir}) do
+			local has = false
+			if type(isfolder) == "function" then
+				local okF, ex = pcall(isfolder, dir)
+				has = okF and ex == true
+			end
+			if not has then pcall(makefolder, dir) end
 		end
-		if not has then pcall(makefolder, EXPORT_DIR) end
 	end
 	local root = roots[1]
 	local base = (root == game) and "game" or tostring(root.Name)
@@ -1962,7 +1998,7 @@ local function saveExport(mode, text, roots)
 	if #roots > 1 then base = base .. "_and" .. (#roots - 1) .. "more" end -- หลายชิ้น: ชื่อไฟล์บอกจำนวน / several items: name shows the count
 	if #base > 40 then base = base:sub(1, 40) end
 	local suffix = (mode == "script") and "_script.lua" or ((mode == "props") and "_props.txt" or "_tree.txt")
-	local path = EXPORT_DIR .. "/" .. base .. suffix
+	local path = placeDir .. "/" .. base .. suffix
 	local ok = pcall(writefile, path, text)
 	if not ok then return nil end
 	return path
@@ -2355,7 +2391,10 @@ local function pick(pos)
 end
 
 local function isTap(i)
-	return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
+	-- คลิกซ้าย / คลิกขวา / แตะจอ ใช้เลือกได้หมด (คลิกขวาแล้วลากหมุนกล้อง จะไม่เลือก เพราะเช็คระยะขยับ < 12px ด้านล่าง)
+	-- left click, right click and touch all select (a right-drag to rotate the camera does not, see the 12px check below)
+	local t = i.UserInputType
+	return t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.MouseButton2 or t == Enum.UserInputType.Touch
 end
 -- เลือกตอน "ปล่อย" และต้องขยับน้อยกว่า 12px (กันเวลาหมุนกล้อง)
 -- แตะโดนแผง/ปุ่ม UI จะถูกกินอินพุต (gameProcessed) ไม่ไปเลือกของข้างหลัง
@@ -2396,6 +2435,8 @@ do -- ห่อด้วย do...end ไม่ให้นับ local ระด
 			if liveScroll then liveScroll.CanvasPosition = Vector2.new(0, liveScroll.AbsoluteCanvasSize.Y) end
 		end
 	end
+
+	genv.X2ZU_DEX_LOG = addLog -- ให้ setSelected จดตอนชิ้นที่เลือกถูกลบ / lets setSelected log deletions here
 
 	local function countWatches()
 		local n = 0
