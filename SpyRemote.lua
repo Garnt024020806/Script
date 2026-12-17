@@ -243,13 +243,20 @@ local TOP_H, LEFT_W, FN_H = 30, 150, 130 -- top bar height, log list width, butt
 local SEARCH_H = 26                       -- ความสูงช่องค้นหาเหนือลิสต์ / height of the search box above the log list
 -- UI state (ต้องประกาศก่อนสร้าง UI ด้านล่าง ไม่งั้นเป็น nil แล้วสคริปต์ล้ม / must be declared before the UI below is built, or it is nil and the script dies)
 --- UI state for the search box / pause toggle (kept in one table to save local slots)
-local Extra = {paused = false, query = "", box = nil}
+local Extra = {
+    paused = false, query = "", box = nil,
+    pins = {},                       -- ปักหมุด: pins[remote] = true / pinned remotes
+    recording = false, rec = {},     -- อัดสคริปต์ / script recorder
+    logReturns = true,               -- จับค่าที่ server ตอบกลับ / capture RemoteFunction return values
+    incoming = true, incSeen = {}, incConns = {}, incRate = {}, -- remote ที่ server ยิงมา / server -> client remotes
+}
 local MIN_W, MIN_H = 480, 300            -- smallest window size
 
 -- Thai text, keyed by the English text used in the code. Add new buttons here.
 local TH = {
     ["Copy Code"] = "ก๊อปโค้ด", ["Copy Remote"] = "ก๊อป Remote", ["Run Code"] = "รันโค้ด",
-    ["Get Script"] = "หา Script", ["Function Info"] = "ข้อมูล Func", ["Clr Logs"] = "ล้าง Log", ["Pause"] = "หยุดจด", ["Run Edited"] = "รันที่แก้",
+    ["Get Script"] = "หา Script", ["Function Info"] = "ข้อมูล Func", ["Clr Logs"] = "ล้าง Log", ["Pause"] = "หยุดจด", ["Pin"] = "ปักหมุด", ["Stats"] = "สถิติ", ["Record"] = "อัดสคริปต์", ["Save Log"] = "บันทึก Log",
+    ["Incoming"] = "รับจาก Server", ["Returns"] = "ค่าตอบกลับ", ["Run Edited"] = "รันที่แก้",
     ["Exclude (i)"] = "ซ่อน (ตัวนี้)", ["Exclude (n)"] = "ซ่อน (ชื่อ)", ["Clr Blacklist"] = "เลิกซ่อน",
     ["Block (i)"] = "บล็อก (ตัวนี้)", ["Block (n)"] = "บล็อก (ชื่อ)", ["Clr Blocklist"] = "เลิกบล็อก",
     ["Decompile"] = "Decompile", ["Disable Info"] = "เปิดปิด Info", ["Autoblock"] = "กันสแปม",
@@ -279,6 +286,16 @@ local TH = {
     ["Pause logging new remotes (the game keeps running normally)"] = "หยุดจด remote ใหม่ชั่วคราว (เกมทำงานปกติ) กดอีกทีเพื่อจดต่อ",
     ["Run the code currently in the code box (edit the args first, then click)"] = "รันโค้ดที่อยู่ในกล่องโค้ดตอนนี้ (แก้ args ก่อนแล้วกด)",
     ["Paused"] = "หยุดจดแล้ว", ["Resumed"] = "จดต่อแล้ว",
+    ["Pin the selected remote to the top of the list (click again to unpin)"] = "ปักหมุด remote ที่เลือกไว้บนสุดของลิสต์ (กดอีกทีเพื่อเลิก)",
+    ["Show which remotes fire most often (calls, variants, calls per second)"] = "ดูว่า remote ไหนยิงบ่อยสุด (จำนวนครั้ง, แบบ args, ครั้ง/วินาที)",
+    ["Record every call you make, click again to stop and turn them into a script with the real delays"] = "อัดทุก remote ที่ยิง กดอีกทีเพื่อหยุดแล้วสร้างสคริปต์พร้อมเวลารอจริง",
+    ["Save all logged calls to a .txt file in your workspace (one folder per PlaceId)"] = "บันทึก log ทั้งหมดเป็นไฟล์ .txt ใน workspace (แยกโฟลเดอร์ตาม PlaceId)",
+    ["Also log remotes the SERVER fires at you (OnClientEvent)"] = "จด remote ที่ SERVER ยิงมาหาเราด้วย (OnClientEvent)",
+    ["Capture what the server returns from RemoteFunctions (shown under the script)"] = "จับค่าที่ server ตอบกลับจาก RemoteFunction (โชว์ใต้สคริปต์)",
+    ["Select a remote first"] = "เลือก remote ก่อน", ["Pinned"] = "ปักหมุดแล้ว", ["Unpinned"] = "เลิกปักหมุดแล้ว",
+    ["Recording..."] = "กำลังอัด...", ["Nothing recorded"] = "ยังไม่ได้อัดอะไรเลย", ["No logs yet"] = "ยังไม่มี log",
+    ["Incoming remote: nothing to re-fire"] = "อันนี้ server ยิงมา ไม่มีอะไรให้ยิงซ้ำ",
+    ["ON"] = "เปิด", ["OFF"] = "ปิด",
     ["Copied successfully!"] = "ก๊อปแล้ว", ["Copied!"] = "ก๊อปแล้ว", ["Executing..."] = "กำลังรัน...",
     ["Executed successfully!"] = "รันสำเร็จ", ["Execution error!"] = "รันแล้ว error",
     ["Source not found"] = "ไม่เจอ source", ["Source not found!"] = "ไม่เจอ source", ["Done!"] = "เสร็จแล้ว",
@@ -1095,6 +1112,114 @@ function applyLogFilter()
     updateRemoteCanvas()
 end
 
+--- ปักหมุด: แถวของ remote ที่ปักไว้ใช้ LayoutOrder ติดลบ เลยอยู่บนสุดเสมอ / pinned rows get a hugely negative LayoutOrder so they stay on top
+function pinOffset(remote)
+    return Extra.pins[remote] and -2000000000 or 0
+end
+
+--- ตั้งชื่อบนแถว: "* " = ปักหมุด, "<< " = server ยิงมา / row label: "* " pinned, "<< " received from the server
+function relabelLog(log)
+    if log.Label then
+        log.Label.Text = (Extra.pins[log.Remote] and "* " or "") .. (log.Incoming and "<< " or "") .. tostring(log.BaseName)
+    end
+end
+
+--- ข้อความค่าตอบกลับของ RemoteFunction (ต่อท้ายสคริปต์ที่ gen) / the return-value text appended under the generated script
+function returnText(rv)
+    if not rv or not rv.done then return nil end
+    if (rv.n or 0) == 0 then return "\n\n-- >> the server returned nothing" end
+    local ok, txt = pcall(function() return LazyFix.Convert(rv.data, true) end)
+    return "\n\n-- >> the server returned this to InvokeServer:\nlocal returned = " .. (ok and tostring(txt) or "nil -- could not convert")
+end
+
+--- บันทึกไฟล์ลง workspace: SimpleSpy/<PlaceId>/<prefix>_วันที่_เวลา.<ext> คืน path หรือ nil ถ้าเขียนไม่ได้ (แล้วก๊อปลงคลิปบอร์ดแทน)
+--- Saves into the workspace: SimpleSpy/<PlaceId>/<prefix>_date_time.<ext>. Returns the path, or nil if it could not write (text is copied instead).
+function saveTextFile(prefix, ext, text)
+    local dir = "SimpleSpy/" .. tostring(game.PlaceId)
+    if type(writefile) == "function" then
+        if type(makefolder) == "function" then
+            for _, d in ipairs({"SimpleSpy", dir}) do
+                local has = false
+                if type(isfolder) == "function" then
+                    local okF, ex = pcall(isfolder, d)
+                    has = okF and ex == true
+                end
+                if not has then pcall(makefolder, d) end
+            end
+        end
+        local path = dir .. "/" .. prefix .. "_" .. os.date("%Y%m%d_%H%M%S") .. "." .. ext
+        if pcall(writefile, path, text) then return path end
+    end
+    if setclipboard then pcall(setclipboard, text) end
+    return nil
+end
+
+--- สถิติ: เรียงตามจำนวนครั้งที่ยิง / stats: ranked by number of calls
+function statsText()
+    local by, list = {}, {}
+    local total, minT, maxT = 0, math.huge, 0
+    for _, log in next, logs do
+        local dir = log.Incoming and "in" or "out"
+        by[log.Remote] = by[log.Remote] or {}
+        local e = by[log.Remote][dir]
+        if not e then
+            e = {name = tostring(log.BaseName or log.Name), class = log.Remote.ClassName, dir = dir, calls = 0, rows = 0, first = log.First or 0, last = log.Last or 0}
+            by[log.Remote][dir] = e
+            list[#list + 1] = e
+        end
+        e.calls += log.Count
+        e.rows += 1
+        e.first = math.min(e.first, log.First or e.first)
+        e.last = math.max(e.last, log.Last or e.last)
+        total += log.Count
+        minT = math.min(minT, log.First or minT)
+        maxT = math.max(maxT, log.Last or maxT)
+    end
+    table.sort(list, function(a, b) return a.calls > b.calls end)
+    local out = {("-- SimpleSpy stats | %d remotes | %d calls | window %.0fs"):format(#list, total, (minT == math.huge) and 0 or (maxT - minT)),
+                 "-- dir: ^ = we fired it, v = the server fired it at us | variants = different args",
+                 ""}
+    for i = 1, math.min(#list, 30) do
+        local e = list[i]
+        local span = e.last - e.first
+        local rate = (span >= 1) and ("%.1f/s"):format(e.calls / span) or "-"
+        out[#out + 1] = ("%2d. %s %-26s %5d calls  %3d variants  %s"):format(i, e.dir == "in" and "v" or "^", e.name:sub(1, 26), e.calls, e.rows, rate)
+    end
+    if #list == 0 then out[#out + 1] = "(no logs yet)" end
+    return table.concat(out, "\n")
+end
+
+--- log ทั้งหมดเป็นข้อความ (สูงสุด 300 แถว) / the whole log as text (up to 300 rows)
+function logsToText()
+    local out = {("-- SimpleSpy log | PlaceId %s | saved %s | %d rows"):format(tostring(game.PlaceId), os.date("%Y-%m-%d %H:%M:%S"), #logs), ""}
+    for i = 1, math.min(#logs, 300) do
+        local log = logs[i]
+        out[#out + 1] = ("-- #%d [%s] %s%s  x%d  (%s)"):format(i, log.Time or "?", log.Incoming and "<< " or "", tostring(log.BaseName), log.Count, log.Remote.ClassName)
+        local ok, g = pcall(genScript, log.Remote, log.args)
+        out[#out + 1] = ok and tostring(g) or "-- could not convert this call"
+        local rt = returnText(log.returnvalue)
+        if rt then out[#out + 1] = rt end
+        out[#out + 1] = ""
+    end
+    if #logs > 300 then out[#out + 1] = ("-- ... %d more rows not written"):format(#logs - 300) end
+    return table.concat(out, "\n")
+end
+
+--- สร้างสคริปต์จากที่อัดไว้: เรียงตามลำดับ + task.wait ตามเวลาจริง (ห่างกัน 0.05-30 วิ) / builds a script from the recording with the real delays
+function buildRecording()
+    local rec = Extra.rec
+    local out = {("-- SimpleSpy recording | PlaceId %s | %d calls | %s"):format(tostring(game.PlaceId), #rec, os.date("%Y-%m-%d %H:%M:%S")), ""}
+    local prev = rec[1] and rec[1].t
+    for i, r in ipairs(rec) do
+        local dt = math.clamp(r.t - prev, 0, 30)
+        prev = r.t
+        if i > 1 and dt >= 0.05 then out[#out + 1] = ("task.wait(%.2f)"):format(dt) end
+        local ok, g = pcall(genScript, r.remote, r.args)
+        out[#out + 1] = "do\n" .. (ok and tostring(g) or ("-- could not convert call #" .. i)) .. "\nend"
+    end
+    return table.concat(out, "\n")
+end
+
 --- ซ่อนแถวที่เข้าเงื่อนไขทันที (ใช้ตอนกด Exclude) / hide matching rows right away (used by Exclude)
 function hideLogsWhere(pred)
     for _, log in next, logs do
@@ -1144,6 +1269,10 @@ end
 --- @param function_info string
 --- @param blocked any
 function newRemote(type, data)
+    -- อัดสคริปต์: เก็บทุกครั้งที่ยิง (แยกจากการรวมแถว X1/X2 จะได้ลำดับกับเวลาครบ) / the recorder keeps every call, independent of the X1/X2 row merging
+    if Extra.recording and not data.incoming and #Extra.rec < 500 then
+        Extra.rec[#Extra.rec + 1] = {t = data.time or os.clock(), remote = data.remote, args = data.args}
+    end
     if Extra.paused then return end -- กด Pause อยู่: ไม่จดอันใหม่ / paused: do not log new calls
     if layoutOrderNum < 1 then layoutOrderNum = 999999999 end
     local remote = data.remote
@@ -1156,14 +1285,15 @@ function newRemote(type, data)
     if prev and prev.Log and prev.Log.Parent then
         prev.Count += 1
         prev.Badge.Text = "X" .. prev.Count
-        prev.Log.LayoutOrder = layoutOrderNum
+        prev.Last = data.time or os.clock()
+        prev.Log.LayoutOrder = layoutOrderNum + pinOffset(prev.Remote)
         layoutOrderNum -= 1
         return
     end
 
-    local RemoteTemplate = Create("Frame",{LayoutOrder = layoutOrderNum,Name = "RemoteTemplate",Parent = LogList,BackgroundTransparency = 1,Size = UDim2.fromOffset(LEFT_W - 12, 30)})
+    local RemoteTemplate = Create("Frame",{LayoutOrder = layoutOrderNum + pinOffset(remote),Name = "RemoteTemplate",Parent = LogList,BackgroundTransparency = 1,Size = UDim2.fromOffset(LEFT_W - 12, 30)})
     local Button = Round(Create("TextButton",{Name = "Button",Parent = RemoteTemplate,BackgroundColor3 = Theme.Item,BorderSizePixel = 0,Size = UDim2.new(1, 0, 0, 26),AutoButtonColor = false,Text = ""}))
-    local ColorBar = Round(Create("Frame",{Name = "ColorBar",Parent = RemoteTemplate,BackgroundColor3 = (type == "event" and Theme.Event) or Theme.Func,BorderSizePixel = 0,Position = UDim2.fromOffset(5, 6),Size = UDim2.fromOffset(4, 14),ZIndex = 2}), 2)
+    local ColorBar = Round(Create("Frame",{Name = "ColorBar",Parent = RemoteTemplate,BackgroundColor3 = (data.incoming and Theme.Accent) or (type == "event" and Theme.Event) or Theme.Func,BorderSizePixel = 0,Position = UDim2.fromOffset(5, 6),Size = UDim2.fromOffset(4, 14),ZIndex = 2}), 2)
     local Text = Create("TextLabel",{TextTruncate = Enum.TextTruncate.AtEnd,Name = "Text",Parent = RemoteTemplate,BackgroundTransparency = 1,Position = UDim2.fromOffset(15, 0),Size = UDim2.new(1, -52, 0, 26),ZIndex = 2,Font = Enum.Font.Gotham,Text = remote.Name,TextColor3 = Theme.Text,TextSize = 12,TextXAlignment = Enum.TextXAlignment.Left})
     -- ป้ายจำนวนครั้งที่ยิง (X1, X2, ...) ชิดขวาของแถว / call-count badge on the right of the row
     local Badge = Create("TextLabel",{Name = "Badge",Parent = RemoteTemplate,BackgroundTransparency = 1,AnchorPoint = Vector2.new(1, 0),Position = UDim2.new(1, -4, 0, 0),Size = UDim2.fromOffset(34, 26),ZIndex = 2,Font = Enum.Font.GothamBold,Text = "X1",TextColor3 = Theme.Accent,TextSize = 11,TextXAlignment = Enum.TextXAlignment.Right})
@@ -1178,6 +1308,12 @@ function newRemote(type, data)
         Log = RemoteTemplate,
         Button = Button,
         Badge = Badge,
+        Label = Text,
+        BaseName = remote.Name,
+        Incoming = data.incoming,
+        Time = os.date("%H:%M:%S"),
+        First = data.time or os.clock(),
+        Last = data.time or os.clock(),
         Count = 1,
         Blocked = data.blocked or data.blockcheck, -- hook ส่งมาชื่อ blockcheck / the hook passes it as blockcheck
         Source = callingscript,
@@ -1186,6 +1322,7 @@ function newRemote(type, data)
     }
 
     logs[#logs + 1] = log
+    relabelLog(log)
     if Extra.query ~= "" and not tostring(log.Name or ""):lower():find(Extra.query, 1, true) then
         RemoteTemplate.Visible = false -- ไม่ตรงกับคำค้น / does not match the current search
     end
@@ -1194,6 +1331,11 @@ function newRemote(type, data)
         logthread(running())
         eventSelect(RemoteTemplate)
         log.GenScript = genScript(log.Remote, log.args)
+        if log.Incoming then
+            log.GenScript = "-- << RECEIVED from the server (OnClientEvent), we did not fire this.\n-- The last line below would send it BACK to the server. Delete it if you only want to read the data.\n\n" .. log.GenScript
+        end
+        local rt = returnText(log.returnvalue)
+        if rt then log.GenScript = log.GenScript .. rt end
         if log.Blocked then
             log.GenScript = "-- THIS REMOTE WAS PREVENTED FROM FIRING TO THE SERVER BY SIMPLESPY\n\n" .. log.GenScript
         end
@@ -1896,6 +2038,58 @@ function remoteHandler(data)
     end
 end
 
+--- เรียกของจริงแล้วเก็บค่าที่ server ตอบกลับ (RemoteFunction) ไว้ใน data.returnvalue ก่อนคืนให้เกม
+--- calls the real function, stores what the server returned in data.returnvalue, then hands it back to the game unchanged
+local function captureReturn(orig, data, method, ...)
+    if method and setnamecallmethod then setnamecallmethod(method) end -- ให้ namecall method ยังเป็นตัวเดิม / keep the namecall method intact
+    local ret = table.pack(orig(...))
+    local arr = {}
+    for i = 1, ret.n do arr[i] = ret[i] end
+    data.returnvalue.data = arr
+    data.returnvalue.n = ret.n
+    data.returnvalue.done = true
+    return table.unpack(ret, 1, ret.n)
+end
+
+--- remote ที่ SERVER ยิงมาหาเรา (OnClientEvent): ต่อ event ฟังตรงๆ ไม่ต้อง hook / server -> client remotes: we just listen, no hooking
+function hookIncoming(remote)
+    local key = OldDebugId(remote)
+    if Extra.incSeen[key] then return end
+    Extra.incSeen[key] = true
+    local okC, conn = pcall(function()
+        return remote.OnClientEvent:Connect(function(...)
+            if not Extra.incoming then return end
+            local now = os.clock()
+            local rate = Extra.incRate[key]
+            if not rate or now - rate.t0 >= 1 then rate = {t0 = now, n = 0} Extra.incRate[key] = rate end
+            rate.n += 1
+            if rate.n > 40 then return end -- ยิงถี่เกิน 40 ครั้ง/วิ ข้ามไว้ก่อนกัน UI แลค / over 40 per second: skipped so the UI does not lag
+            local args = {...}
+            local id = ThreadGetDebugId(remote)
+            if tablecheck(blacklist, remote, id) or IsCyclicTable(args) then return end
+            newRemote("event", {
+                remote = remote, args = deepclone(args), method = "OnClientEvent", metamethod = "OnClientEvent",
+                id = id, returnvalue = {}, time = now, incoming = true,
+            })
+        end)
+    end)
+    if okC and conn then table.insert(Extra.incConns, conn) end
+end
+
+function startIncoming()
+    task.spawn(function()
+        local n = 0
+        for _, d in ipairs(game:GetDescendants()) do
+            if IsA(d, "RemoteEvent") or IsA(d, "UnreliableRemoteEvent") then hookIncoming(cloneref(d) or d) end
+            n += 1
+            if n % 3000 == 0 then task.wait() end
+        end
+    end)
+    table.insert(connections, game.DescendantAdded:Connect(function(d)
+        if IsA(d, "RemoteEvent") or IsA(d, "UnreliableRemoteEvent") then hookIncoming(cloneref(d) or d) end
+    end))
+end
+
 local newindex = function(method,originalfunction,...)
     if typeof(...) == 'Instance' then
         local remote = cloneref(...)
@@ -1916,6 +2110,7 @@ local newindex = function(method,originalfunction,...)
                     metamethod = "__index",
                     blockcheck = blockcheck,
                     id = id,
+                    time = os.clock(),
                     returnvalue = {}
                 }
                 args = nil
@@ -1927,6 +2122,10 @@ local newindex = function(method,originalfunction,...)
                 end
 
                 schedule(remoteHandler,data)
+
+                if Extra.logReturns and not blockcheck and IsA(remote,"RemoteFunction") then
+                    return captureReturn(originalfunction, data, nil, ...)
+                end
 
                 --[[if configs.logreturnvalues and remote:IsA("RemoteFunction") then
                     local thread = running()
@@ -1976,6 +2175,7 @@ local newnamecall = newcclosure(function(...)
                         metamethod = "__namecall",
                         blockcheck = blockcheck,
                         id = id,
+                        time = os.clock(),
                         returnvalue = {}
                     }
                     args = nil
@@ -1987,7 +2187,11 @@ local newnamecall = newcclosure(function(...)
                     end
 
                     schedule(remoteHandler,data)
-                    
+
+                    if Extra.logReturns and not blockcheck and IsA(remote,"RemoteFunction") then
+                        return captureReturn(originalnamecall, data, method, ...)
+                    end
+
                     --[[if configs.logreturnvalues and remote.IsA(remote,"RemoteFunction") then
                         local thread = running()
                         local returnargs = {...}
@@ -2098,6 +2302,8 @@ local function shutdown()
     clear(logs)
     clear(repeatIndex)
     clear(remoteLogs)
+    Extra.incoming = false
+    for _, c in ipairs(Extra.incConns) do pcall(function() c:Disconnect() end) end
     disablehooks()
     SimpleSpy3:Destroy()
     Storage:Destroy()
@@ -2127,6 +2333,7 @@ if not getgenv().SimpleSpyExecuted then
             Extra.query = Extra.box.Text:lower()
             applyLogFilter()
         end)
+        startIncoming()
         logthread(spawn(function()
             local suc,err = pcall(game.HttpGet,game,"https://raw.githubusercontent.com/78n/SimpleSpy/main/UpdateLog.lua")
             codebox:setRaw((suc and err) or "")
@@ -2251,6 +2458,10 @@ newButton(
 newButton("Run Code",
     function() return "Click to execute code" end,
     function()
+        if selected and selected.Incoming then
+            TextLabel.Text = "Incoming remote: nothing to re-fire"
+            return
+        end
         local Remote = selected and selected.Remote
         if Remote then
             TextLabel.Text = "Executing..."
@@ -2399,6 +2610,100 @@ newButton(
         TextLabel.Text = Extra.paused and "Paused" or "Resumed"
     end
 )
+
+--- ตัวช่วย: เอาปุ่มล่าสุดที่เพิ่งสร้าง (ไว้ย้อมสีปุ่มสลับ ON/OFF) / the button that was just created, so toggles can tint it
+function lastFunctionButton()
+    local kids = ScrollingFrame:GetChildren()
+    for i = #kids, 1, -1 do
+        if kids[i].Name == "FunctionTemplate" then return kids[i] end
+    end
+end
+
+--- ปักหมุด remote ที่เลือกไว้บนสุด / pin the selected remote to the top
+newButton(
+    "Pin",
+    function() return "Pin the selected remote to the top of the list (click again to unpin)" end,
+    function()
+        if not selected then TextLabel.Text = "Select a remote first" return end
+        local r = selected.Remote
+        Extra.pins[r] = (not Extra.pins[r]) or nil
+        for _, log in next, logs do
+            if log.Remote == r then
+                log.Log.LayoutOrder = log.Log.LayoutOrder + (Extra.pins[r] and -2000000000 or 2000000000)
+                relabelLog(log)
+            end
+        end
+        TextLabel.Text = Extra.pins[r] and "Pinned" or "Unpinned"
+    end
+)
+
+--- สถิติ remote ที่ยิงบ่อยสุด (แสดงในกล่องโค้ด) / most frequent remotes, shown in the code box
+newButton(
+    "Stats",
+    function() return "Show which remotes fire most often (calls, variants, calls per second)" end,
+    function()
+        codebox:setRaw(statsText())
+    end
+)
+
+--- อัดสคริปต์: กดเริ่ม -> เล่นในเกม -> กดหยุด ได้สคริปต์ลำดับเดียวกันพร้อม task.wait ตามเวลาจริง
+--- record: click to start, play, click again to stop and get a script with the same order and real delays
+newButton(
+    "Record",
+    function() return "Record every call you make, click again to stop and turn them into a script with the real delays" end,
+    function(tpl)
+        if not Extra.recording then
+            Extra.rec = {}
+            Extra.recording = true
+            tpl.Button.BackgroundColor3 = Theme.Accent
+            TextLabel.Text = "Recording..."
+            return
+        end
+        Extra.recording = false
+        tpl.Button.BackgroundColor3 = Theme.Item
+        if #Extra.rec == 0 then TextLabel.Text = "Nothing recorded" return end
+        local script = buildRecording()
+        codebox:setRaw(script)
+        local path = saveTextFile("record", "lua", script)
+        TextLabel.Text = path and ("Saved: " .. path) or "Done! (could not write a file, copied to the clipboard)"
+    end
+)
+
+--- บันทึก log ทั้งหมดเป็น .txt / save the whole log as .txt
+newButton(
+    "Save Log",
+    function() return "Save all logged calls to a .txt file in your workspace (one folder per PlaceId)" end,
+    function()
+        if #logs == 0 then TextLabel.Text = "No logs yet" return end
+        TextLabel.Text = "Working..."
+        local path = saveTextFile("log", "txt", logsToText())
+        TextLabel.Text = path and ("Saved: " .. path) or "Done! (could not write a file, copied to the clipboard)"
+    end
+)
+
+--- สลับ: จด remote ที่ server ยิงมา / toggle: log what the server fires at us
+newButton(
+    "Incoming",
+    function() return "Also log remotes the SERVER fires at you (OnClientEvent)" end,
+    function(tpl)
+        Extra.incoming = not Extra.incoming
+        tpl.Button.BackgroundColor3 = Extra.incoming and Theme.Accent or Theme.Item
+        TextLabel.Text = Extra.incoming and "ON" or "OFF"
+    end
+)
+lastFunctionButton().Button.BackgroundColor3 = Theme.Accent -- เริ่มต้นเปิด / starts ON
+
+--- สลับ: จับค่าที่ server ตอบกลับ / toggle: capture RemoteFunction return values
+newButton(
+    "Returns",
+    function() return "Capture what the server returns from RemoteFunctions (shown under the script)" end,
+    function(tpl)
+        Extra.logReturns = not Extra.logReturns
+        tpl.Button.BackgroundColor3 = Extra.logReturns and Theme.Accent or Theme.Item
+        TextLabel.Text = Extra.logReturns and "ON" or "OFF"
+    end
+)
+lastFunctionButton().Button.BackgroundColor3 = Theme.Accent -- เริ่มต้นเปิด / starts ON
 
 --- Excludes the selected.Log Remote from the RemoteSpy
 newButton(
