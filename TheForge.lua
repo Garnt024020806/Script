@@ -2817,6 +2817,7 @@ loadConfig()
 
 local function buildGui()
 local ForgeUI = (function()
+    local ForgeUI = {}
     local TweenService = game:GetService("TweenService")
     local UIS = game:GetService("UserInputService")
     local RunService = game:GetService("RunService")
