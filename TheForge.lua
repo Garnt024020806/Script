@@ -768,7 +768,6 @@ end
 -- โซนที่จะขุด/ตีมอน: ดึงจาก workspace.Rocks ตรงๆ และเอาเฉพาะโซนของเกาะปัจจุบัน
 local function currentWorldAreas()
     local rocksRoot = workspace:FindFirstChild("Rocks")
-    if not rocksRoot then return {} end
     local islandKey, islandNum = currentIsland()
     local names, seen = {}, {}
     local function add(n)
@@ -777,21 +776,40 @@ local function currentWorldAreas()
             table.insert(names, n)
         end
     end
+    -- โซนที่รู้จักของเกาะปัจจุบัน ใส่ไว้เสมอ เผื่อ workspace.Rocks ยังโหลดไม่เสร็จ
+    if islandNum and ISLAND_ZONES[islandNum] then
+        for _, z in ipairs(ISLAND_ZONES[islandNum]) do add(z) end
+    elseif not islandNum then
+        for _, zs in pairs(ISLAND_ZONES) do
+            for _, z in ipairs(zs) do add(z) end
+        end
+    end
+    if not rocksRoot then table.sort(names); return names end
+    local found = {}
+    local function addFound(n)
+        if type(n) == "string" and n ~= "" and not seen[n] then
+            seen[n] = true
+            found[#found + 1] = n
+        end
+    end
     if islandKey then
         local islandFolder = rocksRoot:FindFirstChild(islandKey)
         if islandFolder then
-            for _, c in ipairs(islandFolder:GetChildren()) do add(c.Name) end
-            if #names > 0 then table.sort(names); return names end
+            for _, c in ipairs(islandFolder:GetChildren()) do addFound(c.Name) end
         end
-        for _, area in ipairs(rocksRoot:GetChildren()) do
-            local num = areaIslandNum(area.Name)
-            if area.Name:sub(1, #islandKey) == islandKey or (num ~= nil and num == islandNum) then
-                add(area.Name)
+        if #found == 0 then
+            for _, area in ipairs(rocksRoot:GetChildren()) do
+                local num = areaIslandNum(area.Name)
+                if area.Name:sub(1, #islandKey) == islandKey or (num ~= nil and num == islandNum) then
+                    addFound(area.Name)
+                end
             end
         end
-        if #names > 0 then table.sort(names); return names end
     end
-    for _, area in ipairs(rocksRoot:GetChildren()) do add(area.Name) end
+    if #found == 0 then
+        for _, area in ipairs(rocksRoot:GetChildren()) do addFound(area.Name) end
+    end
+    for _, n in ipairs(found) do add(n) end
     table.sort(names)
     return names
 end
@@ -3968,6 +3986,7 @@ local ForgeUI = (function()
         end)
 
         function ctx.openPicker(drop)
+            if drop._onOpen then pcall(drop._onOpen) end
             local cam = workspace.CurrentCamera
             local vp = (cam and cam.ViewportSize) or Vector2.new(1920, 1080)
             pickerDrop = nil
@@ -3983,21 +4002,23 @@ local ForgeUI = (function()
             local listBottom = drop._multi and 64 or 12
             mList.Position = UDim2.new(0, 12, 0, listTop)
             mList.Size = UDim2.new(1, -24, 1, -(listTop + listBottom))
-            local w = math.min(430, math.max(260, vp.X - 28))
-            local h = math.clamp(math.floor(vp.Y * 0.62), 260, 540)
+            local w = math.min(430, math.max(240, vp.X - 24))
+            local h = math.min(540, math.max(220, math.min(math.floor(vp.Y * 0.62), vp.Y - topInset - 24)))
             panel.Size = UDim2.fromOffset(w, h)
             modal.Visible = true
             pickerRebuild()
         end
 
-        -- Drag window (desktop only)
-        local dragging, dragStart, baseStart = false, nil, nil
+        -- Drag window (PC + mobile), clamped inside screen
+        local dragging, dragStart, dragCenter = false, nil, nil
         header.InputBegan:Connect(function(input)
-            if mobile then return end
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                 dragging = true
                 dragStart = input.Position
-                baseStart = base.Position
+                dragCenter = Vector2.new(
+                    base.AbsolutePosition.X + base.AbsoluteSize.X / 2,
+                    base.AbsolutePosition.Y + base.AbsoluteSize.Y / 2
+                )
                 input.Changed:Connect(function()
                     if input.UserInputState == Enum.UserInputState.End then
                         dragging = false
@@ -4008,8 +4029,15 @@ local ForgeUI = (function()
         track(UIS.InputChanged:Connect(function(input)
             if not dragging then return end
             if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+                local cam = workspace.CurrentCamera
+                local vp = (cam and cam.ViewportSize) or Vector2.new(1920, 1080)
+                local w, h = base.AbsoluteSize.X, base.AbsoluteSize.Y
                 local d = input.Position - dragStart
-                base.Position = UDim2.new(baseStart.X.Scale, baseStart.X.Offset + d.X, baseStart.Y.Scale, baseStart.Y.Offset + d.Y)
+                local minX, maxX = w / 2, math.max(w / 2, vp.X - w / 2)
+                local minY, maxY = topInset + h / 2, math.max(topInset + h / 2, vp.Y - h / 2)
+                local cx = math.clamp(dragCenter.X + d.X, minX, maxX)
+                local cy = math.clamp(dragCenter.Y + d.Y, minY, maxY)
+                base.Position = UDim2.fromOffset(math.floor(cx), math.floor(cy))
             end
         end))
 
@@ -4067,9 +4095,14 @@ local ForgeUI = (function()
             mobile = isMobile
             narrow = (vp.X < 800) or isMobile
             if mobile then
-                base.AnchorPoint = Vector2.new(0, 0)
-                base.Position = UDim2.fromOffset(8, topInset + 8)
-                base.Size = UDim2.fromOffset(math.max(260, vp.X - 16), math.max(260, vp.Y - topInset - 16))
+                -- มือถือ: ขนาด 2.5/4 ของจอ (62.5%) อยู่กลางจอ ลากย้ายได้
+                base.AnchorPoint = Vector2.new(0.5, 0.5)
+                local maxW = math.max(220, vp.X - 16)
+                local maxH = math.max(220, vp.Y - topInset - 16)
+                local w = math.min(maxW, math.max(260, math.floor(vp.X * 2.5 / 4)))
+                local h = math.min(maxH, math.max(240, math.floor(vp.Y * 2.5 / 4)))
+                base.Size = UDim2.fromOffset(w, h)
+                base.Position = UDim2.fromOffset(math.floor(vp.X / 2), math.floor(topInset + (vp.Y - topInset) / 2))
             else
                 base.AnchorPoint = Vector2.new(0.5, 0.5)
                 base.Position = UDim2.fromScale(0.5, 0.5)
@@ -4350,9 +4383,7 @@ local function buildOreOptions()
         end
     end
     for name in pairs(seenOres) do regName(name) end
-    if next(seenOres) == nil then
-        for _, name in ipairs(WIKI_ORES) do regName(name) end
-    end
+    for _, name in ipairs(WIKI_ORES) do regName(name) end
     for name in pairs(selectedOres) do regName(name) end
     table.sort(keys)
     return keys
@@ -4526,6 +4557,9 @@ local function makeMulti(section, nameKey, kind)
         end,
     })
     addLoc(drop, "Dropdown", nameKey)
+    drop._onOpen = function()
+        if refreshUI then refreshUI() end
+    end
     return drop
 end
 
