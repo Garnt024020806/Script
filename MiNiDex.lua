@@ -65,7 +65,7 @@ local TXT = {
 		attrs = "แอตทริบิวต์", addAttr = "เพิ่ม Attr", attrName = "ชื่อ", attrValue = "ค่า", save = "บันทึก",
 		anchor = "Anchor", trp = "โปร่ง", freeze = "Freeze", focus = "โฟกัส", focused = "โฟกัสกล้องแล้ว", tween = "บินไป",
 		watch = "ดูค่า", codeCopy = "Code", watchTitle = "ดูค่าที่เปลี่ยน (เลือก property ที่จะจับตา)", watchLog = "📋 ดูล็อก (%d)",
-		watchStop = "✖ เลิกดูทั้งหมด", watchOn = "กำลังดู %s", watchOff = "เลิกดู %s", watchEmpty = "ยังไม่มีค่าที่เปลี่ยน", watchCopy = "ก๊อปล็อก",
+		watchStop = "✖ เลิกดูทั้งหมด", watchOn = "กำลังดู %s", watchOff = "เลิกดู %s", watchEmpty = "ยังไม่มีค่าที่เปลี่ยน", watchCopy = "ก๊อปล็อก", watchSave = "บันทึก .txt",
 		gone = "🗑 ถูกลบแล้ว", goneToast = "เกมลบชิ้นที่เลือกแล้ว (ยังดูค่าล่าสุดต่อได้)", goneLog = "ลบ: %s [%s]", tapUi = "UI", noUi = "ไม่เจอ UI ตรงนี้", tweening = "กำลังบินไปหา...", tweenDone = "ถึงแล้ว",
 		propsSearch = "ค้นหา property", multiHint = "กดค้างเพื่อเลือกหลายชิ้น",
 	},
@@ -93,7 +93,7 @@ local TXT = {
 		attrs = "Attributes", addAttr = "Add Attr", attrName = "Name", attrValue = "Value", save = "Save",
 		anchor = "Anchor", trp = "Transp", freeze = "Freeze", focus = "Focus", focused = "Camera focused", tween = "Tween",
 		watch = "Watch", codeCopy = "Code", watchTitle = "Watch changes (pick a property to track)", watchLog = "📋 View log (%d)",
-		watchStop = "✖ Stop all watches", watchOn = "Watching %s", watchOff = "Stopped %s", watchEmpty = "No changes yet", watchCopy = "Copy log",
+		watchStop = "✖ Stop all watches", watchOn = "Watching %s", watchOff = "Stopped %s", watchEmpty = "No changes yet", watchCopy = "Copy log", watchSave = "Save .txt",
 		gone = "🗑 Deleted", goneToast = "The game deleted the selected item (last values still readable)", goneLog = "Deleted: %s [%s]", tapUi = "UI", noUi = "No UI there", tweening = "Flying to it...", tweenDone = "Arrived",
 		propsSearch = "Search property", multiHint = "Long-press to select many",
 	},
@@ -1606,7 +1606,11 @@ end
 -- ไม่ใช้ TweenService กับตัวละครตรงๆ เพราะฟิสิกส์ (แรงโน้มถ่วง) จะสู้จนภาพกระตุก
 -- Smooth fly to the selected item (instead of an instant TP): move CFrame every frame with easing, velocity zeroed.
 -- TweenService on the character itself is avoided because physics (gravity) fights it and jitters.
-do -- ห่อด้วย do...end เพื่อไม่ให้นับ local ระดับบนสุดเพิ่ม (Roblox จำกัด 200) / wrapped so it adds no top-level locals (limit is 200)
+-- ห่อด้วย function ที่เรียกทันที: local ข้างในอยู่ในโควต้าของ function นี้ ไม่นับรวมกับ local ระดับบนสุด (จำกัด 200)
+-- (do...end ธรรมดายังนับรวมอยู่ เพราะ local ด้านนอกยังไม่หมดอายุ เลยเคยทำให้คอมไพล์ไม่ผ่าน)
+-- wrapped in an immediately-called function: its locals use their own 200 quota, not the main chunk's.
+-- (a plain do...end still counts toward the main chunk because the outer locals are still alive, which broke compilation)
+;(function()
 local TWEEN_SPEED = 80 -- studs/วินาที แก้ได้ / studs per second, edit here
 local tweenConn = nil
 local function cancelTween()
@@ -1645,7 +1649,7 @@ local function tweenToSelected()
 end
 quickBtn(5, "tween", C.tpBtn).Activated:Connect(tweenToSelected)
 conns[#conns + 1] = {Disconnect = cancelTween} -- ให้ cleanup ตอนปิด/รันซ้ำ เรียก cancelTween ให้เอง / cleanup calls cancelTween on close or re-run
-end
+end)()
 
 local function cloneSelected()
 	if #selOrder == 0 then toast(T("needSel")) return end
@@ -2420,7 +2424,11 @@ end)
 -- Watch: tap Watch in the Properties header, pick a property of the selected item; every change is logged with time and old -> new.
 --        Tap Watch again and choose "View log" to read it (can stay open, updates live).
 -- Code:  copies the selection as `local name = game:GetService(...)...`, one line per selected item.
-do -- ห่อด้วย do...end ไม่ให้นับ local ระดับบนสุดเพิ่ม (Roblox จำกัด 200) / wrapped so it adds no top-level locals (limit is 200)
+-- ห่อด้วย function ที่เรียกทันที: local ข้างในอยู่ในโควต้าของ function นี้ ไม่นับรวมกับ local ระดับบนสุด (จำกัด 200)
+-- (do...end ธรรมดายังนับรวมอยู่ เพราะ local ด้านนอกยังไม่หมดอายุ เลยเคยทำให้คอมไพล์ไม่ผ่าน)
+-- wrapped in an immediately-called function: its locals use their own 200 quota, not the main chunk's.
+-- (a plain do...end still counts toward the main chunk because the outer locals are still alive, which broke compilation)
+;(function()
 	local WATCH_MAX_LOG = 300   -- เก็บล็อกล่าสุดกี่บรรทัด / max log lines kept
 	local WATCH_MAX_RATE = 20   -- ค่าที่เปลี่ยนถี่เกินนี้ต่อวินาทีจะข้าม (กันล็อกท่วม) / changes per second before a watch is throttled
 	local watches = {}          -- watches[inst][prop] = {conn, last, n, t0}
@@ -2490,6 +2498,38 @@ do -- ห่อด้วย do...end ไม่ให้นับ local ระด
 		return true
 	end
 
+	-- บันทึกล็อกเป็นไฟล์ .txt ใน workspace ของ executor: MiniDex/<PlaceId>/watchlog_วันที่_เวลา.txt
+	-- (โฟลเดอร์เดียวกับ Export แยกตาม PlaceId) ถ้าเขียนไฟล์ไม่ได้ จะก๊อปลงคลิปบอร์ดแทน
+	-- Saves the log as a .txt in the executor workspace: MiniDex/<PlaceId>/watchlog_date_time.txt
+	-- (same per-PlaceId folder as Export). If files cannot be written it falls back to the clipboard.
+	local function saveLogFile()
+		if #watchLog == 0 then toast(T("watchEmpty")) return end
+		local text = "-- MiniDex watch log | PlaceId: " .. tostring(game.PlaceId) .. " | saved " .. os.date("%Y-%m-%d %H:%M:%S") .. "\n" .. table.concat(watchLog, "\n")
+		if type(writefile) ~= "function" then
+			if copyText(text) then toast(T("expNoFs")) else toast(T("noClip")) end
+			return
+		end
+		local dir = EXPORT_DIR .. "/" .. tostring(game.PlaceId)
+		if type(makefolder) == "function" then
+			for _, d in ipairs({EXPORT_DIR, dir}) do
+				local has = false
+				if type(isfolder) == "function" then
+					local okF, ex = pcall(isfolder, d)
+					has = okF and ex == true
+				end
+				if not has then pcall(makefolder, d) end
+			end
+		end
+		local path = dir .. "/watchlog_" .. os.date("%Y%m%d_%H%M%S") .. ".txt"
+		if pcall(writefile, path, text) then
+			toast(string.format(T("expSaved"), path))
+		elseif copyText(text) then
+			toast(T("expNoFs"))
+		else
+			toast(T("noClip"))
+		end
+	end
+
 	local function openWatchLog()
 		openModal(math.min(300, dockW - 20), math.max(200, math.min(380, dock.AbsoluteSize.Y - 60)), function(c)
 			mk("TextLabel", {Position = UDim2.new(0, 14, 0, 8), Size = UDim2.new(1, -28, 0, 24), BackgroundTransparency = 1, Text = T("watchTitle"), Font = FONT_B,
@@ -2500,17 +2540,18 @@ do -- ห่อด้วย do...end ไม่ให้นับ local ระด
 			liveLabel = mk("TextLabel", {Size = UDim2.new(1, -8, 0, 0), Position = UDim2.new(0, 4, 0, 2), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
 				Text = (#watchLog > 0) and table.concat(watchLog, "\n") or T("watchEmpty"), Font = FONT, TextSize = 12, TextColor3 = C.text, TextWrapped = true,
 				TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 43}, liveScroll)
-			local function foot(xScale, xOff, key, color, cb)
-				local b = mk("TextButton", {Position = UDim2.new(xScale, xOff, 1, -48), Size = UDim2.new(0.5, -20, 0, 36), BackgroundColor3 = color, Text = T(key), Font = FONT_B,
-					TextSize = 13, TextColor3 = C.text, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 42}, c)
+			local function foot(i, key, color, cb) -- ปุ่มล่าง 3 ปุ่มเท่าๆ กัน / three equal buttons at the bottom
+				local b = mk("TextButton", {Position = UDim2.new((i - 1) / 3, (i == 1) and 8 or 4, 1, -48), Size = UDim2.new(1 / 3, -12, 0, 36), BackgroundColor3 = color, Text = T(key), Font = FONT_B,
+					TextSize = 12, TextColor3 = C.text, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 42}, c)
 				corner(b, 10)
 				b.Activated:Connect(cb)
 			end
-			foot(0, 14, "watchCopy", C.hover, function()
+			foot(1, "watchCopy", C.hover, function()
 				if #watchLog == 0 then return end
 				if copyText(table.concat(watchLog, "\n")) then toast(T("copied")) else toast(T("noClip")) end
 			end)
-			foot(0.5, 6, "clear", C.hover, function()
+			foot(2, "watchSave", C.tpBtn, saveLogFile)
+			foot(3, "clear", C.hover, function()
 				watchLog = {}
 				liveLabel.Text = T("watchEmpty")
 			end)
@@ -2596,14 +2637,18 @@ do -- ห่อด้วย do...end ไม่ให้นับ local ระด
 	smallBtn(-66, "codeCopy", true, copyAsCode)
 
 	conns[#conns + 1] = {Disconnect = stopAll} -- ปิดสคริปต์ = เลิก watch ทั้งหมด / closing the script drops every watch
-end
+end)()
 
 ---------------- แตะเลือก UI ในเกม (GuiObject) ----------------
 -- เปิดด้วยปุ่ม "UI" ที่หัวแผง: แตะตรงไหน เลือก UI ชิ้นบนสุดตรงนั้น แตะที่เดิมซ้ำ = ไล่ลงไปชิ้นที่อยู่ข้างใต้ (ทีละชั้น)
 -- ไม่เช็ค gameProcessed เพราะการแตะปุ่มของเกมจะถูกเกมกินไปก่อน แต่เราต้องการเลือกมันนั่นแหละ
 -- Enabled by the "UI" pill in the header: tap selects the top-most UI under the finger; tapping the same spot again
 -- walks down to the next one underneath. gameProcessed is ignored on purpose: game buttons eat the tap but we want to select them.
-do -- ห่อด้วย do...end ไม่ให้นับ local ระดับบนสุดเพิ่ม (Roblox จำกัด 200) / wrapped so it adds no top-level locals (limit is 200)
+-- ห่อด้วย function ที่เรียกทันที: local ข้างในอยู่ในโควต้าของ function นี้ ไม่นับรวมกับ local ระดับบนสุด (จำกัด 200)
+-- (do...end ธรรมดายังนับรวมอยู่ เพราะ local ด้านนอกยังไม่หมดอายุ เลยเคยทำให้คอมไพล์ไม่ผ่าน)
+-- wrapped in an immediately-called function: its locals use their own 200 quota, not the main chunk's.
+-- (a plain do...end still counts toward the main chunk because the outer locals are still alive, which broke compilation)
+;(function()
 	local GuiService = game:GetService("GuiService")
 	local hl = mk("Frame", {BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, ZIndex = 5, Active = false}, gui)
 	stroke(hl, C.accent, 2, 0)
@@ -2698,7 +2743,7 @@ do -- ห่อด้วย do...end ไม่ให้นับ local ระด
 			hl.Visible = false
 		end
 	end)
-end
+end)()
 
 ---------------- ติดตามเกมเปลี่ยน + อัปเดตค่าสด ----------------
 conns[#conns + 1] = game.DescendantAdded:Connect(function(d)
