@@ -71,9 +71,9 @@ local CFG = {
     lang         = "TH",
     tweenSpeed   = 45,
     mining       = false,
-    autoSell     = true,
-    sellEssence  = true,  -- ขาย Essence ด้วยแท็บ Essence ในหน้า sell
-    sellRune     = true,  -- ขาย Rune ด้วยแท็บ Rune ในหน้า sell
+    autoSell     = false,
+    sellEssence  = false, -- ขาย Essence ด้วยแท็บ Essence ในหน้า sell
+    sellRune     = false, -- ขาย Rune ด้วยแท็บ Rune ในหน้า sell
     sellQuest    = false, -- ขายของในแท็บ Quest ของหน้า sell (ปิดไว้ก่อน กันขายของเควส)
     sellConsumables = false, -- ขายของในแท็บ Consumables ของหน้า sell (ปิดไว้ก่อน กันขายของใช้)
     sellInterval = 60,
@@ -107,17 +107,17 @@ local CFG = {
     hitTimeout   = 3,    -- รอ remote ตีสูงสุดกี่วิ กันเกมไม่ตอบแล้วยืนค้าง / max seconds to wait for a hit remote
     watchdogSeconds = 25, -- ไม่ขยับ/ไม่ตีโดนนานเกินนี้ = ข้ามหินก้อนนี้ / no progress this long = skip the rock
     areas = {},
-    autoParry    = true,
+    autoParry    = false,
     parryDelayMs = 120,
-    autoComet    = true,
+    autoComet    = false,
     cometDelayMs = 250,
     autoBoss     = false,
     bossTier     = 1,
     bossCooldown = 600,
-    autoPotion   = true,
+    autoPotion   = false,
     potionIntervalMin = 3, -- กิน potion ทุกกี่นาที (1-5)
     potionBuyCount = 3,    -- ซื้อ potion เพิ่มกี่ชิ้นเมื่อหมด (1-10)
-    autoForge    = true,
+    autoForge    = false,
     forgeItemType = "Weapon", -- Weapon / Armor
     forgeOresPerCraft = 4,    -- จำนวนแร่ต่อการ forge 1 ครั้ง (3-10)
     forgePerfect = true,      -- เล่นมินิเกม Melt/Pour/Hammer เป๊ะ 100%
@@ -126,12 +126,17 @@ local CFG = {
     forgeMold    = true,
     forgeHammer  = true,
     forgeAccept  = true,
-    autoClaimCodex = true,
-    autoClaimMail = true,
-    autoClaimLevel = true,
-    autoClaimMedal = true,
-    autoClaimQuestBoard = true,
+    autoClaimCodex = false,
+    autoClaimMail = false,
+    autoClaimLevel = false,
+    autoClaimMedal = false,
+    autoClaimQuestBoard = false,
     claimInterval = 30,
+    autoDungeon = false,
+    dungeonIndex = 1,
+    dungeonTier = 1,
+    dungeonDelay = 10,
+    dungeonStay = 45,
 }
 
 ------------------------------------------------------------
@@ -220,6 +225,13 @@ local TEXT = {
         cardClaimMedal = "Auto claim Medal Quest", cardClaimMedalDesc = "เรียก MedalQuestService.RF.Check แล้ว Claim เพื่อรับรางวัลเหรียญ",
         cardClaimQuestBoard = "Auto claim Quest Board", cardClaimQuestBoardDesc = "เรียก QuestBoardService.RF.ClaimQuest และ ClaimChest เพื่อรับรางวัลกระดานเควส",
         cardClaimInterval = "Claim interval (วินาที)", cardClaimIntervalDesc = "ตรวจรับรางวัลทุกกี่วินาที 5-600 (ค่าเริ่มต้น 30)",
+        grpDungeon = "Auto Dungeon",
+        cardDungeon = "Auto dungeon",
+        cardDungeonDesc = "เข้า dungeon อัตโนมัติ: กดการ์ด EventPage.DungeonView, เรียก ChooseTier, จับคู่ด้วย MatchmakingService (Search/GetState/Respond), เรียก DungeonService.Enter และกด ProximityPrompt DungeonReturn/DungeonSealed พร้อม log [AutoDungeon]",
+        cardDungeonIndex = "Dungeon number (1-2)", cardDungeonIndexDesc = "เลือกปุ่ม Dungeon_1 หรือ Dungeon_2 ใน EventPage.DungeonView",
+        cardDungeonTier = "Dungeon tier (1-10)", cardDungeonTierDesc = "ค่า argument ที่ส่งให้ DungeonService.RF.ChooseTier",
+        cardDungeonDelay = "Dungeon retry interval (วินาที)", cardDungeonDelayDesc = "ลองเข้า dungeon ใหม่ทุกกี่วินาที 3-120 (ค่าเริ่มต้น 10)",
+        cardDungeonStay = "Dungeon stay time (วินาที)", cardDungeonStayDesc = "อยู่ข้างในกี่วินาทีก่อนกด ProximityPrompt DungeonReturn 5-600 (ค่าเริ่มต้น 45)",
     },
     EN = {
         title = "The Forge | Mine + Sell",
@@ -304,6 +316,13 @@ local TEXT = {
         cardClaimMedal = "Auto claim Medal Quest", cardClaimMedalDesc = "Calls MedalQuestService.RF.Check then Claim to claim medal rewards",
         cardClaimQuestBoard = "Auto claim Quest Board", cardClaimQuestBoardDesc = "Calls QuestBoardService.RF.ClaimQuest and ClaimChest to claim quest board rewards",
         cardClaimInterval = "Claim interval (s)", cardClaimIntervalDesc = "How often to check and claim rewards, 5-600 seconds (default 30)",
+        grpDungeon = "Auto Dungeon",
+        cardDungeon = "Auto dungeon",
+        cardDungeonDesc = "Enter a dungeon automatically: click the EventPage.DungeonView card, call ChooseTier, matchmake with MatchmakingService (Search/GetState/Respond), call DungeonService.Enter, and press the DungeonReturn/DungeonSealed ProximityPrompt. Logs with [AutoDungeon]",
+        cardDungeonIndex = "Dungeon number (1-2)", cardDungeonIndexDesc = "Selects the Dungeon_1 or Dungeon_2 button in EventPage.DungeonView",
+        cardDungeonTier = "Dungeon tier (1-10)", cardDungeonTierDesc = "Argument sent to DungeonService.RF.ChooseTier",
+        cardDungeonDelay = "Dungeon retry interval (s)", cardDungeonDelayDesc = "Try to enter the dungeon again every N seconds, 3-120 (default 10)",
+        cardDungeonStay = "Dungeon stay time (s)", cardDungeonStayDesc = "Stay inside this long before pressing the DungeonReturn ProximityPrompt, 5-600 (default 45)",
     },
 }
 local function L(key) return TEXT[CFG.lang][key] end
@@ -337,7 +356,16 @@ local function markProgress() lastProgress = os.clock() end
 -- ตารางกลางที่ตัวหลักกับ addon (Parry / Boss / Comet) ใช้คุยกัน แทน genv.__AutoXxx เดิม
 --   ms/parry/boss/comet = API ของแต่ละส่วน, cfg = CFG ของ addon (เซฟรวมไฟล์เดียว)
 --   loaded = ค่าที่อ่านจากไฟล์ config ตอนเริ่ม, toolSwapUntil = parry กำลังสลับมือ (main อย่าแย่งหยิบ)
-local Addons = { ms = nil, parry = nil, boss = nil, comet = nil, potion = nil, forge = nil, cfg = {}, loaded = {}, toolSwapUntil = 0 }
+local Addons = { ms = nil, parry = nil, boss = nil, comet = nil, potion = nil, forge = nil, dungeon = nil, cfg = {}, loaded = {}, toolSwapUntil = 0, firstRun = false }
+-- true เมื่อ Auto Dungeon เปิดอยู่: addon ที่ขยับตัวอื่นต้องหยุดรอ
+function Addons.dungeonBusy()
+    local ad = Addons.dungeon
+    if ad and ad.isActive then
+        local ok, v = pcall(ad.isActive)
+        return ok and v == true
+    end
+    return false
+end"
 -- Auto Comet (มี Comet Rock) หรือ Auto Boss ที่ถึงเวลาตี (ไม่ติด cooldown) = pause farm ของ TheForge
 -- ติด cooldown บอสแล้ว shouldRun() เป็น false -> กลับไป farm rock / farm monster ต่อ
 local sellRunning = false -- กำลังขายผ่าน UI: farm/addon ต้องหยุดรอ
@@ -355,6 +383,8 @@ local function addonBusy()
         if ab.shouldRun then return ab.shouldRun() end
         return ab.getEnabled and ab.getEnabled() or false
     end
+    local ad = Addons.dungeon
+    if ad and ad.isActive and ad.isActive() then return true end
     return false
 end
 -- Auto Comet (มี Comet Rock) หรือ Auto Boss ที่ถึงเวลาตี (ไม่ติด cooldown) = pause farm ของ TheForge
@@ -3103,7 +3133,10 @@ local function saveConfig()
 end
 
 local function loadConfig()
-    if not (isfile and readfile and isfile(CONFIG_FILE)) then return end
+    if not (isfile and readfile and isfile(CONFIG_FILE)) then
+        Addons.firstRun = true
+        return
+    end
     pcall(function()
         local data = HttpService:JSONDecode(readfile(CONFIG_FILE))
         if type(data) ~= "table" then return end
@@ -3138,6 +3171,8 @@ end
 Addons.save = saveConfig
 -- addon เรียกอ่านค่าของตัวเอง: เอาจากไฟล์รวมก่อน ไม่มีค่อยลองไฟล์แยกเก่า (ย้ายค่าจากเวอร์ชันก่อน)
 function Addons.readSection(name, oldFile)
+    -- รันครั้งแรก: ไม่โหลดค่าเก่า ทุกฟีเจอร์เริ่มปิดทั้งหมด
+    if Addons.firstRun then return nil end
     local s = Addons.loaded[name]
     if type(s) == "table" then return s end
     if oldFile and isfile and readfile and isfile(oldFile) then
@@ -3218,15 +3253,15 @@ local ForgeUI = (function()
     end
 
     local function controlH()
-        return TOUCH and 46 or 40
+        return TOUCH and 52 or 40
     end
 
     local function bodySize()
-        return TOUCH and 15 or 14
+        return TOUCH and 16 or 14
     end
 
     local function descSize()
-        return TOUCH and 13 or 12
+        return TOUCH and 14 or 12
     end
 
     local function noneText()
@@ -3257,7 +3292,11 @@ local ForgeUI = (function()
         })
         addCorner(card, 12)
         addBorder(card, THEME.borderT)
-        addPadding(card, 12, 12, 14, 14)
+        if TOUCH then
+            addPadding(card, 14, 14, 16, 16)
+        else
+            addPadding(card, 12, 12, 14, 14)
+        end
         if mode ~= "toggle" then
             new("UIListLayout", {
                 FillDirection = Enum.FillDirection.Vertical,
@@ -3268,7 +3307,7 @@ local ForgeUI = (function()
         end
 
         local textBox = new("Frame", {
-            Size = (mode == "toggle") and UDim2.new(1, -58, 0, 0) or UDim2.new(1, 0, 0, 0),
+            Size = (mode == "toggle") and UDim2.new(1, -(TOUCH and 68 or 58), 0, 0) or UDim2.new(1, 0, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
             LayoutOrder = 1,
@@ -3439,8 +3478,9 @@ local ForgeUI = (function()
         function sec:Toggle(o)
             local card, setTitle = buildCard(sec, o, "toggle")
             local state = (o and o.Default) and true or false
+            local TW, TH, KW = TOUCH and 48 or 42, TOUCH and 28 or 24, TOUCH and 22 or 18
             local btn = new("TextButton", {
-                Size = UDim2.new(0, 48, 0, 36),
+                Size = UDim2.new(0, TOUCH and 58 or 48, 0, TOUCH and 44 or 36),
                 Position = UDim2.new(1, 0, 0.5, 0),
                 AnchorPoint = Vector2.new(1, 0.5),
                 BackgroundTransparency = 1,
@@ -3449,25 +3489,25 @@ local ForgeUI = (function()
                 ZIndex = 3,
             }, card)
             local track = new("Frame", {
-                Size = UDim2.new(0, 42, 0, 24),
+                Size = UDim2.new(0, TW, 0, TH),
                 Position = UDim2.new(0.5, 0, 0.5, 0),
                 AnchorPoint = Vector2.new(0.5, 0.5),
                 BackgroundColor3 = THEME.fieldHover,
                 BackgroundTransparency = 0,
                 BorderSizePixel = 0,
             }, btn)
-            addCorner(track, 12)
+            addCorner(track, TH / 2)
             local knob = new("Frame", {
-                Size = UDim2.new(0, 18, 0, 18),
+                Size = UDim2.new(0, KW, 0, KW),
                 Position = UDim2.new(0, 3, 0.5, 0),
                 AnchorPoint = Vector2.new(0, 0.5),
                 BackgroundColor3 = THEME.knobOff,
                 BorderSizePixel = 0,
             }, track)
-            addCorner(knob, 9)
+            addCorner(knob, KW / 2)
 
             local function apply(animate)
-                local pos = state and UDim2.new(0, 21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0)
+                local pos = state and UDim2.new(0, TW - KW - 3, 0.5, 0) or UDim2.new(0, 3, 0.5, 0)
                 local tcol = state and THEME.accent or THEME.fieldHover
                 local kcol = THEME.knobOff
                 if animate then
@@ -3955,19 +3995,19 @@ local ForgeUI = (function()
             ZIndex = 2,
         }, base)
         local titleLabel = new("TextLabel", {
-            Size = UDim2.new(1, -78, 0, 22),
+            Size = UDim2.new(1, TOUCH and -100 or -78, 0, 22),
             Position = UDim2.new(0, 16, 0, 8),
             BackgroundTransparency = 1,
             Font = F_BOLD,
             Text = Settings.Title or "",
             TextColor3 = THEME.text,
-            TextSize = 16,
+            TextSize = TOUCH and 18 or 16,
             TextXAlignment = Enum.TextXAlignment.Left,
             TextYAlignment = Enum.TextYAlignment.Center,
             TextTruncate = Enum.TextTruncate.AtEnd,
         }, header)
         local subtitleLabel = new("TextLabel", {
-            Size = UDim2.new(1, -78, 0, 16),
+            Size = UDim2.new(1, TOUCH and -100 or -78, 0, 16),
             Position = UDim2.new(0, 16, 0, 30),
             BackgroundTransparency = 1,
             Font = F_BODY,
@@ -3980,7 +4020,7 @@ local ForgeUI = (function()
             Visible = (Settings.Subtitle or "") ~= "",
         }, header)
         local minBtn = new("TextButton", {
-            Size = UDim2.new(0, 36, 0, 30),
+            Size = UDim2.new(0, TOUCH and 44 or 36, 0, TOUCH and 38 or 30),
             Position = UDim2.new(1, -10, 0.5, 0),
             AnchorPoint = Vector2.new(1, 0.5),
             BackgroundColor3 = THEME.card,
@@ -3996,7 +4036,7 @@ local ForgeUI = (function()
         addCorner(minBtn, 8)
         addBorder(minBtn, 0)
         local closeBtn = new("TextButton", {
-            Size = UDim2.new(0, 36, 0, 30),
+            Size = UDim2.new(0, TOUCH and 44 or 36, 0, TOUCH and 38 or 30),
             Position = UDim2.new(1, -50, 0.5, 0),
             AnchorPoint = Vector2.new(1, 0.5),
             BackgroundColor3 = THEME.card,
@@ -4014,9 +4054,10 @@ local ForgeUI = (function()
         minBtn.Position = UDim2.new(1, -10, 0.5, 0)
 
         -- Tab bar + content
+        local TAB_H = TOUCH and 48 or 42
         local tabBar = new("ScrollingFrame", {
             Position = UDim2.new(0, 12, 0, 52),
-            Size = UDim2.new(1, -24, 0, 42),
+            Size = UDim2.new(1, -24, 0, TAB_H),
             BackgroundColor3 = THEME.tabBar,
             BackgroundTransparency = 0,
             BorderSizePixel = 0,
@@ -4035,15 +4076,16 @@ local ForgeUI = (function()
             VerticalAlignment = Enum.VerticalAlignment.Center,
         }, tabBar)
 
+        local contentTop = 52 + TAB_H + 8
         local contentHost = new("Frame", {
-            Position = UDim2.new(0, 10, 0, 102),
-            Size = UDim2.new(1, -20, 1, -112),
+            Position = UDim2.new(0, 10, 0, contentTop),
+            Size = UDim2.new(1, -20, 1, -(contentTop + 10)),
             BackgroundTransparency = 1,
             ClipsDescendants = false,
         }, base)
 
         -- Floating hide/show icon (always shown on mobile, shown on PC when hidden)
-        local FLOAT_SIZE = 46
+        local FLOAT_SIZE = TOUCH and 52 or 46
         local floating = new("Frame", {
             Size = UDim2.fromOffset(FLOAT_SIZE, FLOAT_SIZE),
             BackgroundColor3 = THEME.accentBg,
@@ -4166,7 +4208,7 @@ local ForgeUI = (function()
 
         local searchBox = new("Frame", {
             Position = UDim2.new(0, 12, 0, 44),
-            Size = UDim2.new(1, -24, 0, 38),
+            Size = UDim2.new(1, -24, 0, TOUCH and 46 or 38),
             BackgroundColor3 = THEME.field,
             BackgroundTransparency = THEME.fieldT,
             BorderSizePixel = 0,
@@ -4197,7 +4239,7 @@ local ForgeUI = (function()
             CanvasSize = UDim2.new(0, 0, 0, 0),
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             ScrollingDirection = Enum.ScrollingDirection.Y,
-            ScrollBarThickness = 4,
+            ScrollBarThickness = TOUCH and 7 or 4,
             ScrollBarImageColor3 = THEME.muted,
             ScrollBarImageTransparency = 0.45,
             VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar,
@@ -4212,7 +4254,7 @@ local ForgeUI = (function()
         local mDone = new("TextButton", {
             AnchorPoint = Vector2.new(0.5, 1),
             Position = UDim2.new(0.5, 0, 1, -12),
-            Size = UDim2.new(1, -24, 0, 40),
+            Size = UDim2.new(1, -24, 0, TOUCH and 48 or 40),
             BackgroundColor3 = THEME.accentBg,
             BackgroundTransparency = THEME.accentT,
             BorderSizePixel = 0,
@@ -4250,7 +4292,7 @@ local ForgeUI = (function()
             end
             local opts = drop._options()
             local q = pickerFilter
-            local rowH = TOUCH and 48 or 42
+            local rowH = TOUCH and 54 or 42
             local count = 0
             for _, name in ipairs(opts) do
                 local match = (q == "") or (string.find(string.lower(name), q, 1, true) ~= nil)
@@ -4352,12 +4394,13 @@ local ForgeUI = (function()
             local useSearch = drop._search or (#drop._options() > 10)
             searchBox.Visible = useSearch
             mDone.Visible = drop._multi
-            local listTop = useSearch and 90 or 48
-            local listBottom = drop._multi and 64 or 12
+            local searchH = TOUCH and 46 or 38
+            local listTop = useSearch and (TOUCH and 100 or 90) or 48
+            local listBottom = drop._multi and (TOUCH and 72 or 64) or 12
             mList.Position = UDim2.new(0, 12, 0, listTop)
             mList.Size = UDim2.new(1, -24, 1, -(listTop + listBottom))
-            local w = math.min(430, math.max(240, vp.X - 24))
-            local h = math.min(540, math.max(220, math.min(math.floor(vp.Y * 0.62), vp.Y - topInset - 24)))
+            local w = math.min(TOUCH and 520 or 430, math.max(240, vp.X - (TOUCH and 16 or 24)))
+            local h = TOUCH and math.min(math.floor(vp.Y * 0.88), vp.Y - topInset - 16) or math.min(540, math.max(220, math.min(math.floor(vp.Y * 0.62), vp.Y - topInset - 24)))
             panel.Size = UDim2.fromOffset(w, h)
             modal.Visible = true
             pickerRebuild()
@@ -4452,12 +4495,12 @@ local ForgeUI = (function()
             mobile = isMobile
             narrow = (vp.X < 800) or isMobile
             if mobile then
-                -- มือถือ: ขนาด 2.5/4 ของจอ (62.5%) อยู่กลางจอ ลากย้ายได้
+                -- มือถือ: กินเกือบเต็มจอ (เว้นขอบ 8 ด้านละ) อยู่กลางจอ ลากย้ายได้
                 base.AnchorPoint = Vector2.new(0.5, 0.5)
                 local maxW = math.max(220, vp.X - 16)
-                local maxH = math.max(220, vp.Y - topInset - 16)
-                local w = math.min(maxW, math.max(260, math.floor(vp.X * 2.5 / 4)))
-                local h = math.min(maxH, math.max(240, math.floor(vp.Y * 2.5 / 4)))
+                local maxH = math.max(240, vp.Y - topInset - 16)
+                local w = math.min(maxW, math.max(260, math.floor(vp.X - 16)))
+                local h = math.min(maxH, math.max(260, math.floor((vp.Y - topInset) * 0.9)))
                 base.Size = UDim2.fromOffset(w, h)
                 base.Position = UDim2.fromOffset(math.floor(vp.X / 2), math.floor(topInset + (vp.Y - topInset) / 2))
             else
@@ -4468,7 +4511,7 @@ local ForgeUI = (function()
                 base.Size = UDim2.fromOffset(w, h)
             end
             local cw = math.max(100, base.Size.X.Offset - 20)
-            local ch = math.max(100, base.Size.Y.Offset - 112)
+            local ch = math.max(100, base.Size.Y.Offset - contentHost.Position.Y.Offset - 10)
             contentHost.Size = UDim2.fromOffset(cw, ch)
             floating.Visible = (not visible) or mobile
             if not floatDraggedOnce then
@@ -4486,7 +4529,7 @@ local ForgeUI = (function()
                 local tab = { name = o.Name or "Tab", items = {}, sectionList = {} }
 
                 local btn = new("TextButton", {
-                    Size = UDim2.fromOffset(0, 30),
+                    Size = UDim2.fromOffset(0, TOUCH and 40 or 30),
                     AutomaticSize = Enum.AutomaticSize.X,
                     BackgroundColor3 = THEME.tabSel,
                     BackgroundTransparency = 1,
@@ -4506,7 +4549,7 @@ local ForgeUI = (function()
                 local icon = nil
                 if o.Image then
                     icon = new("ImageLabel", {
-                        Size = UDim2.fromOffset(18, 18),
+                        Size = UDim2.fromOffset(TOUCH and 20 or 18, TOUCH and 20 or 18),
                         BackgroundTransparency = 1,
                         Image = o.Image,
                         ImageColor3 = THEME.muted,
@@ -4520,7 +4563,7 @@ local ForgeUI = (function()
                     Font = F_MED,
                     Text = tab.name,
                     TextColor3 = THEME.muted,
-                    TextSize = 13,
+                    TextSize = TOUCH and 15 or 13,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     LayoutOrder = 2,
                 }, btn)
@@ -4548,7 +4591,7 @@ local ForgeUI = (function()
                         CanvasSize = UDim2.new(0, 0, 0, 0),
                         AutomaticCanvasSize = Enum.AutomaticSize.Y,
                         ScrollingDirection = Enum.ScrollingDirection.Y,
-                        ScrollBarThickness = 4,
+                        ScrollBarThickness = TOUCH and 7 or 4,
                         ScrollBarImageColor3 = THEME.muted,
                         ScrollBarImageTransparency = 0.45,
                         VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar,
@@ -4572,7 +4615,7 @@ local ForgeUI = (function()
 
                 function tab:_layout(isNarrow)
                     local cw = math.max(100, base.Size.X.Offset - 20)
-                    local ch = math.max(100, base.Size.Y.Offset - 112)
+                    local ch = math.max(100, base.Size.Y.Offset - contentHost.Position.Y.Offset - 10)
                     wide.Size = UDim2.fromOffset(cw, ch)
                     if isNarrow then
                         wide.Visible = false
@@ -5423,6 +5466,45 @@ local claimIntervalInput = makeNumberInput(addR, "cardClaimInterval", CFG.claimI
 end)
 uiRefs.claimInterval = claimIntervalInput
 
+local hdrDungeon = addR:Header({ Name = L("grpDungeon") })
+addLoc(hdrDungeon, "Header", "grpDungeon")
+
+addDesc(addR, "cardDungeon", "cardDungeonDesc")
+local dungeonToggle = makeToggle(addR, "cardDungeon", CFG.autoDungeon, function(value)
+    CFG.autoDungeon = value
+    if Addons.dungeon and Addons.dungeon.setEnabled then pcall(Addons.dungeon.setEnabled, value) end
+    saveConfig()
+end)
+uiRefs.autoDungeon = dungeonToggle
+
+addDesc(addR, "cardDungeonIndex", "cardDungeonIndexDesc")
+local dungeonIndexInput = makeNumberInput(addR, "cardDungeonIndex", CFG.dungeonIndex, 1, 2, function(v)
+    CFG.dungeonIndex = v
+    if Addons.dungeon and Addons.dungeon.setIndex then pcall(Addons.dungeon.setIndex, v) end
+end)
+uiRefs.dungeonIndex = dungeonIndexInput
+
+addDesc(addR, "cardDungeonTier", "cardDungeonTierDesc")
+local dungeonTierInput = makeNumberInput(addR, "cardDungeonTier", CFG.dungeonTier, 1, 10, function(v)
+    CFG.dungeonTier = v
+    if Addons.dungeon and Addons.dungeon.setTier then pcall(Addons.dungeon.setTier, v) end
+end)
+uiRefs.dungeonTier = dungeonTierInput
+
+addDesc(addR, "cardDungeonDelay", "cardDungeonDelayDesc")
+local dungeonDelayInput = makeNumberInput(addR, "cardDungeonDelay", CFG.dungeonDelay, 3, 120, function(v)
+    CFG.dungeonDelay = v
+    if Addons.dungeon and Addons.dungeon.setDelay then pcall(Addons.dungeon.setDelay, v) end
+end)
+uiRefs.dungeonDelay = dungeonDelayInput
+
+addDesc(addR, "cardDungeonStay", "cardDungeonStayDesc")
+local dungeonStayInput = makeNumberInput(addR, "cardDungeonStay", CFG.dungeonStay, 5, 600, function(v)
+    CFG.dungeonStay = v
+    if Addons.dungeon and Addons.dungeon.setStay then pcall(Addons.dungeon.setStay, v) end
+end)
+uiRefs.dungeonStay = dungeonStayInput
+
 buildRightSection(addR)
 
 tabRock:Select()
@@ -5481,6 +5563,13 @@ refreshUI = function()
         if Addons.claim.getQuestBoard then CFG.autoClaimQuestBoard = Addons.claim.getQuestBoard() and true or false end
         if Addons.claim.getInterval then CFG.claimInterval = Addons.claim.getInterval() end
     end
+    if Addons.dungeon then
+        if Addons.dungeon.getEnabled then CFG.autoDungeon = Addons.dungeon.getEnabled() and true or false end
+        if Addons.dungeon.getIndex then CFG.dungeonIndex = Addons.dungeon.getIndex() end
+        if Addons.dungeon.getTier then CFG.dungeonTier = Addons.dungeon.getTier() end
+        if Addons.dungeon.getDelay then CFG.dungeonDelay = Addons.dungeon.getDelay() end
+        if Addons.dungeon.getStay then CFG.dungeonStay = Addons.dungeon.getStay() end
+    end
 
     local mobMode = (CFG.mode == "mob")
     win:UpdateTitle(L("title"))
@@ -5529,6 +5618,11 @@ refreshUI = function()
     syncToggle(uiRefs.autoClaimMedal, CFG.autoClaimMedal)
     syncToggle(uiRefs.autoClaimQuestBoard, CFG.autoClaimQuestBoard)
     syncInput(uiRefs.claimInterval, tostring(CFG.claimInterval))
+    syncToggle(uiRefs.autoDungeon, CFG.autoDungeon)
+    syncInput(uiRefs.dungeonIndex, tostring(CFG.dungeonIndex))
+    syncInput(uiRefs.dungeonTier, tostring(CFG.dungeonTier))
+    syncInput(uiRefs.dungeonDelay, tostring(CFG.dungeonDelay))
+    syncInput(uiRefs.dungeonStay, tostring(CFG.dungeonStay))
     syncInput(uiRefs.forgeOres, tostring(CFG.forgeOresPerCraft))
     -- forge ores dropdown
     if uiRefs.forgeOreDrop then
@@ -5695,6 +5789,7 @@ Addons.ms = {
         if Addons.potion and Addons.potion.stop then pcall(Addons.potion.stop) end
         if Addons.forge and Addons.forge.stop then pcall(Addons.forge.stop) end
         if Addons.claim and Addons.claim.stop then pcall(Addons.claim.stop) end
+        if Addons.dungeon and Addons.dungeon.stop then pcall(Addons.dungeon.stop) end
     end,
     setStatus = function(text)
         setStatus(text)
@@ -5806,7 +5901,7 @@ if not okVIM then VIM = nil end
 -- 1) CONFIG
 ------------------------------------------------------------
 local CFG = {
-    enabled = true,      -- เปิด auto parry
+    enabled = false,     -- เริ่มปิดก่อน (รันครั้งแรกทุกอย่างปิด)
     range = 16,          -- ระยะมอน (studs)
     delayMs = 120,       -- แตะครั้งแรกหลังมอนเริ่มโจมตี (ms)
     windowMs = 900,      -- แตะซ้ำในหน้าต่างนี้ (ms)
@@ -7534,6 +7629,9 @@ task.spawn(function()
     while alive do
         if not CFG.enabled or not farmRunning() then
             task.wait(0.2)
+        elseif sellRunning or sellBusy or (Addons.dungeonBusy and Addons.dungeonBusy()) then
+            -- กำลังขายของ/อยู่ dungeon: ไม่แย่งเวลา
+            task.wait(0.3)
         elseif onCooldownNow() then
             -- ระหว่าง cooldown: ไม่ทำงานบอส เพื่อให้ farm ของ TheForge ทำงานต่อได้
             if CFG.testCooldown then
@@ -7683,7 +7781,7 @@ local lp = Players.LocalPlayer
 -- 1) CONFIG
 ------------------------------------------------------------
 local CFG = {
-    enabled = true,      -- เปิด auto comet
+    enabled = false,     -- เริ่มปิดก่อน
     flySpeed = 90,       -- ความเร็วบินไป comet (studs/วิ)
     standoff = 5,        -- ระยะยืนตี (studs)
     hitDelayMs = 250,    -- ระยะห่างระหว่างการตี (ms)
@@ -7968,13 +8066,15 @@ local function flyToComet(entry)
     end, CFG.standoff + 1.5, 15, function()
         local part = entry.part
         return alive and CFG.enabled and farmRunning() and playerAlive() and not bossBusy()
+            and not sellRunning and not sellBusy and not (Addons.dungeonBusy and Addons.dungeonBusy())
             and part ~= nil and part.Parent ~= nil
             and not looksGone(entry.model) and not looksGone(part)
     end)
 end
 
 local function huntComet()
-    while alive and CFG.enabled and farmRunning() do
+    while alive and CFG.enabled and farmRunning() and not sellRunning and not sellBusy
+        and not (Addons.dungeonBusy and Addons.dungeonBusy()) do
         -- AutoBoss กำลังสู้บอส/สร้างห้อง/วาร์ป: หยุดพักก่อน อย่าไป tween หรือตีทับ
         if bossBusy() then
             active = false
@@ -8037,6 +8137,9 @@ end
 task.spawn(function()
     while alive do
         if not CFG.enabled or not farmRunning() then
+            active = false
+            task.wait(0.2)
+        elseif sellRunning or sellBusy or (Addons.dungeonBusy and Addons.dungeonBusy()) then
             active = false
             task.wait(0.2)
         elseif bossBusy() then
@@ -8128,7 +8231,7 @@ local Players = game:GetService("Players")
 local lp = Players.LocalPlayer
 
 local CFG = {
-    enabled = true,      -- เปิด auto potion
+    enabled = false,     -- เริ่มปิดก่อน
     intervalMin = 3,     -- กิน potion ทุกกี่นาที (1-5)
     buyCount = 3,        -- ซื้อ potion เพิ่มกี่ชิ้นเมื่อหมด (1-10)
     debug = false,
@@ -8317,7 +8420,46 @@ local function higherPriorityBusy()
         end)
         if ok and v then return true end
     end
+    if Addons.dungeonBusy and Addons.dungeonBusy() then return true end
     return false
+end
+
+-- นับ potion ที่มีในตัว (Backpack + Character) ก่อนตัดสินใจไปซื้อ
+local function countPotionInBag(p)
+    local ids = {}
+    for _, id in ipairs(potionIds(p)) do ids[normName(id)] = true end
+    local count = 0
+    local roots = {}
+    local bp = lp:FindFirstChild("Backpack")
+    if bp then roots[#roots + 1] = bp end
+    if lp.Character then roots[#roots + 1] = lp.Character end
+    for _, root in ipairs(roots) do
+        local ok, list = pcall(function() return root:GetDescendants() end)
+        if ok and type(list) == "table" then
+            for _, d in ipairs(list) do
+                if d:IsA("Tool") then
+                    local key = normName(d.Name)
+                    local match = false
+                    for id in pairs(ids) do
+                        if key == id or key:sub(1, #id) == id then match = true; break end
+                    end
+                    if match then
+                        local n = tonumber(d:GetAttribute("Amount") or d:GetAttribute("Count") or d:GetAttribute("Quantity"))
+                        if not n or n < 1 then
+                            n = 1
+                            local okTxt, txt = pcall(function() return d:FindFirstChild("Amount", true) end)
+                            if okTxt and txt and txt:IsA("TextLabel") then
+                                local tn = tonumber(tostring(txt.Text):match("(%d+)"))
+                                if tn and tn > 0 then n = tn end
+                            end
+                        end
+                        count = count + n
+                    end
+                end
+            end
+        end
+    end
+    return count
 end
 
 local function findShop(p)
@@ -8443,7 +8585,16 @@ local function cycle()
     local missing = {}
     for _, p in ipairs(POTIONS) do
         if not (alive and CFG.enabled and farmRunning()) then return false end
-        if not consumePotion(p) then missing[#missing + 1] = p end
+        if not consumePotion(p) then
+            -- เช็คในตัวก่อน: ยังมี potion อยู่ในกระเป๋า = ไม่ต้องไปซื้อ
+            local bag = countPotionInBag(p)
+            if bag > 0 then
+                setStatus(("Potion: ในตัวมี %s x%d (ยังกินไม่ได้)"):format(p.label, bag))
+                if CFG.debug then print(("[AutoPotion] %s in bag x%d -> skip buying"):format(p.label, bag)) end
+            else
+                missing[#missing + 1] = p
+            end
+        end
     end
     if #missing == 0 then
         setStatus("Potion: กินแล้ว")
@@ -8455,7 +8606,12 @@ local function cycle()
     local startPos = root and root.Position
     for _, p in ipairs(missing) do
         if not (alive and CFG.enabled and farmRunning()) then break end
-        if buyPotion(p) then pcall(consumePotion, p) end
+        -- เช็คในตัวอีกครั้งก่อนซื้อ (อาจมีเพื่อนเติม/ของเข้าช่องระหว่างทาง)
+        if countPotionInBag(p) > 0 then
+            pcall(consumePotion, p)
+        elseif buyPotion(p) then
+            pcall(consumePotion, p)
+        end
     end
     if startPos and alive and CFG.enabled and farmRunning() then
         returnToFarm(startPos)
@@ -8621,7 +8777,7 @@ local function guiClick(obj, signalOnly)
 end
 
 local CFG = {
-    enabled = true,      -- เปิด auto forge
+    enabled = false,     -- เริ่มปิดก่อน
     itemType = "Weapon", -- Weapon / Armor
     oresPerForge = 4,    -- จำนวนแร่ต่อครั้ง 3-10
     perfect = true,      -- เล่นมินิเกม Melt/Pour/Hammer เป๊ะ 100%
@@ -9710,6 +9866,7 @@ local function higherPriorityBusy()
     end
     local ap = Addons.potion
     if ap and ap.isBusy and ap.isBusy() then return true end
+    if Addons.dungeonBusy and Addons.dungeonBusy() then return true end
     return false
 end
 
@@ -9736,6 +9893,10 @@ task.spawn(function()
         if not (alive and CFG.enabled and farmRunning()) then
             busy = false
             nextTryAt = 0
+            task.wait(0.25)
+        elseif sellRunning or sellBusy or (Addons.dungeonBusy and Addons.dungeonBusy()) then
+            busy = false
+            nextTryAt = now + 1
             task.wait(0.25)
         elseif Addons.ms and Addons.ms.getMode and Addons.ms.getMode() == "mob" then
             -- โหมดตีมอน: ไม่แย่งเวลาไป forge
@@ -9882,11 +10043,11 @@ end)()
 
 ;(function()
 local CFG = {
-    codex = true,
-    mail = true,
-    level = true,
-    medal = true,
-    questBoard = true,
+    codex = false,
+    mail = false,
+    level = false,
+    medal = false,
+    questBoard = false,
     intervalSec = 30,
     debug = false,
 }
@@ -10066,6 +10227,378 @@ Addons.claim = {
         if CFG.medal then parts[#parts + 1] = "MedalQuest" end
         if CFG.questBoard then parts[#parts + 1] = "QuestBoard" end
         return "AutoClaim: " .. (#parts > 0 and table.concat(parts, ", ") or "off")
+    end,
+}
+task.defer(syncUI)
+
+end)()
+
+-- ============================================================
+-- 7) AUTO DUNGEON (DungeonService / MatchmakingService / UI / ProximityPrompt)
+-- ============================================================
+
+;(function()
+local CFG = {
+    enabled = false,
+    index = 1,
+    tier = 1,
+    delaySec = 10,
+    staySec = 45,
+    debug = true,
+}
+
+Addons.cfg.dungeon = CFG
+
+local function saveConfig()
+    if Addons.save then Addons.save() end
+end
+
+local function loadConfig()
+    local data = Addons.readSection("dungeon")
+    if not data then return end
+    for k, v in pairs(data) do
+        if CFG[k] ~= nil and type(v) == type(CFG[k]) then
+            CFG[k] = v
+        end
+    end
+end
+
+loadConfig()
+CFG.index = math.clamp(math.floor(tonumber(CFG.index) or 1), 1, 2)
+CFG.tier = math.clamp(math.floor(tonumber(CFG.tier) or 1), 1, 10)
+CFG.delaySec = math.clamp(math.floor(tonumber(CFG.delaySec) or 10), 3, 120)
+CFG.staySec = math.clamp(math.floor(tonumber(CFG.staySec) or 45), 5, 600)
+
+local alive = true
+
+local function log(s)
+    print("[AutoDungeon] " .. tostring(s))
+end
+
+local function dlog(s)
+    if CFG.debug then log(s) end
+end
+
+local function syncUI()
+    local ms = Addons.ms
+    if ms and ms.refreshUI then pcall(ms.refreshUI) end
+end
+
+local function fmt(v)
+    if type(v) == "table" then
+        local parts = {}
+        for k, x in pairs(v) do
+            if #parts >= 8 then parts[#parts + 1] = "..." break end
+            parts[#parts + 1] = tostring(k) .. "=" .. tostring(x)
+        end
+        return "{" .. table.concat(parts, ",") .. "}"
+    end
+    return tostring(v)
+end
+
+local function invoke(service, name, ...)
+    local rf = getRemote(service, name)
+    if not rf then return false, "remote not found" end
+    local ok, res = invokeWithTimeout(rf, 8, ...)
+    return ok, res
+end
+
+-- หา ProximityPrompt ของ DungeonReturn / DungeonSealed ใน Workspace
+local function promptKind(d)
+    local anc = d.Parent
+    local depth = 0
+    while anc and depth < 5 do
+        if anc.Name == "DungeonReturn" then return "DungeonReturn" end
+        if anc.Name == "DungeonSealed" then return "DungeonSealed" end
+        anc = anc.Parent
+        depth = depth + 1
+    end
+    local ok, full = pcall(function() return d:GetFullName() end)
+    if ok and type(full) == "string" then
+        local low = full:lower()
+        if low:find("dungeonreturn", 1, true) then return "DungeonReturn" end
+        if low:find("dungeonsealed", 1, true) then return "DungeonSealed" end
+    end
+    return nil
+end
+
+local function promptPath(d)
+    local ok, full = pcall(function() return d:GetFullName() end)
+    return ok and tostring(full) or "?"
+end
+
+local function scanPrompts()
+    local found = { DungeonReturn = nil, DungeonSealed = nil, total = 0 }
+    local ok, list = pcall(function() return workspace:GetDescendants() end)
+    if ok and type(list) == "table" then
+        for _, d in ipairs(list) do
+            if d:IsA("ProximityPrompt") then
+                found.total = found.total + 1
+                local kind = promptKind(d)
+                if kind and not found[kind] then found[kind] = d end
+            end
+        end
+    end
+    return found
+end
+
+local function firePrompt(p, label)
+    if not p then return false, "no prompt" end
+    local method = "fireproximityprompt"
+    local ok, err
+    if type(fireproximityprompt) == "function" then
+        ok, err = pcall(fireproximityprompt, p)
+    else
+        method = "InputHoldBegin/End"
+        ok, err = pcall(function()
+            local old = p.HoldDuration
+            p.HoldDuration = 0
+            p:InputHoldBegin()
+            task.wait(0.05)
+            p:InputHoldEnd()
+            p.HoldDuration = old
+        end)
+    end
+    log(("prompt %s enabled=%s method=%s ok=%s err=%s path=%s"):format(
+        tostring(label), tostring(p.Enabled), method, tostring(ok), tostring(err), promptPath(p)))
+    return ok, err
+end
+
+local function findDeep(root, name)
+    if not root then return nil end
+    local ok, d = pcall(function() return root:FindFirstChild(name, true) end)
+    return ok and d or nil
+end
+
+local function scanUI()
+    local pg = lp:FindFirstChild("PlayerGui")
+    local view = findDeep(pg, "DungeonView")
+    local cardName = "Dungeon_" .. tostring(CFG.index)
+    local card = (view and findDeep(view, cardName)) or (pg and findDeep(pg, cardName)) or nil
+    local hit = card and (findDeep(card, "Hit") or findDeep(card, "TextButton")) or nil
+    if not hit and view then hit = findDeep(view, "Hit") end
+    return { pg = pg, view = view, card = card, hit = hit }
+end
+
+local function clickButton(btn, label)
+    if not btn then
+        log(("click %s skipped: button not found"):format(tostring(label)))
+        return false, "no button"
+    end
+    local ok, err = false, "firesignal missing"
+    if type(firesignal) == "function" then
+        ok, err = pcall(firesignal, btn.MouseButton1Click)
+    end
+    log(("click %s class=%s visible=%s ok=%s err=%s"):format(
+        tostring(label), tostring(btn.ClassName), tostring(btn.Visible), tostring(ok), tostring(err)))
+    return ok, err
+end
+
+local function diagLine(prompts, ui)
+    local rem = {}
+    local pairsToCheck = {
+        { "DungeonService", "Enter" },
+        { "DungeonService", "ChooseTier" },
+        { "MatchmakingService", "Search" },
+        { "MatchmakingService", "Respond" },
+        { "MatchmakingService", "GetState" },
+    }
+    for _, def in ipairs(pairsToCheck) do
+        local r = getRemote(def[1], def[2])
+        rem[#rem + 1] = def[2] .. "=" .. (r and "yes" or "no")
+    end
+    local proxDefs = RS:FindFirstChild("Proximities")
+    local defReturn = proxDefs and proxDefs:FindFirstChild("DungeonReturn") ~= nil
+    local defSealed = proxDefs and proxDefs:FindFirstChild("DungeonSealed") ~= nil
+    log(("diag remotes[%s] UI[DungeonView=%s card%s=%s hit=%s] proxDefs[return=%s sealed=%s] prompts[total=%s return=%s sealed=%s]"):format(
+        table.concat(rem, ","),
+        tostring(ui.view ~= nil), tostring(CFG.index), tostring(ui.card ~= nil), tostring(ui.hit ~= nil),
+        tostring(defReturn), tostring(defSealed),
+        tostring(prompts.total),
+        tostring(prompts.DungeonReturn ~= nil), tostring(prompts.DungeonSealed ~= nil)))
+end
+
+local function attemptEnter(prompts)
+    local ui = scanUI()
+    diagLine(prompts, ui)
+
+    if prompts.DungeonSealed then
+        firePrompt(prompts.DungeonSealed, "DungeonSealed(outside)")
+        task.wait(0.2)
+    end
+
+    local cardName = "Dungeon_" .. tostring(CFG.index)
+    if ui.hit then
+        clickButton(ui.hit, cardName .. ".Hit")
+    elseif ui.card then
+        clickButton(ui.card, cardName)
+    else
+        log(("UI: %s not found in PlayerGui; continue with remotes"):format(cardName))
+    end
+    task.wait(0.3)
+
+    local okTier, resTier = invoke("DungeonService", "ChooseTier", CFG.tier)
+    log(("ChooseTier(%s) ok=%s res=%s"):format(tostring(CFG.tier), tostring(okTier), fmt(resTier)))
+    task.wait(0.3)
+
+    local okState, resState = invoke("MatchmakingService", "GetState")
+    log(("Matchmaking GetState ok=%s res=%s"):format(tostring(okState), fmt(resState)))
+
+    local okSearch, resSearch = invoke("MatchmakingService", "Search")
+    log(("Matchmaking Search ok=%s res=%s"):format(tostring(okSearch), fmt(resSearch)))
+    task.wait(0.3)
+
+    local okRespond, resRespond = invoke("MatchmakingService", "Respond", true)
+    log(("Matchmaking Respond(true) ok=%s res=%s"):format(tostring(okRespond), fmt(resRespond)))
+    task.wait(0.3)
+
+    local okEnter, resEnter = invoke("DungeonService", "Enter", CFG.index)
+    log(("Dungeon Enter(%s) ok=%s res=%s"):format(tostring(CFG.index), tostring(okEnter), fmt(resEnter)))
+    task.wait(1.5)
+
+    local after = scanPrompts()
+    if after.DungeonReturn or after.DungeonSealed then
+        log(("enter verify: inside dungeon (return=%s sealed=%s)"):format(
+            tostring(after.DungeonReturn ~= nil), tostring(after.DungeonSealed ~= nil)))
+        return true
+    end
+    log("enter verify: still outside (no DungeonReturn/DungeonSealed prompt found)")
+    return false
+end
+
+-- true เมื่อ addon อื่นกำลังใช้ตัวละคร/หน้าจออยู่ (dungeon ต้องรอ ไม่แย่ง)
+local function otherAddonBusy()
+    if sellRunning or sellBusy then return true end
+    local ac = Addons.comet
+    if ac and ac.hasComet then
+        local ok, v = pcall(ac.hasComet)
+        if ok and v then return true end
+    end
+    local ab = Addons.boss
+    if ab then
+        local ok, v = pcall(function()
+            if ab.isBusy and ab.isBusy() then return true end
+            if ab.isWarping and ab.isWarping() then return true end
+            if ab.shouldRun and ab.shouldRun() then return true end
+            return false
+        end)
+        if ok and v then return true end
+    end
+    local af = Addons.forge
+    if af and af.isBusy and af.isBusy() then return true end
+    local ap = Addons.potion
+    if ap and ap.isBusy and ap.isBusy() then return true end
+    return false
+end
+
+task.spawn(function()
+    local wasOn = false
+    local nextAt = 0
+    local insideAt = nil
+    while alive do
+        if not CFG.enabled then
+            if wasOn then log("disabled") end
+            wasOn = false
+            insideAt = nil
+        else
+            local now = os.clock()
+            if not wasOn then
+                wasOn = true
+                nextAt = 0
+                insideAt = nil
+                log(("enabled index=%s tier=%s delay=%ss stay=%ss"):format(
+                    tostring(CFG.index), tostring(CFG.tier), tostring(CFG.delaySec), tostring(CFG.staySec)))
+            end
+
+            local prompts = scanPrompts()
+            local inDungeon = prompts.DungeonReturn ~= nil
+            if inDungeon then
+                if not insideAt then
+                    insideAt = now
+                    log(("in dungeon detected prompt=%s; wait %ss then press DungeonReturn"):format(
+                        promptPath(prompts.DungeonReturn), tostring(CFG.staySec)))
+                end
+                if now >= nextAt and now - insideAt >= CFG.staySec then
+                    firePrompt(prompts.DungeonReturn, "DungeonReturn")
+                    nextAt = now + CFG.delaySec
+                    insideAt = nil
+                end
+            else
+                insideAt = nil
+                if now >= nextAt then
+                    if otherAddonBusy() then
+                        nextAt = now + 1 -- addon อื่นกำลังทำงาน รอคิว
+                    else
+                        nextAt = now + CFG.delaySec
+                        local ok, err = pcall(attemptEnter, prompts)
+                        if not ok then log("attempt error: " .. tostring(err)) end
+                    end
+                end
+            end
+        end
+        task.wait(0.5)
+    end
+end)
+
+Addons.dungeon = {
+    stop = function()
+        alive = false
+    end,
+    isActive = function()
+        return alive and CFG.enabled == true
+    end,
+    isBusy = function()
+        return alive and CFG.enabled == true
+    end,
+    getEnabled = function() return CFG.enabled end,
+    setEnabled = function(v)
+        CFG.enabled = v and true or false
+        saveConfig()
+        syncUI()
+    end,
+    getIndex = function() return CFG.index end,
+    setIndex = function(v)
+        CFG.index = math.clamp(math.floor(tonumber(v) or CFG.index), 1, 2)
+        saveConfig()
+        syncUI()
+    end,
+    getTier = function() return CFG.tier end,
+    setTier = function(v)
+        CFG.tier = math.clamp(math.floor(tonumber(v) or CFG.tier), 1, 10)
+        saveConfig()
+        syncUI()
+    end,
+    getDelay = function() return CFG.delaySec end,
+    setDelay = function(v)
+        CFG.delaySec = math.clamp(math.floor(tonumber(v) or CFG.delaySec), 3, 120)
+        saveConfig()
+        syncUI()
+    end,
+    getStay = function() return CFG.staySec end,
+    setStay = function(v)
+        CFG.staySec = math.clamp(math.floor(tonumber(v) or CFG.staySec), 5, 600)
+        saveConfig()
+        syncUI()
+    end,
+    -- กดปุ่มออกจาก dungeon ทันที (DungeonReturn / DungeonSealed)
+    leave = function()
+        local prompts = scanPrompts()
+        local p = prompts.DungeonReturn or prompts.DungeonSealed
+        if p then
+            return firePrompt(p, promptKind(p) or "dungeon prompt")
+        end
+        log("leave: no DungeonReturn/DungeonSealed prompt found")
+        return false, "no prompt"
+    end,
+    -- สั่งพิมพ์ log วินิจฉัยทันที (ใช้เช็ค remote/UI/prompt)
+    diag = function()
+        local prompts = scanPrompts()
+        local ui = scanUI()
+        diagLine(prompts, ui)
+    end,
+    getStatus = function()
+        return ("AutoDungeon: %s index=%s tier=%s delay=%ss stay=%ss"):format(
+            CFG.enabled and "on" or "off", tostring(CFG.index), tostring(CFG.tier), tostring(CFG.delaySec), tostring(CFG.staySec))
     end,
 }
 task.defer(syncUI)
