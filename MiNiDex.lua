@@ -1181,6 +1181,10 @@ local function loadAPI()
 end
 
 ---------------- Explorer: สร้างต้นไม้ / ค้นหา ----------------
+-- ตัวแปร local เกิน 200 ในไฟล์เดียวไม่ได้ (Luau) เลยห่อส่วนกลางไว้ในฟังก์ชัน แล้วประกาศตัวที่ใช้ข้างนอกไว้ก่อนตรงนี้
+-- Luau allows max 200 locals per function, so the middle part is wrapped in a function; names used outside are forward-declared here.
+local pathOf, modal, closeModal, openModal, EXPORT_DIR, actions, placeDockNow, isTap
+;(function()
 local SERVICE_ORDER = {Workspace = 1, Players = 2, Lighting = 3, ReplicatedFirst = 4, ReplicatedStorage = 5, StarterGui = 6, StarterPack = 7, StarterPlayer = 8}
 local function sortedChildren(inst)
 	local c = sortCache[inst]
@@ -1366,7 +1370,7 @@ function onTreeTap(node)
 end
 
 ---------------- เลือกชิ้นงาน ----------------
-local function pathOf(inst)
+function pathOf(inst)
 	local dead = genv.X2ZU_DEAD[inst]
 	if dead then return "nil --[==[deleted: " .. dead.path .. "]==]" end -- ถูกลบแล้ว เดินขึ้น game ไม่ได้ / deleted, cannot walk up to game
 	local chain = {}
@@ -1500,7 +1504,7 @@ toggleSelect = function(inst)
 end
 
 ---------------- Modal (เลือกค่า / ยืนยัน) ----------------
-local modal = mk("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Visible = false, Active = true, ZIndex = 40}, dock)
+modal = mk("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Visible = false, Active = true, ZIndex = 40}, dock)
 local modalBg = mk("TextButton", {Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 40}, modal)
 local card = mk("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0, 260, 0, 160), BackgroundColor3 = C.bg, BorderSizePixel = 0, Active = true, ZIndex = 41}, modal)
 corner(card, 12)
@@ -1508,7 +1512,7 @@ stroke(card, C.border, 1, 0)
 local cardScale = Instance.new("UIScale")
 cardScale.Parent = card
 local modalToken = 0
-local function closeModal()
+function closeModal()
 	modalToken = modalToken + 1
 	local my = modalToken
 	tween(modalBg, 0.15, {BackgroundTransparency = 1})
@@ -1517,7 +1521,7 @@ local function closeModal()
 		if my == modalToken then modal.Visible = false end
 	end)
 end
-local function openModal(w, h, builder)
+function openModal(w, h, builder)
 	modalToken = modalToken + 1
 	for _, ch in ipairs(card:GetChildren()) do
 		if not (ch:IsA("UICorner") or ch:IsA("UIStroke") or ch:IsA("UIScale")) then ch:Destroy() end
@@ -1995,7 +1999,7 @@ local function buildScript(progress, roots)
 end
 
 -- เขียนไฟล์ลงโฟลเดอร์ MiniDex ใน workspace ของ executor
-local EXPORT_DIR = "MiniDex"
+EXPORT_DIR = "MiniDex"
 local function saveExport(mode, text, roots)
 	if type(writefile) ~= "function" then return nil end
 	-- แยกโฟลเดอร์ตาม PlaceId: MiniDex/<PlaceId>/ชื่อ_tree.txt (เกมเดียวหลาย place ไม่ปนกัน)
@@ -2217,7 +2221,7 @@ local function refreshAll()
 end
 
 ---------------- แถบปุ่มด้านล่าง ----------------
-local actions = mk("Frame", {Position = UDim2.new(0, 0, 1, -ACT), Size = UDim2.new(1, 0, 0, ACT), BackgroundColor3 = C.header, BorderSizePixel = 0}, dock)
+actions = mk("Frame", {Position = UDim2.new(0, 0, 1, -ACT), Size = UDim2.new(1, 0, 0, ACT), BackgroundColor3 = C.header, BorderSizePixel = 0}, dock)
 local actBtns = {}
 local function actButton(i, n, key, color, cb)
 	local b = mk("TextButton", {
@@ -2335,7 +2339,7 @@ local function clampDock(x, y)
 	local maxY = math.max(0, vp.Y - HEADER)
 	return math.clamp(x, 0, maxX), math.clamp(y, 0, maxY)
 end
-local function placeDockNow()
+function placeDockNow()
 	dockX, dockY = clampDock(dockX or defaultX(), dockY or 0)
 	dock.Position = UDim2.fromOffset(dockX, dockY)
 	toggleBtn.Position = UDim2.fromOffset(dockX - 10, dockY + dock.AbsoluteSize.Y / 2)
@@ -2445,7 +2449,7 @@ local function pick(pos)
 	setSelected(target, true, true)
 end
 
-local function isTap(i)
+function isTap(i)
 	-- คลิกซ้าย / คลิกขวา / แตะจอ ใช้เลือกได้หมด (คลิกขวาแล้วลากหมุนกล้อง จะไม่เลือก เพราะเช็คระยะขยับ < 12px ด้านล่าง)
 	-- left click, right click and touch all select (a right-drag to rotate the camera does not, see the 12px check below)
 	local t = i.UserInputType
@@ -2479,6 +2483,7 @@ end)
 -- (do...end ธรรมดายังนับรวมอยู่ เพราะ local ด้านนอกยังไม่หมดอายุ เลยเคยทำให้คอมไพล์ไม่ผ่าน)
 -- wrapped in an immediately-called function: its locals use their own 200 quota, not the main chunk's.
 -- (a plain do...end still counts toward the main chunk because the outer locals are still alive, which broke compilation)
+end)()
 ;(function()
 	local WATCH_MAX_LOG = 300   -- เก็บล็อกล่าสุดกี่บรรทัด / max log lines kept
 	local WATCH_MAX_RATE = 20   -- ค่าที่เปลี่ยนถี่เกินนี้ต่อวินาทีจะข้าม (กันล็อกท่วม) / changes per second before a watch is throttled
