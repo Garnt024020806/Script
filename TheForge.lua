@@ -1,8 +1,27 @@
 --[[
-  The Forge | Mine Rock + Sell Ore + Auto Parry/Boss/Comet/Potion/Forge   (v0.4.1)
+  The Forge | Mine Rock + Sell Ore + Auto Parry/Boss/Comet/Potion/Forge   (v0.4.6)
   ขุดหิน + ขายแร่ / mine rocks + sell ore
 
-  >>> แก้อะไรไปในเวอร์ชันนี้ (v0.3.1 -> v0.4.0) <<<
+  >>> แก้อะไรไปในเวอร์ชันนี้ (v0.4.5 -> v0.4.6) <<<
+  1) Auto Mold: เอาเงื่อนไข Auto forge เปิด + Start Farm ออก เคาะ Mold เมื่อสวิตช์ Mold เปิดและตัวละครยังไม่ตายเท่านั้น
+
+  >>> เวอร์ชันก่อนหน้า (v0.4.4 -> v0.4.5) <<<
+  1) Auto Mold: ยิงหลายทางพร้อมกัน (fireclickdetector + firesignal MouseClick + getconnections) ไม่ใช้เมาส์จริง
+     log 3 คลิกแรกบอกว่าทางไหนติด + ระยะถึง Mold + ลิสต์ remote ที่ชื่อมี mold/forge (ไว้ดูว่าเกมใช้อะไร)
+
+  >>> เวอร์ชันก่อนหน้า (v0.4.3 -> v0.4.4) <<<
+  1) Auto Mold: เลิกคลิกเมาส์จริงบนจอ เปลี่ยนเป็นยิง ClickDetector ของ Mold แบบ remote (fireclickdetector) อย่างเดียว
+
+  >>> เวอร์ชันก่อนหน้า (v0.4.2 -> v0.4.3) <<<
+  1) Auto Mold: ถ้า Mold อยู่ในจอผู้เล่น คลิกบนหน้าจอที่กลาง Cube ของ Mold (เหมือนผู้เล่นคลิกเอง)
+     ไม่อยู่ในจอหรือคลิกจอไม่ได้ ใช้ ClickDetector ตรงๆ แบบเดิม และยิง ClickDetector ซ้ำทุกครั้งที่ 3
+
+  >>> เวอร์ชันก่อนหน้า (v0.4.1 -> v0.4.2) <<<
+  1) ขายผ่าน UI เช็ค addonBusy() อีกรอบก่อนตั้ง sellRunning (เดิมเริ่มซ้อนกับ forge/potion/comet/boss ได้)
+  2) Auto Mold กับ Auto Hammer (SwordGlow) ทำงานเฉพาะตอนเปิด Auto forge + กด Start Farm
+  3) Forge รอถ้า sell กำลังทำงาน (sellBusy)
+
+  >>> เวอร์ชันก่อนหน้า (v0.3.1 -> v0.4.0) <<<
   1) รวม Auto Parry + Auto Boss + Auto Comet เข้าสคริปต์เดียว (ท้ายไฟล์) คุยกันผ่านตาราง Addons
      แทน genv.__AutoXxx ปิดสคริปต์ที่เดียวปิดครบ รันซ้ำไม่ซ้อน
   2) config รวมไฟล์เดียว ForgeMineSell_config.json (หัวข้อ addons) ไฟล์เก่าของ addon ยังอ่านย้ายค่าให้ครั้งแรก
@@ -55,6 +74,8 @@ local CFG = {
     autoSell     = true,
     sellEssence  = true,  -- ขาย Essence ด้วยแท็บ Essence ในหน้า sell
     sellRune     = true,  -- ขาย Rune ด้วยแท็บ Rune ในหน้า sell
+    sellQuest    = false, -- ขายของในแท็บ Quest ของหน้า sell (ปิดไว้ก่อน กันขายของเควส)
+    sellConsumables = false, -- ขายของในแท็บ Consumables ของหน้า sell (ปิดไว้ก่อน กันขายของใช้)
     sellInterval = 60,
     sellRarities = {}, -- rarity ที่จะขายผ่าน SellAnywhere (ว่าง = ไม่ขาย)
     mineLoadout  = 0, -- Loadout ที่ใช้ตอนขุดหิน (0 = ไม่ใช้, 1-6 = ช่อง Chips)
@@ -82,7 +103,7 @@ local CFG = {
     skipRocks = {}, -- หินที่ต้องเช็คแร่ (ชื่อตรงเป๊ะ) ไม่เลือกเลย = เช็คทุกก้อน
     scanInterval = 5,
     keepOre      = 0,    -- เก็บแร่แต่ละชนิดไว้กี่ชิ้น เกินนี้ขายทิ้ง 0 = ขายหมด / keep N of each ore, sell the rest, 0 = sell all
-    sellTimeout  = 10,   -- รอ remote ขายสูงสุดกี่วิ / max seconds to wait for the sell remote
+    sellTimeout  = 2,    -- รอ remote ขายสูงสุดกี่วิ / max seconds to wait for the sell remote
     hitTimeout   = 3,    -- รอ remote ตีสูงสุดกี่วิ กันเกมไม่ตอบแล้วยืนค้าง / max seconds to wait for a hit remote
     watchdogSeconds = 25, -- ไม่ขยับ/ไม่ตีโดนนานเกินนี้ = ข้ามหินก้อนนี้ / no progress this long = skip the rock
     areas = {},
@@ -105,6 +126,12 @@ local CFG = {
     forgeMold    = true,
     forgeHammer  = true,
     forgeAccept  = true,
+    autoClaimCodex = true,
+    autoClaimMail = true,
+    autoClaimLevel = true,
+    autoClaimMedal = true,
+    autoClaimQuestBoard = true,
+    claimInterval = 30,
 }
 
 ------------------------------------------------------------
@@ -138,6 +165,8 @@ local TEXT = {
         cardSell = "ขายออโต้", cardSellDesc = "ขายแร่ผ่านหน้าขายในเกมตาม rarity ที่เลือกด้านล่าง ตัวที่ติด Fav จะไม่ถูกขาย",
         cardSellEssence = "ขาย Essence", cardSellEssenceDesc = "ขาย Essence ในแท็บ Essence ของหน้า sell ตาม rarity ที่เลือก",
         cardSellRune = "ขาย Rune", cardSellRuneDesc = "ขาย Rune ในแท็บ Rune ของหน้า sell ตาม rarity ที่เลือก",
+        cardSellQuest = "ขาย Quest", cardSellQuestDesc = "ขายของในแท็บ Quest ของหน้า sell ตาม rarity ที่เลือก (ปิดไว้ก่อน กันขายของเควส)",
+        cardSellConsumables = "ขาย Consumables", cardSellConsumablesDesc = "ขายของในแท็บ Consumables ของหน้า sell ตาม rarity ที่เลือก (ปิดไว้ก่อน กันขายของใช้)",
         cardMineLoadout = "Loadout ขุดแร่", cardMineLoadoutDesc = "สลับ Loadout อัตโนมัติก่อนขุดหิน 0 = ไม่ใช้, 1-6 = ช่องใน Loadouts > Chips",
         cardMobLoadout = "Loadout ตีมอน", cardMobLoadoutDesc = "สลับ Loadout อัตโนมัติก่อนตีมอน 0 = ไม่ใช้, 1-6 = ช่องใน Loadouts > Chips",
         loadoutNone = "ไม่ใช้ Loadout",
@@ -184,6 +213,13 @@ local TEXT = {
         grpBoss = "บอสออโต้",
         grpPotion = "โพชั่นออโต้",
         grpForge = "ฟอร์จออโต้",
+        grpClaim = "Auto claim รางวัล",
+        cardClaimCodex = "Auto claim Codex", cardClaimCodexDesc = "เรียก CodexService.RF.ClaimAll เพื่อรับรางวัลสมุดสะสมที่ยังไม่รับ ทำงานทันทีที่เปิด toggle",
+        cardClaimMail = "Auto claim Mail", cardClaimMailDesc = "เรียก MailService.RF.ClaimAll เพื่อรับของในเมล",
+        cardClaimLevel = "Auto claim Level Rewards", cardClaimLevelDesc = "เรียก LevelRewardsService.RF.ClaimAll เพื่อรับรางวัลเลเวล",
+        cardClaimMedal = "Auto claim Medal Quest", cardClaimMedalDesc = "เรียก MedalQuestService.RF.Check แล้ว Claim เพื่อรับรางวัลเหรียญ",
+        cardClaimQuestBoard = "Auto claim Quest Board", cardClaimQuestBoardDesc = "เรียก QuestBoardService.RF.ClaimQuest และ ClaimChest เพื่อรับรางวัลกระดานเควส",
+        cardClaimInterval = "Claim interval (วินาที)", cardClaimIntervalDesc = "ตรวจรับรางวัลทุกกี่วินาที 5-600 (ค่าเริ่มต้น 30)",
     },
     EN = {
         title = "The Forge | Mine + Sell",
@@ -212,6 +248,8 @@ local TEXT = {
         cardSell = "Auto sell", cardSellDesc = "Sells ores in the game sell UI by the rarities selected below. Favourited ores are never sold",
         cardSellEssence = "Sell Essence", cardSellEssenceDesc = "Sells Essence in the Essence tab of the sell UI using the selected rarities",
         cardSellRune = "Sell Rune", cardSellRuneDesc = "Sells Rune in the Rune tab of the sell UI using the selected rarities",
+        cardSellQuest = "Sell Quest", cardSellQuestDesc = "Sells items in the Quest tab of the sell UI using the selected rarities (off by default to protect quest items)",
+        cardSellConsumables = "Sell Consumables", cardSellConsumablesDesc = "Sells items in the Consumables tab of the sell UI using the selected rarities (off by default to protect usable items)",
         cardMineLoadout = "Mining loadout", cardMineLoadoutDesc = "Auto switch loadout before mining. 0 = off, 1-6 = slot in Loadouts > Chips",
         cardMobLoadout = "Mob loadout", cardMobLoadoutDesc = "Auto switch loadout before hitting mobs. 0 = off, 1-6 = slot in Loadouts > Chips",
         loadoutNone = "No loadout",
@@ -259,6 +297,13 @@ local TEXT = {
         grpBoss = "Auto Boss",
         grpPotion = "Auto Potion",
         grpForge = "Auto Forge",
+        grpClaim = "Auto Claim Rewards",
+        cardClaimCodex = "Auto claim Codex", cardClaimCodexDesc = "Calls CodexService.RF.ClaimAll to claim Codex rewards. Runs at once when the toggle turns on",
+        cardClaimMail = "Auto claim Mail", cardClaimMailDesc = "Calls MailService.RF.ClaimAll to claim mail rewards",
+        cardClaimLevel = "Auto claim Level Rewards", cardClaimLevelDesc = "Calls LevelRewardsService.RF.ClaimAll to claim level rewards",
+        cardClaimMedal = "Auto claim Medal Quest", cardClaimMedalDesc = "Calls MedalQuestService.RF.Check then Claim to claim medal rewards",
+        cardClaimQuestBoard = "Auto claim Quest Board", cardClaimQuestBoardDesc = "Calls QuestBoardService.RF.ClaimQuest and ClaimChest to claim quest board rewards",
+        cardClaimInterval = "Claim interval (s)", cardClaimIntervalDesc = "How often to check and claim rewards, 5-600 seconds (default 30)",
     },
 }
 local function L(key) return TEXT[CFG.lang][key] end
@@ -295,7 +340,8 @@ local function markProgress() lastProgress = os.clock() end
 local Addons = { ms = nil, parry = nil, boss = nil, comet = nil, potion = nil, forge = nil, cfg = {}, loaded = {}, toolSwapUntil = 0 }
 -- Auto Comet (มี Comet Rock) หรือ Auto Boss ที่ถึงเวลาตี (ไม่ติด cooldown) = pause farm ของ TheForge
 -- ติด cooldown บอสแล้ว shouldRun() เป็น false -> กลับไป farm rock / farm monster ต่อ
-local sellRunning = false -- กำลังขายของ: farm/addon ต้องหยุดรอ
+local sellRunning = false -- กำลังขายผ่าน UI: farm/addon ต้องหยุดรอ
+local sellBusy = false     -- กำลังขายอยู่ (กันขายซ้อน) — remote ขายไม่ต้องหยุด farm
 local function addonBusy()
     if sellRunning then return true end
     local af = Addons.forge
@@ -336,7 +382,27 @@ end
 
 local function getRemote(service, name)
     local ok, remote = pcall(function()
-        return RS.Shared.Packages.Knit.Services[service].RF[name]
+        -- path จริง: ReplicatedStorage.Packages.Knit.Services.<Service>.RF[name]
+        -- (บางเซิร์ฟเวอร์อาจมี Shared ครอบอยู่) ลองทั้งสองแบบ
+        local roots = {
+            RS,
+            RS:FindFirstChild("Packages"),
+            RS:FindFirstChild("Shared"),
+        }
+        local shared = RS:FindFirstChild("Shared")
+        if shared then roots[#roots + 1] = shared:FindFirstChild("Packages") end
+        for _, root in ipairs(roots) do
+            if root then
+                local svc = root:FindFirstChild(service) or root:FindFirstChild(service, true)
+                if svc then
+                    local rf = svc:FindFirstChild("RF")
+                    local r = (rf and rf:FindFirstChild(name)) or svc:FindFirstChild(name, true)
+                    if r then return r end
+                end
+            end
+        end
+        local pkg = RS:FindFirstChild("Packages")
+        return pkg and pkg:FindFirstChild(name, true) or nil
     end)
     return ok and remote or nil
 end
@@ -720,7 +786,11 @@ local ISLAND_ZONES = {
     [1] = { "Iron Valley" },
     [2] = { "Forgotten Kingdom", "Goblin Cave" },
     [3] = { "Frostspire Expanse", "The Peak", "Raven Cave" },
-    [4] = { "Bamboo Cave", "Holy Tree", "Jade Spirit Cave", "Aurelia Hall", "Void" },
+    [4] = {
+        "I4_Bamboo_Outside_01", "Island4_Cave1_002", "I4_Bamboo_Inside_01", "I4_Bamboo_Inside_Secret",
+        "I4_Bamboo_Inside_02", "I4_Bamboo_Inside_03", "I4_SpiritCave", "I4_HolyCave_01",
+        "I4_HolyCave_02", "I4_HolyCave_03_1", "I4_HolyCave_03_2", "I4_HolyCave_Secret",
+    },
 }
 
 -- เกาะปัจจุบันดูจาก workspace.Forges.IslandN (เช่น workspace.Forges.Island2 = เกาะ 2)
@@ -755,7 +825,7 @@ local function currentIsland()
 end
 
 local function areaIslandNum(areaName)
-    local n = tonumber(areaName:match("^Island(%d+)"))
+    local n = tonumber(areaName:match("^Island(%d+)")) or tonumber(areaName:match("^I(%d)_"))
     if n then return n end
     for num, zones in pairs(ISLAND_ZONES) do
         for _, z in ipairs(zones) do
@@ -765,51 +835,31 @@ local function areaIslandNum(areaName)
     return nil
 end
 
--- โซนที่จะขุด/ตีมอน: ดึงจาก workspace.Rocks ตรงๆ และเอาเฉพาะโซนของเกาะปัจจุบัน
+-- โซนที่จะขุด/ตีมอน: ใช้ชื่อโซนจริงจาก children ของ workspace.Rocks โดยตรง
+-- (scanRocks ใช้ area.Name เป็นชื่อโซน ลิสต์จึงต้องตรงกับชื่อจริงใน workspace.Rocks)
 local function currentWorldAreas()
     local rocksRoot = workspace:FindFirstChild("Rocks")
-    local islandKey, islandNum = currentIsland()
     local names, seen = {}, {}
     local function add(n)
         if type(n) == "string" and n ~= "" and not seen[n] then
             seen[n] = true
-            table.insert(names, n)
+            names[#names + 1] = n
         end
     end
-    -- โซนที่รู้จักของเกาะปัจจุบัน ใส่ไว้เสมอ เผื่อ workspace.Rocks ยังโหลดไม่เสร็จ
-    if islandNum and ISLAND_ZONES[islandNum] then
-        for _, z in ipairs(ISLAND_ZONES[islandNum]) do add(z) end
-    elseif not islandNum then
-        for _, zs in pairs(ISLAND_ZONES) do
-            for _, z in ipairs(zs) do add(z) end
-        end
+    if rocksRoot then
+        for _, area in ipairs(rocksRoot:GetChildren()) do add(area.Name) end
     end
-    if not rocksRoot then table.sort(names); return names end
-    local found = {}
-    local function addFound(n)
-        if type(n) == "string" and n ~= "" and not seen[n] then
-            seen[n] = true
-            found[#found + 1] = n
-        end
-    end
-    if islandKey then
-        local islandFolder = rocksRoot:FindFirstChild(islandKey)
-        if islandFolder then
-            for _, c in ipairs(islandFolder:GetChildren()) do addFound(c.Name) end
-        end
-        if #found == 0 then
-            for _, area in ipairs(rocksRoot:GetChildren()) do
-                local num = areaIslandNum(area.Name)
-                if area.Name:sub(1, #islandKey) == islandKey or (num ~= nil and num == islandNum) then
-                    addFound(area.Name)
-                end
+    -- เฉพาะตอนยังไม่มีข้อมูลใน workspace.Rocks ค่อยใช้รายการสำรองตามเกาะ
+    if #names == 0 then
+        local _, islandNum = currentIsland()
+        if islandNum and ISLAND_ZONES[islandNum] then
+            for _, z in ipairs(ISLAND_ZONES[islandNum]) do add(z) end
+        else
+            for _, zs in pairs(ISLAND_ZONES) do
+                for _, z in ipairs(zs) do add(z) end
             end
         end
     end
-    if #found == 0 then
-        for _, area in ipairs(rocksRoot:GetChildren()) do addFound(area.Name) end
-    end
-    for _, n in ipairs(found) do add(n) end
     table.sort(names)
     return names
 end
@@ -872,17 +922,30 @@ local function oreNameKey(n)
     return (cleanOreName(n):lower():gsub("%s+", ""))
 end
 
--- รายการ ore สำรองจาก forgewiki.org/wiki/Ores ใช้ตอนลิสต์ในเกมยังว่าง (Index ยังไม่โหลด)
+-- รายการ ore สำรองครบชุดจาก ReplicatedStorage.Data.Ore (ทุก Folder) + forgewiki.org/wiki/Ores
+-- ใช้ตอนลิสต์ในเกมยังว่าง (Index/Data.Ore ยังโหลดไม่เสร็จ)
 local WIKI_ORES = {
-    "Amethyst", "Aqujade", "Azuryxite", "Bananite", "Blue Gem Quill", "Cardboardite", "Ceyite", "Coinite",
-    "Copper", "Cuprite", "Cyanite Jade", "Darkryte", "Demonite", "Desert Lapis", "Diamond", "Earthite",
-    "Emerald", "Evil Eye", "Ewalkerite", "Eye Ore", "Fichilliumorite", "Fireatacckite", "Fireite", "Frost Core",
-    "Gold", "Golem Heart", "Graphite", "Grass", "Heart Of The Island", "Heat Steel", "Heavenite", "Invertite",
-    "Iron", "Kokorite", "Kyomutite", "Lgarite", "Lightite", "Magmaite", "Marblite", "Matter", "Merfarukite",
-    "Meteorite", "Mushroomite", "Mythril", "Obsidian", "Platinum", "Poopite", "Prismatic Heart", "Pumpkinite",
-    "Pumice", "Quartz", "Rivalite", "Rock Seed", "Roosite", "Ruby", "Ruined Mask", "Sakuranite", "Sakurite",
-    "Sand Stone", "Sapphire", "Scheelite", "Sealed Curse", "Shikanite", "Silver", "Starite", "Stone", "Sun Stone",
-    "Tiger's Eye", "Tin", "Titanium", "Topaz", "Uranium", "Velchire", "Volcanic Rock Ore",
+    "Aether Lotus", "Aetherit", "Aidaite", "Aite", "Amethyst", "Ancienite", "Anti Matter", "Aqujade",
+    "Arcane Crystal", "Aurelia-no-Ki", "Azuryxite", "Bamboo", "Bananite", "Bismuth", "Bizzarite", "Blue Crystal",
+    "Blue Gem Quill", "Boneite", "Candy Ore", "Cardboardite", "Ceyite", "Cobalt", "Coinite", "Copper",
+    "Crimson Crystal", "Crimsonite", "Cryptex", "Cuprite", "Cursed Orb", "Cyanite Jade", "Dark Boneite", "Darkryte",
+    "Demonite", "Desert Lapis", "Diamond", "Dorabell", "Dunewhirl Fossil", "Duquack", "Duranite", "Dustshard",
+    "Earthite", "Echotite", "Emerald", "Etherealite", "Evil Eye", "Ewalkerite", "Eye Ore", "Fichillium",
+    "Fichilliumorite", "Fierce Jade", "Fireatacckite", "Fireite", "Frogite", "Frost Core", "Frost Fossil",
+    "Frost Star", "Fruite", "Galaxite", "Galestor", "Gargantuan", "Gold", "Golem Heart", "Graphite", "Grass",
+    "Green Crystal", "Gulabite", "Heart Of The Island", "Heat Steel", "Heavenite", "Heavenly Orb", "Holy Iris",
+    "Iceite", "Immortalite", "Invertite", "Iron", "Kitsunite", "Kokorite", "Kyomutite", "Kyubite", "Lapis Lazuli",
+    "Larimar", "Lgarite", "Lightite", "Lucky Cat", "Magenta Crystal", "Magit", "Magmaite", "Malachite", "Marblite",
+    "Matter", "Melonite", "Merfarukite", "Meteorite", "Mistvein", "Moltenfrost", "Moon Stone", "Mosasaursit",
+    "Mushroomite", "Mythril", "Neurotite", "North Star", "Obsidian", "Oni Mask", "Onite", "Onyx", "Orange Crystal",
+    "Platinum", "Poopite", "Prismatic Heart", "Pumice", "Pumpkinite", "Quartz", "Rainbow Crystal", "Rivalite",
+    "Rock Seed", "Roosite", "Root Spire", "Royal Boneite", "Ruby", "Ruined Mask", "Ryuseki", "Sakuranite",
+    "Sakurite", "Sanctis", "Sand Stone", "Sapphire", "Scheelite", "Sealed Curse", "Seedheart", "Sentira",
+    "Shikanite", "Silver", "Singularity", "Slimite", "Snowite", "Star Dust", "Starite", "Stolen Heart", "Stone",
+    "Sulfur", "Sun Stone", "Supermassive Black Hole", "Suryafal", "Takenokoishi", "Takiseki", "Tetrinite",
+    "Tide Carve", "Tiger's Eye", "Tin", "Titanium", "Topaz", "Tungsten", "Umutite", "Uranium", "Vanegos", "Velchire",
+    "Verdantite", "Viridite", "Voidfractal", "Voidstar", "Volcanic Rock", "Volcanic Rock Ore", "Vooite",
+    "Water Stone", "Wolfarite", "Wraith", "Yang", "Yeti Heart", "Yin", "Yin-Yang", "Zenstone", "Zephyte",
 }
 
 local selectedOres = {}
@@ -901,7 +964,7 @@ local function rockNameKey(n)
     return cleanOreName(n):lower()
 end
 
--- รายการหินสำรองจาก forgewiki.org/wiki (Source ในหน้า Ores + หน้า Locations) แยกตามเกาะ
+-- รายการหินสำรองจาก forgewiki.org/wiki + ReplicatedStorage.Assets.Rocks แยกตามเกาะ
 local WIKI_ROCKS = {
     [1] = { "Pebble", "Rock", "Boulder", "Lucky Block" },
     [2] = { "Basalt Rock", "Basalt Core", "Basalt Vein", "Volcanic Rock", "Earth Crystal", "Cyan Crystal",
@@ -910,7 +973,7 @@ local WIKI_ROCKS = {
         "Iceberg", "Floating Crystal", "Small Red Crystal", "Medium Red Crystal", "Large Red Crystal",
         "Heart Of The Island Crystal" },
     [4] = { "Bamboo Pebble", "Bamboo Rock", "Bamboo Boulder", "Hana Pebble", "Glowy Rock", "Blossom Boulder",
-        "Spirit Rock", "Soul Boulder", "Sakura Crystal", "Thunder Core" },
+        "Spirit Rock", "Soul Boulder", "Sakura Crystal", "Thunder Core", "Corruption Crystal" },
 }
 
 local selectedSkipRocks = {}
@@ -933,6 +996,7 @@ local function skipSummary()
 end
 local seenOres = {}
 local oreRarity = {}
+local listsDirty = false -- true เมื่อมีโซน/แร่/หินใหม่ ให้ UI อัปเดตลิสต์เอง
 
 local function oreSummary()
     local n, only = 0, nil
@@ -954,7 +1018,7 @@ local function readRockOres(rock)
             if c ~= "" and not IGNORE_ORE_NAMES[c] then
                 names[c] = true
                 any = true
-                seenOres[c] = true
+                if not seenOres[c] then seenOres[c] = true; listsDirty = true end
             end
         end
     end
@@ -1071,9 +1135,9 @@ oreWatchConn = workspace.DescendantAdded:Connect(function(d)
             end
         end)
     elseif (d:IsA("Model") or d:IsA("BasePart")) and d.Parent and d.Parent.Parent == rocksRoot then
-        if d.Name ~= "" then seenRockNames[d.Name] = true end
+        if d.Name ~= "" and not seenRockNames[d.Name] then seenRockNames[d.Name] = true; listsDirty = true end
     elseif (d:IsA("Model") or d:IsA("BasePart")) and inComet then
-        if d.Name ~= "" then seenRockNames[d.Name] = true end
+        if d.Name ~= "" and not seenRockNames[d.Name] then seenRockNames[d.Name] = true; listsDirty = true end
     end
 end)
 
@@ -1099,7 +1163,7 @@ end
 
 -- ===== จุดคริของหิน / the rock's critical spot =====
 local function readCritPos(rock)
-    local obj = rock:FindFirstChild("RockCritical")
+    local obj = rock:FindFirstChild("RockCritical") or rock:FindFirstChild("RockCritical", true)
     if not obj then return nil end
     if obj:IsA("BasePart") then return obj.Position end
     if obj:IsA("Attachment") then return obj.WorldPosition end
@@ -1132,7 +1196,11 @@ local ISLAND_INDEX_SECTIONS = {
     Island1 = { "Iron Valley" },
     Island2 = { "Forgotten Kingdom", "Goblin Cave" },
     Island3 = { "Frostspire Expanse", "The Peak", "Raven Cave" },
-    Island4 = { "Bamboo Cave", "Holy Tree", "Jade Spirit Cave", "Aurelia Hall", "Void" },
+    Island4 = {
+        "I4_Bamboo_Outside_01", "Island4_Cave1_002", "I4_Bamboo_Inside_01", "I4_Bamboo_Inside_Secret",
+        "I4_Bamboo_Inside_02", "I4_Bamboo_Inside_03", "I4_SpiritCave", "I4_HolyCave_01",
+        "I4_HolyCave_02", "I4_HolyCave_03_1", "I4_HolyCave_03_2", "I4_HolyCave_Secret",
+    },
 }
 
 -- อ่านรายชื่อจาก Grid ในหน้า Index (prefix = "Ores:" หรือ "Rocks:")
@@ -1141,34 +1209,26 @@ local ISLAND_INDEX_SECTIONS = {
 local function loadWorldIndexItems(prefix, targetSet)
     local list = indexListFolder()
     if not list then return end
-    local sections = {}
-    local islandKey = currentIsland()
-    if islandKey and ISLAND_INDEX_SECTIONS[islandKey] then
-        for _, s in ipairs(ISLAND_INDEX_SECTIONS[islandKey]) do sections[s] = true end
-    end
-    local rocksRoot = workspace:FindFirstChild("Rocks")
-    if rocksRoot and next(sections) == nil then
-        for _, area in ipairs(rocksRoot:GetChildren()) do
-            local island = area.Name:match("^(Island%d+)")
-            if island and ISLAND_INDEX_SECTIONS[island] then
-                for _, s in ipairs(ISLAND_INDEX_SECTIONS[island]) do sections[s] = true end
-            end
+    local function acceptName(raw)
+        local c = cleanOreName(raw)
+        if c ~= "" and not IGNORE_ORE_NAMES[c] and not targetSet[c] then
+            targetSet[c] = true
+            listsDirty = true
         end
     end
-    local allGrids, wantedGrids = {}, {}
+    -- อ่านทุก Grid ของ prefix นั้น (ทุกเกาะ/ทุกโซน) ไม่ตัดเหลือแค่เกาะปัจจุบัน เพื่อให้รายการครบ
     for _, g in ipairs(list:GetChildren()) do
         local gname = g.Name
-        if gname:sub(1, #prefix) == prefix and gname:match("Grid%s*$") then
-            table.insert(allGrids, g)
-            local sec = gname:sub(#prefix + 1):gsub("%s*Grid%s*$", "")
-            if sections[sec] then table.insert(wantedGrids, g) end
-        end
-    end
-    for _, grid in ipairs((#wantedGrids > 0) and wantedGrids or allGrids) do
-        for _, b in ipairs(grid:GetChildren()) do
-            if b:IsA("TextButton") then
-                local c = cleanOreName(b.Name)
-                if c ~= "" then targetSet[c] = true end
+        if gname:sub(1, #prefix) == prefix then
+            for _, b in ipairs(g:GetDescendants()) do
+                if b:IsA("TextButton") then
+                    local nm = cleanOreName(b.Name)
+                    if nm == "" or nm == "Button" or nm == "TextButton" or nm == "Frame" or nm:match("^%d+$") then
+                        local lbl = b:FindFirstChildWhichIsA("TextLabel", true)
+                        if lbl then nm = cleanOreName(lbl.Text) end
+                    end
+                    acceptName(nm)
+                end
             end
         end
     end
@@ -1282,17 +1342,31 @@ end
 
 local function collectOres()
     autoLoadIndex()
-    -- รายชื่อแร่ทั้งหมดจาก ReplicatedStorage.Data.Ore (สำรองถ้าอ่านหน้า Index ไม่ได้)
-    local dataFolder = RS:FindFirstChild("Data")
+    -- รายชื่อแร่ทั้งหมดจาก ReplicatedStorage.Shared.Data.Ore (สำรองถ้าอ่านหน้า Index ไม่ได้)
+    local shared = RS:FindFirstChild("Shared")
+    local dataFolder = (shared and shared:FindFirstChild("Data")) or RS:FindFirstChild("Data")
     local dataOre = dataFolder and dataFolder:FindFirstChild("Ore")
     if dataOre then
         for _, d in ipairs(dataOre:GetDescendants()) do
-            if d:IsA("ModuleScript") and d.Name ~= "" and not IGNORE_ORE_NAMES[d.Name] then
-                seenOres[d.Name] = true
+            if (d:IsA("ModuleScript") or d:IsA("StringValue")) and d.Name ~= "" and not IGNORE_ORE_NAMES[d.Name] then
+                if not seenOres[d.Name] then seenOres[d.Name] = true; listsDirty = true end
             end
         end
     end
     loadWorldIndexItems("Ores:", seenOres)
+    -- สแกนหินทุกโซน (ไม่กรองโซนที่เลือก) เพื่อเก็บชื่อแร่จากหินจริงให้ครบ
+    local rocksRoot = workspace:FindFirstChild("Rocks")
+    if rocksRoot then
+        for _, area in ipairs(rocksRoot:GetChildren()) do
+            for _, spawnLoc in ipairs(area:GetChildren()) do
+                for _, rock in ipairs(spawnLoc:GetChildren()) do
+                    if rock:IsA("Model") or rock:IsA("BasePart") then
+                        readRockOres(rock)
+                    end
+                end
+            end
+        end
+    end
     lastScan = 0 -- บังคับสแกนใหม่ทันทีเมื่อเปิด/รีเฟรชรายการแร่
     scanRocks()
     for _, rock in ipairs(rockCache) do readRockOres(rock) end
@@ -1497,6 +1571,93 @@ local function findNearbyMonster()
     return best
 end
 
+-- กดสกิล Z / X ตอนตีมอน (ปุ่มใน PlayerGui.SkillKeybinds: SkillA = Z, SkillB = X)
+local skillNextAt = {}
+local function findSkillButton(key, skillName)
+    local pg = lp:FindFirstChildOfClass("PlayerGui")
+    if not pg then return nil end
+    local kb = pg:FindFirstChild("SkillKeybinds", true)
+    local btn = kb and kb:FindFirstChild(skillName, true)
+    if not (btn and btn:IsA("GuiButton")) then
+        btn = pg:FindFirstChild(skillName, true)
+    end
+    if btn and btn:IsA("GuiButton") then return btn end
+    -- สำรอง: หาปุ่มที่มีตัวอักษรคีย์ Z/X อยู่ในปุ่ม
+    for _, root in ipairs({ kb, pg }) do
+        if root then
+            for _, d in ipairs(root:GetDescendants()) do
+                if d:IsA("GuiButton") then
+                    if d:IsA("TextButton") and d.Text ~= "" and d.Text:upper() == key then return d end
+                    for _, c in ipairs(d:GetDescendants()) do
+                        if (c:IsA("TextLabel") or c:IsA("TextButton")) and c.Text ~= "" and c.Text:upper() == key then
+                            return d
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function clickSkillButton(btn)
+    if not btn or not btn.Parent then return false end
+    if type(firesignal) == "function" then
+        if pcall(firesignal, btn.Activated) then return true end
+    end
+    local okV, VIM = pcall(function() return game:GetService("VirtualInputManager") end)
+    if okV and VIM then
+        local pos, size = btn.AbsolutePosition, btn.AbsoluteSize
+        if size.X > 0 and size.Y > 0 then
+            local x, y = math.floor(pos.X + size.X / 2), math.floor(pos.Y + size.Y / 2)
+            local ok = pcall(function()
+                VIM:SendMouseButtonEvent(x, y, 0, true, game, 0)
+                task.delay(0.08, function()
+                    pcall(function() VIM:SendMouseButtonEvent(x, y, 0, false, game, 0) end)
+                end)
+            end)
+            if ok then return true end
+        end
+    end
+    return false
+end
+
+local function sendSkillKey(key)
+    local keyCode = Enum.KeyCode[key]
+    if not keyCode then return false end
+    local okV, VIM = pcall(function() return game:GetService("VirtualInputManager") end)
+    if okV and VIM then
+        local ok = pcall(function() VIM:SendKeyEvent(true, keyCode, false, game) end)
+        if ok then
+            task.delay(0.08, function()
+                pcall(function() VIM:SendKeyEvent(false, keyCode, false, game) end)
+            end)
+            return true
+        end
+    end
+    if type(keypress) == "function" then
+        local ok = pcall(keypress, keyCode.Value)
+        if ok then
+            if type(keyrelease) == "function" then
+                task.delay(0.08, function() pcall(keyrelease, keyCode.Value) end)
+            end
+            return true
+        end
+    end
+    return false
+end
+
+local function skillUse(key, skillName, cd)
+    cd = cd or 6
+    local now = os.clock()
+    if now < (skillNextAt[key] or 0) then return false end
+    skillNextAt[key] = now + cd
+    local sent = clickSkillButton(findSkillButton(key, skillName))
+    if not sent then sent = sendSkillKey(key) end
+    if not sent then skillNextAt[key] = 0 end
+    return sent
+end
+
 local function attackMonster(m)
     setStatus(L("attacking") .. m.Name)
     startHover()
@@ -1510,6 +1671,8 @@ local function attackMonster(m)
                 RunService.Heartbeat:Wait() -- มี addon (boss/comet) ทำงานอยู่ หยุดโจมตีก่อน
             else
                 if remote then pcall(function() remote:InvokeServer(CFG.weaponArg) end) end
+                skillUse("Z", "SkillA")
+                skillUse("X", "SkillB")
                 task.wait(CFG.hitDelay)
             end
         end
@@ -1937,53 +2100,132 @@ local function chipRarity(chip)
     return nil
 end
 
+local function sellButtonText(d)
+    local hay = string.lower(d.Name)
+    if d:IsA("TextButton") then hay = hay .. " " .. string.lower(tostring(d.Text)) end
+    for _, c in ipairs(d:GetDescendants()) do
+        if c:IsA("TextLabel") or c:IsA("TextButton") then
+            hay = hay .. " " .. string.lower(tostring(c.Text))
+        end
+    end
+    return hay
+end
+
+-- เปิดเมนูเกม/แท็บ Stash ก่อนคลิก SellPick (ไม่บังคับเปิด ScreenGui เอง)
+local function tryOpenStash(pg, keywords)
+    local d0 = stashSellPick()
+    if d0 and guiShown(d0) then return true end
+    local ownGui = pg:FindFirstChild("ForgeMineSellUI")
+    local tried = 0
+    for _, d in ipairs(pg:GetDescendants()) do
+        if d:IsA("GuiButton") and guiShown(d) and not (ownGui and d:IsDescendantOf(ownGui)) then
+            local hay = sellButtonText(d)
+            local match = false
+            for _, kw in ipairs(keywords) do
+                if hay:find(kw, 1, true) then match = true; break end
+            end
+            if match then
+                tried = tried + 1
+                guiSignalClick(d)
+                for _ = 1, 6 do
+                    task.wait(0.1)
+                    local p = stashSellPick()
+                    if p and guiShown(p) then return true end
+                end
+                if d.Parent and guiShown(d) then guiClick(d) end
+                for _ = 1, 6 do
+                    task.wait(0.1)
+                    local p = stashSellPick()
+                    if p and guiShown(p) then return true end
+                end
+            end
+        end
+    end
+    local p = stashSellPick()
+    print(("[ForgeMS][SellUI] stash open [%s]: tried=%d pick=%s shown=%s"):format(
+        table.concat(keywords, ","), tried, p and p:GetFullName() or "nil", tostring(p and guiShown(p))))
+    return false
+end
+
 local function openSellUi()
     local frame = sellUiFrame()
     if guiShown(frame) then return frame end
     local pg = lp:FindFirstChildOfClass("PlayerGui")
     if not pg then return nil end
-    local cands, seen = {}, {}
-    local function add(o)
-        if o and o.Parent and #cands < 4 and not seen[o] then
-            seen[o] = true
-            cands[#cands + 1] = o
+
+    local function tryClickSellPick()
+        local pick = stashSellPick()
+        if not pick then
+            for _, d in ipairs(pg:GetDescendants()) do
+                if d.Name == "SellPick" then pick = d; break end
+            end
         end
+        if not pick then return false, "SellPick not found" end
+        local cands, seen = {}, {}
+        local function add(o)
+            if o and o.Parent and #cands < 4 and not seen[o] then
+                seen[o] = true
+                cands[#cands + 1] = o
+            end
+        end
+        local title = pick:FindFirstChild("Frame") and pick.Frame:FindFirstChild("Title")
+        add(title)
+        add(title and title.Parent)
+        add(pick)
+        for _, d in ipairs(pick:GetDescendants()) do
+            if d:IsA("GuiButton") then
+                local txt = (d:IsA("TextButton") and tostring(d.Text) or ""):lower()
+                if d.Name:lower():find("sell") or txt:find("sell") or txt:find("ขาย") then add(d) end
+            end
+        end
+        print(("[ForgeMS][SellUI] tryClickSellPick pick=%s cands=%d"):format(
+            pick and pick:GetFullName() or "nil", #cands))
+        for i, cand in ipairs(cands) do
+            print(("[ForgeMS][SellUI] cand#%d name=%s class=%s shown=%s pos=%s"):format(
+                i, tostring(cand.Name), cand.ClassName,
+                tostring(cand:IsA("GuiObject") and guiShown(cand)),
+                (cand:IsA("GuiObject") and cand.AbsolutePosition.X .. "," .. cand.AbsolutePosition.Y) or "n/a"))
+            for _, signalOnly in ipairs({ true, false }) do
+                print(("[ForgeMS][SellUI] click cand#%d signalOnly=%s"):format(i, tostring(signalOnly)))
+                if signalOnly then
+                    guiSignalClick(cand)
+                else
+                    guiClick(cand)
+                end
+                for _ = 1, 6 do
+                    task.wait(0.1)
+                    frame = sellUiFrame()
+                    if guiShown(frame) then
+                        print(("[ForgeMS][SellUI] opened after cand#%d signalOnly=%s"):format(i, tostring(signalOnly)))
+                        return true, pick
+                    end
+                end
+            end
+        end
+        print("[ForgeMS][SellUI] tryClickSellPick failed: no sell UI after all candidates")
+        return false, pick
     end
+
     local pick = stashSellPick()
-    if not pick then
-        for _, d in ipairs(pg:GetDescendants()) do
-            if d.Name == "SellPick" then pick = d; break end
+    print(("[ForgeMS][SellUI] open try: pick=%s shown=%s"):format(
+        pick and pick:GetFullName() or "nil", tostring(pick and guiShown(pick))))
+    -- ถ้าเมนูเกม/Stash ถูกซ่อนอยู่ ให้เปิดเมนูแล้วคลิกแท็บ Stash ก่อน
+    if not pick or not guiShown(pick) then
+        if tryOpenStash(pg, { "menu", "เมนู" }) then
+            print("[ForgeMS][SellUI] game menu opened")
+        end
+        if tryOpenStash(pg, { "stash", "กระเป๋า", "inventory" }) then
+            print("[ForgeMS][SellUI] stash tab opened")
         end
     end
-    if not pick then
-        print("[ForgeMS][SellUI] SellPick not found")
-        return nil
-    end
-    local title = pick:FindFirstChild("Frame") and pick.Frame:FindFirstChild("Title")
-    add(title)
-    add(title and title.Parent)
-    add(pick)
-    for _, d in ipairs(pick:GetDescendants()) do
-        if d:IsA("GuiButton") then
-            local txt = (d:IsA("TextButton") and tostring(d.Text) or ""):lower()
-            if d.Name:lower():find("sell") or txt:find("sell") or txt:find("ขาย") then add(d) end
-        end
-    end
-    for _, cand in ipairs(cands) do
-        for _, signalOnly in ipairs({ true, false }) do
-            if signalOnly then
-                guiSignalClick(cand)
-            else
-                guiClick(cand)
-            end
-            for _ = 1, 6 do
-                task.wait(0.1)
-                frame = sellUiFrame()
-                if guiShown(frame) then return frame end
-            end
-        end
-    end
-    print("[ForgeMS][SellUI] sell UI did not open")
+    local ok, info = tryClickSellPick()
+    if ok then return frame end
+    -- รอบ 2: ถ้ายังไม่เปิด ให้เปิดเมนู/Stash อีกครั้งแล้วคลิก SellPick ซ้ำ
+    tryOpenStash(pg, { "menu", "เมนู" })
+    tryOpenStash(pg, { "stash", "กระเป๋า", "inventory" })
+    local ok2 = tryClickSellPick()
+    if ok2 then return frame end
+    print("[ForgeMS][SellUI] sell UI did not open | info=" .. tostring(info))
     return nil
 end
 
@@ -1993,21 +2235,54 @@ local function selectSellRarityChips(frame)
         print("[ForgeMS][SellUI] ChipRow not found")
         return false
     end
+    local found = 0
+    print("[ForgeMS][SellUI] ChipRow children=" .. tostring(#row:GetChildren()))
     for _, chip in ipairs(row:GetChildren()) do
         if chip:IsA("GuiObject") then
             local rarity = chipRarity(chip)
+            -- รวมข้อความใน chip ไว้ลง log วินิจฉัย
+            local labelParts = {}
+            if chip:IsA("TextLabel") or chip:IsA("TextButton") then
+                labelParts[#labelParts + 1] = tostring(chip.Text or "")
+            end
+            for _, d in ipairs(chip:GetDescendants()) do
+                if d:IsA("TextLabel") or d:IsA("TextButton") then
+                    local tx = tostring(d.Text or "")
+                    if tx ~= "" then labelParts[#labelParts + 1] = tx end
+                end
+            end
+            local labelText = table.concat(labelParts, "/")
             if rarity then
+                found = found + 1
                 local want = isRaritySelected(rarity)
                 local state = widgetSelectedState(chip)
                 local btn = findClickableButton(chip)
                 if state == nil and btn and btn ~= chip then state = widgetSelectedState(btn) end
+                print(("[ForgeMS][SellUI] chip name=%s label=%s rarity=%s state=%s want=%s"):format(
+                    tostring(chip.Name), labelText, tostring(rarity), tostring(state), tostring(want)))
                 if want and state ~= true then
                     guiClick(chip, false)
                     task.wait(0.15)
+                    print(("[ForgeMS][SellUI] chip clicked name=%s -> stateNow=%s"):format(
+                        tostring(chip.Name), tostring(widgetSelectedState(chip))))
                 elseif not want and state == true then
                     guiClick(chip, false)
                     task.wait(0.15)
+                    print(("[ForgeMS][SellUI] chip clicked name=%s -> stateNow=%s"):format(
+                        tostring(chip.Name), tostring(widgetSelectedState(chip))))
                 end
+            else
+                print(("[ForgeMS][SellUI] chip skip name=%s label=%s (no rarity match)"):format(
+                    tostring(chip.Name), labelText))
+            end
+        end
+    end
+    if found == 0 then
+        -- ไม่เจอปุ่ม rarity ใน ChipRow: ถ้ามี rarity ที่ตั้งเก็บไว้ ข้ามการขายกันขายผิด
+        for _, r in ipairs(SELL_RARITIES) do
+            if not isRaritySelected(r) then
+                print("[ForgeMS][SellUI] rarity chips not found in ChipRow; keep-rarity set, skip sell")
+                return false
             end
         end
     end
@@ -2483,7 +2758,7 @@ local function logToFile(msg)
 end
 
 local function trySellOres(force)
-    if sellRunning then
+    if sellRunning or sellBusy then
         if force then print("[ForgeMS][SellManual] sell already running") end
         return
     end
@@ -2502,7 +2777,7 @@ local function trySellOres(force)
         if force then print("[ForgeMS][SellManual] addon busy, try again later") end
         return
     end
-    sellRunning = true
+    sellBusy = true
     lastSellOres = os.clock()
     logToFile("Sell: start (force=" .. tostring(force) .. ")")
     local okRun, errRun = pcall(function()
@@ -2512,14 +2787,20 @@ local function trySellOres(force)
     local keep = math.max(0, math.floor(tonumber(CFG.keepOre) or 0))
     local sellEssence = CFG.sellEssence and true or false
     local sellRune = CFG.sellRune and true or false
+    local sellQuest = CFG.sellQuest and true or false
+    local sellConsumables = CFG.sellConsumables and true or false
     -- 0) เช็คกระเป๋า Stash ก่อนว่ามี item ประเภทไหนอยู่จริง
     local stashCounts = stash.counts()
     if stashCounts then print("[ForgeMS][Stash] " .. stash.summary()) end
     local stashOreCount = stashCounts and stashCounts.Ore or nil
     local stashEssenceCount = stashCounts and stashCounts.Essence or nil
     local stashRuneCount = stashCounts and stashCounts.Rune or nil
+    local stashQuestCount = stashCounts and stashCounts.Quest or nil
+    local stashConsumablesCount = stashCounts and stashCounts.Consumables or nil
     local wantEssence = sellEssence and (stashEssenceCount == nil or stashEssenceCount > 0)
     local wantRune = sellRune and (stashRuneCount == nil or stashRuneCount > 0)
+    local wantQuest = sellQuest and (stashQuestCount == nil or stashQuestCount > 0)
+    local wantConsumables = sellConsumables and (stashConsumablesCount == nil or stashConsumablesCount > 0)
     -- แร่ที่ Auto forge เลือกไว้ (เฉพาะตอน forge เปิดอยู่) ห้ามขาย ไม่งั้น forge ไม่มีแร่ใช้
     -- (ถ้า forge ไม่ได้เลือกแร่เลย = ใช้ทุกแร่ ไม่มีอะไรให้กัน)
     local forgeKeep, hasForgeKeep = {}, false
@@ -2567,8 +2848,8 @@ local function trySellOres(force)
             table.insert(detail, { name = e.name, rarity = e.rarity, fav = false, count = n })
         end
     end
-    logToFile("Sell: total=" .. tostring(total) .. " keep=" .. tostring(keep) .. " hasForgeKeep=" .. tostring(hasForgeKeep) .. " wantEssence=" .. tostring(wantEssence) .. " wantRune=" .. tostring(wantRune))
-    if total == 0 and not wantEssence and not wantRune and not canUiOre then setStatus(L("noSellItems")); return end
+    logToFile("Sell: total=" .. tostring(total) .. " keep=" .. tostring(keep) .. " hasForgeKeep=" .. tostring(hasForgeKeep) .. " wantEssence=" .. tostring(wantEssence) .. " wantRune=" .. tostring(wantRune) .. " wantQuest=" .. tostring(wantQuest) .. " wantConsumables=" .. tostring(wantConsumables))
+    if total == 0 and not wantEssence and not wantRune and not wantQuest and not wantConsumables and not canUiOre then setStatus(L("noSellItems")); return end
     if total > 0 then
         setStatus(L("selling"))
         for idx, d in ipairs(detail) do
@@ -2581,18 +2862,37 @@ local function trySellOres(force)
         local okRemote, remote = pcall(getRemote, "InventoryService", "SellAnywhere")
         if okRemote and remote then
             local ok, res = invokeWithTimeout(remote, CFG.sellTimeout, sellMap)
-            if ok then
+            local remoteOk = ok and res ~= false and not (type(res) == "table" and res.success == false)
+            if remoteOk then
                 soldRemote = true
                 print("[ForgeMS][SellAnywhere] result=" .. tostring(res))
                 print(("[ForgeMS][SellAnywhere] sold %d items"):format(total))
             else
-                print("[ForgeMS][SellAnywhere] failed: " .. tostring(res) .. " -> fallback to UI")
+                print("[ForgeMS][SellAnywhere] failed: " .. tostring(res) .. " -> try Sell / SellMisc")
             end
         else
-            print("[ForgeMS][SellAnywhere] remote not found -> fallback to UI")
+            print("[ForgeMS][SellAnywhere] remote not found -> try Sell / SellMisc")
+        end
+        -- ทางสำรอง: ลอง InventoryService.RF.Sell แล้ว SellMisc (ถ้ามี) ก่อนเปิด UI
+        if not soldRemote and total > 0 then
+            for _, rfName in ipairs({ "Sell", "SellMisc" }) do
+                local okR, remoteR = pcall(getRemote, "InventoryService", rfName)
+                if okR and remoteR then
+                    local ok2, res2 = invokeWithTimeout(remoteR, CFG.sellTimeout, sellMap)
+                    local ok2b = ok2 and res2 ~= false and not (type(res2) == "table" and res2.success == false)
+                    print(("[ForgeMS][%s] result ok=%s res=%s"):format(rfName, tostring(ok2), tostring(res2)))
+                    if ok2b then
+                        soldRemote = true
+                        print(("[ForgeMS][%s] sold %d items"):format(rfName, total))
+                        break
+                    end
+                else
+                    print(("[ForgeMS][%s] remote not found"):format(rfName))
+                end
+            end
         end
     end
-    -- 2) ขายผ่านหน้า UI: Ore / Essence / Rune ตามแท็บในหน้า sell
+    -- 2) ขายผ่านหน้า UI: Ore / Essence / Rune / Quest / Consumables ตามแท็บในหน้า sell
     local cats = {}
     if (not soldRemote) and (total > 0 or (stashOreCount ~= nil and stashOreCount > 0)) then
         if keep > 0 or hasForgeKeep then
@@ -2603,6 +2903,8 @@ local function trySellOres(force)
     end
     if wantEssence then cats[#cats + 1] = "Essence" end
     if wantRune then cats[#cats + 1] = "Rune" end
+    if wantQuest then cats[#cats + 1] = "Quest" end
+    if wantConsumables then cats[#cats + 1] = "Consumables" end
     if #cats == 0 then
         if soldRemote then
             setStatus(L("sold"))
@@ -2615,6 +2917,15 @@ local function trySellOres(force)
     end
     if not soldRemote then setStatus(L("selling")) end
     logToFile("Sell: UI cats=" .. table.concat(cats, ",") .. " soldRemote=" .. tostring(soldRemote))
+    -- ระหว่างอ่าน Stash/เรียก remote ด้านบน อาจมี addon (forge/potion/comet/boss) เริ่มทำงานไปแล้ว
+    -- ห้ามเปิดหน้า sell ซ้อนกับมัน: ข้ามรอบนี้ แล้วลองใหม่ใน 5 วิ
+    if addonBusy() then
+        print("[ForgeMS][SellUI] addon became busy, skip UI sell this round")
+        logToFile("Sell: UI skipped (addon busy)")
+        lastSellOres = os.clock() - CFG.sellInterval + 5
+        return
+    end
+    sellRunning = true -- ขายผ่าน UI ต้องหยุด farm ชั่วคราว
     local results = sellUi.sell(cats)
     local soldAny = soldRemote
     for _, ok in pairs(results or {}) do
@@ -2634,6 +2945,7 @@ local function trySellOres(force)
     end
     end)
     sellRunning = false
+    sellBusy = false
     if not okRun then
         print("[ForgeMS][Sell] error: " .. tostring(errRun))
         logToFile("Sell: ERROR " .. tostring(errRun))
@@ -2766,6 +3078,8 @@ local function saveConfig()
             autoSell = CFG.autoSell,
             sellEssence = CFG.sellEssence,
             sellRune = CFG.sellRune,
+            sellQuest = CFG.sellQuest,
+            sellConsumables = CFG.sellConsumables,
             keepOre = CFG.keepOre,
             hitCrit = CFG.hitCrit,
             mode = CFG.mode,
@@ -2798,6 +3112,8 @@ local function loadConfig()
         if type(data.autoSell) == "boolean" then CFG.autoSell = data.autoSell end
         if type(data.sellEssence) == "boolean" then CFG.sellEssence = data.sellEssence end
         if type(data.sellRune) == "boolean" then CFG.sellRune = data.sellRune end
+        if type(data.sellQuest) == "boolean" then CFG.sellQuest = data.sellQuest end
+        if type(data.sellConsumables) == "boolean" then CFG.sellConsumables = data.sellConsumables end
         if type(data.keepOre) == "number" then CFG.keepOre = math.clamp(math.floor(data.keepOre), 0, 999999) end
         if type(data.hitCrit) == "boolean" then CFG.hitCrit = data.hitCrit end
         if data.mode == "mine" or data.mode == "mob" then CFG.mode = data.mode end
@@ -2848,19 +3164,27 @@ local ForgeUI = (function()
     local F_MED = Enum.Font.GothamMedium
     local F_BOLD = Enum.Font.GothamBold
 
-    -- ธีมโทนมืดนุ่ม ๆ คอนทราสต์พอดี อ่านง่าย ไม่แสบตา
+    -- ธีม light แบบ Field Notes: พื้น #EEF1F7 / การ์ด #FCFDFF / ขอบ #D9E0EC / accent #426FE3
     local THEME = {
-        bg = Color3.fromRGB(26, 28, 33),
-        card = Color3.fromRGB(35, 38, 44),
-        field = Color3.fromRGB(44, 48, 56),
-        fieldHover = Color3.fromRGB(55, 60, 70),
-        border = Color3.fromRGB(58, 63, 72),
-        text = Color3.fromRGB(228, 231, 236),
-        muted = Color3.fromRGB(152, 160, 172),
-        accent = Color3.fromRGB(122, 170, 255),
-        accentBg = Color3.fromRGB(45, 66, 102),
-        accentText = Color3.fromRGB(233, 240, 255),
-        knobOff = Color3.fromRGB(170, 178, 190),
+        bg = Color3.fromRGB(238, 241, 247),
+        bgT = 0.02,
+        card = Color3.fromRGB(252, 253, 255),
+        cardT = 0,
+        field = Color3.fromRGB(242, 244, 249),
+        fieldT = 0,
+        fieldHover = Color3.fromRGB(230, 236, 252),
+        border = Color3.fromRGB(217, 224, 236),
+        borderT = 0,
+        text = Color3.fromRGB(31, 42, 68),
+        muted = Color3.fromRGB(107, 119, 140),
+        accent = Color3.fromRGB(66, 111, 227),
+        accentBg = Color3.fromRGB(66, 111, 227),
+        accentT = 0,
+        accentText = Color3.fromRGB(255, 255, 255),
+        knobOff = Color3.fromRGB(255, 255, 255),
+        tabBar = Color3.fromRGB(228, 234, 249),
+        tabSel = Color3.fromRGB(255, 255, 255),
+        divider = Color3.fromRGB(217, 224, 236),
     }
 
     local function new(cls, props, parent)
@@ -2926,13 +3250,14 @@ local ForgeUI = (function()
             Size = UDim2.new(1, 0, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundColor3 = THEME.card,
+            BackgroundTransparency = THEME.cardT,
             BorderSizePixel = 0,
             ZIndex = 1,
             ClipsDescendants = false,
         })
-        addCorner(card, 9)
-        addBorder(card, 0.35)
-        addPadding(card, 10, 10, 12, 12)
+        addCorner(card, 12)
+        addBorder(card, THEME.borderT)
+        addPadding(card, 12, 12, 14, 14)
         if mode ~= "toggle" then
             new("UIListLayout", {
                 FillDirection = Enum.FillDirection.Vertical,
@@ -3005,22 +3330,14 @@ local ForgeUI = (function()
                 Size = UDim2.new(1, 0, 0, 26),
                 BackgroundTransparency = 1,
             })
-            local bar = new("Frame", {
-                Size = UDim2.new(0, 3, 0, 16),
-                Position = UDim2.new(0, 0, 0.5, 0),
-                AnchorPoint = Vector2.new(0, 0.5),
-                BackgroundColor3 = THEME.accent,
-                BorderSizePixel = 0,
-            }, frame)
-            addCorner(bar, 2)
             local lbl = new("TextLabel", {
-                Size = UDim2.new(1, -12, 1, 0),
-                Position = UDim2.new(0, 12, 0, 0),
+                Size = UDim2.new(1, 0, 1, 0),
+                Position = UDim2.new(0, 2, 0, 0),
                 BackgroundTransparency = 1,
                 Font = F_BOLD,
                 Text = (o and o.Name) or "",
-                TextColor3 = THEME.text,
-                TextSize = 15,
+                TextColor3 = THEME.muted,
+                TextSize = 14,
                 TextXAlignment = Enum.TextXAlignment.Left,
                 TextYAlignment = Enum.TextYAlignment.Center,
                 TextTruncate = Enum.TextTruncate.AtEnd,
@@ -3035,11 +3352,12 @@ local ForgeUI = (function()
             local frame = new("Frame", {
                 Size = UDim2.new(1, 0, 0, 0),
                 AutomaticSize = Enum.AutomaticSize.Y,
-                BackgroundColor3 = THEME.card,
-                BorderSizePixel = 0,
-            })
-            addCorner(frame, 9)
-            addBorder(frame, 0.35)
+                            BackgroundColor3 = THEME.card,
+            BackgroundTransparency = THEME.cardT,
+            BorderSizePixel = 0,
+        })
+            addCorner(frame, 10)
+            addBorder(frame, THEME.borderT)
             addPadding(frame, 9, 9, 12, 12)
             local lbl = new("TextLabel", {
                 Size = UDim2.new(1, 0, 0, 0),
@@ -3098,6 +3416,7 @@ local ForgeUI = (function()
             local btn = new("TextButton", {
                 Size = UDim2.new(1, 0, 0, TOUCH and 48 or 44),
                 BackgroundColor3 = THEME.accentBg,
+                BackgroundTransparency = THEME.accentT,
                 BorderSizePixel = 0,
                 AutoButtonColor = true,
                 Font = F_MED,
@@ -3106,8 +3425,8 @@ local ForgeUI = (function()
                 TextSize = bodySize(),
                 TextTruncate = Enum.TextTruncate.AtEnd,
             })
-            addCorner(btn, 9)
-            addBorder(btn, 0.5, 1, THEME.accent)
+            addCorner(btn, 10)
+            addBorder(btn, 0.72, 1, THEME.accent)
             btn.Activated:Connect(function()
                 if o and o.Callback then pcall(o.Callback) end
             end)
@@ -3134,6 +3453,7 @@ local ForgeUI = (function()
                 Position = UDim2.new(0.5, 0, 0.5, 0),
                 AnchorPoint = Vector2.new(0.5, 0.5),
                 BackgroundColor3 = THEME.fieldHover,
+                BackgroundTransparency = 0,
                 BorderSizePixel = 0,
             }, btn)
             addCorner(track, 12)
@@ -3149,7 +3469,7 @@ local ForgeUI = (function()
             local function apply(animate)
                 local pos = state and UDim2.new(0, 21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0)
                 local tcol = state and THEME.accent or THEME.fieldHover
-                local kcol = state and THEME.bg or THEME.knobOff
+                local kcol = THEME.knobOff
                 if animate then
                     TweenService:Create(knob, TweenInfo.new(0.12), { Position = pos, BackgroundColor3 = kcol }):Play()
                     TweenService:Create(track, TweenInfo.new(0.12), { BackgroundColor3 = tcol }):Play()
@@ -3215,6 +3535,7 @@ local ForgeUI = (function()
                 Position = UDim2.new(0.5, 0, 0.5, 0),
                 AnchorPoint = Vector2.new(0.5, 0.5),
                 BackgroundColor3 = THEME.field,
+                BackgroundTransparency = THEME.fieldT,
                 BorderSizePixel = 0,
             }, hit)
             addCorner(track, 3)
@@ -3238,10 +3559,11 @@ local ForgeUI = (function()
                 Position = UDim2.new(1, 0, 0.5, 0),
                 AnchorPoint = Vector2.new(1, 0.5),
                 BackgroundColor3 = THEME.field,
+                BackgroundTransparency = THEME.fieldT,
                 BorderSizePixel = 0,
                 Font = F_MED,
                 Text = "",
-                TextColor3 = THEME.accentText,
+                TextColor3 = THEME.text,
                 TextSize = 13,
                 TextXAlignment = Enum.TextXAlignment.Center,
                 TextYAlignment = Enum.TextYAlignment.Center,
@@ -3309,11 +3631,12 @@ local ForgeUI = (function()
             local row = new("Frame", {
                 Size = UDim2.new(1, 0, 0, controlH()),
                 BackgroundColor3 = THEME.field,
+                BackgroundTransparency = THEME.fieldT,
                 BorderSizePixel = 0,
                 LayoutOrder = 2,
             }, card)
-            addCorner(row, 7)
-            addBorder(row, 0.4)
+            addCorner(row, 10)
+            addBorder(row, THEME.borderT)
             addPadding(row, 0, 0, 12, 12)
             local tb = new("TextBox", {
                 Size = UDim2.new(1, 0, 1, 0),
@@ -3381,13 +3704,14 @@ local ForgeUI = (function()
             local selector = new("TextButton", {
                 Size = UDim2.new(1, 0, 0, controlH()),
                 BackgroundColor3 = THEME.field,
+                BackgroundTransparency = THEME.fieldT,
                 BorderSizePixel = 0,
                 AutoButtonColor = true,
                 Text = "",
                 LayoutOrder = 2,
             }, card)
-            addCorner(selector, 7)
-            addBorder(selector, 0.4)
+            addCorner(selector, 10)
+            addBorder(selector, THEME.borderT)
             local valueLabel = new("TextLabel", {
                 Size = UDim2.new(1, -40, 1, 0),
                 Position = UDim2.new(0, 12, 0, 0),
@@ -3615,12 +3939,13 @@ local ForgeUI = (function()
             Position = UDim2.fromScale(0.5, 0.5),
             Size = UDim2.fromOffset(820, 520),
             BackgroundColor3 = THEME.bg,
+            BackgroundTransparency = THEME.bgT,
             BorderSizePixel = 0,
             ClipsDescendants = true,
             ZIndex = 1,
         }, root)
-        addCorner(base, 12)
-        addBorder(base, 0.25)
+        addCorner(base, 16)
+        addBorder(base, THEME.borderT)
 
         -- Header
         local header = new("Frame", {
@@ -3658,7 +3983,8 @@ local ForgeUI = (function()
             Size = UDim2.new(0, 36, 0, 30),
             Position = UDim2.new(1, -10, 0.5, 0),
             AnchorPoint = Vector2.new(1, 0.5),
-            BackgroundColor3 = THEME.field,
+            BackgroundColor3 = THEME.card,
+            BackgroundTransparency = 0,
             BorderSizePixel = 0,
             AutoButtonColor = true,
             Font = F_MED,
@@ -3668,12 +3994,31 @@ local ForgeUI = (function()
             ZIndex = 3,
         }, header)
         addCorner(minBtn, 8)
+        addBorder(minBtn, 0)
+        local closeBtn = new("TextButton", {
+            Size = UDim2.new(0, 36, 0, 30),
+            Position = UDim2.new(1, -50, 0.5, 0),
+            AnchorPoint = Vector2.new(1, 0.5),
+            BackgroundColor3 = THEME.card,
+            BackgroundTransparency = 0,
+            BorderSizePixel = 0,
+            AutoButtonColor = true,
+            Font = F_MED,
+            Text = "×",
+            TextColor3 = THEME.text,
+            TextSize = 18,
+            ZIndex = 3,
+        }, header)
+        addCorner(closeBtn, 8)
+        addBorder(closeBtn, 0)
+        minBtn.Position = UDim2.new(1, -10, 0.5, 0)
 
         -- Tab bar + content
         local tabBar = new("ScrollingFrame", {
-            Position = UDim2.new(0, 12, 0, 50),
-            Size = UDim2.new(1, -24, 0, 38),
-            BackgroundTransparency = 1,
+            Position = UDim2.new(0, 12, 0, 52),
+            Size = UDim2.new(1, -24, 0, 42),
+            BackgroundColor3 = THEME.tabBar,
+            BackgroundTransparency = 0,
             BorderSizePixel = 0,
             CanvasSize = UDim2.new(0, 0, 0, 0),
             AutomaticCanvasSize = Enum.AutomaticSize.X,
@@ -3681,6 +4026,8 @@ local ForgeUI = (function()
             ScrollBarThickness = 0,
             ZIndex = 2,
         }, base)
+        addCorner(tabBar, 12)
+        addPadding(tabBar, 0, 0, 6, 6)
         new("UIListLayout", {
             FillDirection = Enum.FillDirection.Horizontal,
             SortOrder = Enum.SortOrder.LayoutOrder,
@@ -3689,8 +4036,8 @@ local ForgeUI = (function()
         }, tabBar)
 
         local contentHost = new("Frame", {
-            Position = UDim2.new(0, 10, 0, 92),
-            Size = UDim2.new(1, -20, 1, -102),
+            Position = UDim2.new(0, 10, 0, 102),
+            Size = UDim2.new(1, -20, 1, -112),
             BackgroundTransparency = 1,
             ClipsDescendants = false,
         }, base)
@@ -3700,13 +4047,14 @@ local ForgeUI = (function()
         local floating = new("Frame", {
             Size = UDim2.fromOffset(FLOAT_SIZE, FLOAT_SIZE),
             BackgroundColor3 = THEME.accentBg,
+            BackgroundTransparency = THEME.accentT,
             BorderSizePixel = 0,
             Active = true,
             Visible = false,
             ZIndex = 10,
         }, root)
         addCorner(floating, 999)
-        addBorder(floating, 0.4, 1, THEME.accent)
+        addBorder(floating, 0.72, 1, THEME.accent)
         local floatBtn = new("TextButton", {
             Size = UDim2.fromScale(1, 1),
             BackgroundTransparency = 1,
@@ -3783,11 +4131,12 @@ local ForgeUI = (function()
             Position = UDim2.fromScale(0.5, 0.5),
             Size = UDim2.fromOffset(400, 420),
             BackgroundColor3 = THEME.bg,
+            BackgroundTransparency = THEME.bgT,
             BorderSizePixel = 0,
             ZIndex = 21,
         }, modal)
-        addCorner(panel, 12)
-        addBorder(panel, 0.2)
+        addCorner(panel, 16)
+        addBorder(panel, THEME.borderT)
         local mTitle = new("TextLabel", {
             Size = UDim2.new(1, -70, 0, 22),
             Position = UDim2.new(0, 16, 0, 12),
@@ -3805,6 +4154,7 @@ local ForgeUI = (function()
             Position = UDim2.new(1, -12, 0, 8),
             AnchorPoint = Vector2.new(1, 0),
             BackgroundColor3 = THEME.field,
+            BackgroundTransparency = THEME.fieldT,
             BorderSizePixel = 0,
             AutoButtonColor = true,
             Font = F_MED,
@@ -3812,16 +4162,17 @@ local ForgeUI = (function()
             TextColor3 = THEME.muted,
             TextSize = 18,
         }, panel)
-        addCorner(mClose, 8)
+        addCorner(mClose, 10)
 
         local searchBox = new("Frame", {
             Position = UDim2.new(0, 12, 0, 44),
             Size = UDim2.new(1, -24, 0, 38),
             BackgroundColor3 = THEME.field,
+            BackgroundTransparency = THEME.fieldT,
             BorderSizePixel = 0,
         }, panel)
-        addCorner(searchBox, 8)
-        addBorder(searchBox, 0.4)
+        addCorner(searchBox, 10)
+        addBorder(searchBox, THEME.borderT)
         addPadding(searchBox, 0, 0, 12, 12)
         local mSearch = new("TextBox", {
             Size = UDim2.new(1, 0, 1, 0),
@@ -3863,6 +4214,7 @@ local ForgeUI = (function()
             Position = UDim2.new(0.5, 0, 1, -12),
             Size = UDim2.new(1, -24, 0, 40),
             BackgroundColor3 = THEME.accentBg,
+            BackgroundTransparency = THEME.accentT,
             BorderSizePixel = 0,
             AutoButtonColor = true,
             Font = F_MED,
@@ -3871,8 +4223,8 @@ local ForgeUI = (function()
             TextSize = bodySize(),
             Visible = false,
         }, panel)
-        addCorner(mDone, 8)
-        addBorder(mDone, 0.5, 1, THEME.accent)
+        addCorner(mDone, 10)
+        addBorder(mDone, 0.72, 1, THEME.accent)
 
         local pickerDrop = nil
         local pickerFilter = ""
@@ -3908,26 +4260,28 @@ local ForgeUI = (function()
                     local row = new("TextButton", {
                         Size = UDim2.new(1, -6, 0, rowH),
                         BackgroundColor3 = selected and THEME.fieldHover or THEME.card,
+                        BackgroundTransparency = selected and THEME.accentT or THEME.cardT,
                         BorderSizePixel = 0,
                         AutoButtonColor = true,
                         Text = "",
                         LayoutOrder = count,
                     }, mList)
-                    addCorner(row, 8)
+                    addCorner(row, 10)
                     local box = new("Frame", {
                         Size = UDim2.fromOffset(20, 20),
                         Position = UDim2.new(0, 10, 0.5, 0),
                         AnchorPoint = Vector2.new(0, 0.5),
                         BackgroundColor3 = selected and THEME.accent or THEME.field,
+                        BackgroundTransparency = selected and 0 or THEME.fieldT,
                         BorderSizePixel = 0,
                     }, row)
-                    addCorner(box, 5)
+                    addCorner(box, 6)
                     if selected then
                         new("Frame", {
                             Size = UDim2.fromOffset(10, 10),
                             Position = UDim2.new(0.5, 0, 0.5, 0),
                             AnchorPoint = Vector2.new(0.5, 0.5),
-                            BackgroundColor3 = THEME.bg,
+                            BackgroundColor3 = Color3.fromRGB(255, 255, 255),
                             BorderSizePixel = 0,
                         }, box)
                     else
@@ -4044,6 +4398,9 @@ local ForgeUI = (function()
         minBtn.Activated:Connect(function()
             Win:SetState(false)
         end)
+        closeBtn.Activated:Connect(function()
+            if Win.OnClose then pcall(Win.OnClose) end
+        end)
         track(UIS.InputBegan:Connect(function(input, gameProcessed)
             if gameProcessed then return end
             if input.KeyCode == Enum.KeyCode.RightControl then
@@ -4111,7 +4468,7 @@ local ForgeUI = (function()
                 base.Size = UDim2.fromOffset(w, h)
             end
             local cw = math.max(100, base.Size.X.Offset - 20)
-            local ch = math.max(100, base.Size.Y.Offset - 102)
+            local ch = math.max(100, base.Size.Y.Offset - 112)
             contentHost.Size = UDim2.fromOffset(cw, ch)
             floating.Visible = (not visible) or mobile
             if not floatDraggedOnce then
@@ -4129,16 +4486,16 @@ local ForgeUI = (function()
                 local tab = { name = o.Name or "Tab", items = {}, sectionList = {} }
 
                 local btn = new("TextButton", {
-                    Size = UDim2.fromOffset(0, 36),
+                    Size = UDim2.fromOffset(0, 30),
                     AutomaticSize = Enum.AutomaticSize.X,
-                    BackgroundColor3 = THEME.accentBg,
+                    BackgroundColor3 = THEME.tabSel,
                     BackgroundTransparency = 1,
                     BorderSizePixel = 0,
                     AutoButtonColor = false,
                     Text = "",
                     LayoutOrder = #tabs + 1,
                 }, tabBar)
-                addCorner(btn, 8)
+                addCorner(btn, 9)
                 new("UIListLayout", {
                     FillDirection = Enum.FillDirection.Horizontal,
                     SortOrder = Enum.SortOrder.LayoutOrder,
@@ -4170,6 +4527,9 @@ local ForgeUI = (function()
                 tab.button = btn
                 tab.label = lbl
                 tab.icon = icon
+                btn.Activated:Connect(function()
+                    if tab and tab.Select then tab:Select() end
+                end)
 
                 local view = new("Frame", {
                     Size = UDim2.fromScale(1, 1),
@@ -4212,7 +4572,7 @@ local ForgeUI = (function()
 
                 function tab:_layout(isNarrow)
                     local cw = math.max(100, base.Size.X.Offset - 20)
-                    local ch = math.max(100, base.Size.Y.Offset - 102)
+                    local ch = math.max(100, base.Size.Y.Offset - 112)
                     wide.Size = UDim2.fromOffset(cw, ch)
                     if isNarrow then
                         wide.Visible = false
@@ -4275,8 +4635,8 @@ local ForgeUI = (function()
                         local sel = (t == tab)
                         t.view.Visible = sel
                         t.button.BackgroundTransparency = sel and 0 or 1
-                        t.label.TextColor3 = sel and THEME.accentText or THEME.muted
-                        if t.icon then t.icon.ImageColor3 = sel and THEME.accentText or THEME.muted end
+                        t.label.TextColor3 = sel and THEME.accent or THEME.muted
+                        if t.icon then t.icon.ImageColor3 = sel and THEME.accent or THEME.muted end
                     end
                     tab:_layout(narrow)
                 end
@@ -4651,6 +5011,14 @@ win.onUnloaded(function()
     unloading = true
     if Addons.ms then pcall(Addons.ms.stop) end
 end)
+-- ปุ่ม X ปิดสคริปต์ทั้งหมด (หยุดขุด/แอดออน + ลบ UI)
+local function closeScript()
+    if unloading then return end
+    unloading = true
+    if Addons and Addons.ms and Addons.ms.stop then pcall(Addons.ms.stop) end
+    pcall(function() win:Unload() end)
+end
+win.OnClose = closeScript
 
 local tabGroup = win:TabGroup()
 local tabRock = tabGroup:Tab({ Name = L("tabRock"), Image = "rbxassetid://18821914323" })
@@ -4744,6 +5112,20 @@ local runeToggle = makeToggle(rockL, "cardSellRune", CFG.sellRune, function(valu
     saveConfig()
 end)
 uiRefs.sellRune = runeToggle
+
+addDesc(rockL, "cardSellQuest", "cardSellQuestDesc")
+local questToggle = makeToggle(rockL, "cardSellQuest", CFG.sellQuest, function(value)
+    CFG.sellQuest = value
+    saveConfig()
+end)
+uiRefs.sellQuest = questToggle
+
+addDesc(rockL, "cardSellConsumables", "cardSellConsumablesDesc")
+local consumablesToggle = makeToggle(rockL, "cardSellConsumables", CFG.sellConsumables, function(value)
+    CFG.sellConsumables = value
+    saveConfig()
+end)
+uiRefs.sellConsumables = consumablesToggle
 
 addDesc(rockL, "cardRarity", "cardRarityDesc")
 local rarityDrop = makeMulti(rockL, "cardRarity", "rarity")
@@ -4991,6 +5373,56 @@ local forgeAcceptToggle = makeToggle(addR, "cardForgeAccept", CFG.forgeAccept, f
 end)
 uiRefs.forgeAccept = forgeAcceptToggle
 
+local hdrClaim = addR:Header({ Name = L("grpClaim") })
+addLoc(hdrClaim, "Header", "grpClaim")
+
+addDesc(addR, "cardClaimCodex", "cardClaimCodexDesc")
+local claimCodexToggle = makeToggle(addR, "cardClaimCodex", CFG.autoClaimCodex, function(value)
+    CFG.autoClaimCodex = value
+    if Addons.claim and Addons.claim.setCodex then pcall(Addons.claim.setCodex, value) end
+    saveConfig()
+end)
+uiRefs.autoClaimCodex = claimCodexToggle
+
+addDesc(addR, "cardClaimMail", "cardClaimMailDesc")
+local claimMailToggle = makeToggle(addR, "cardClaimMail", CFG.autoClaimMail, function(value)
+    CFG.autoClaimMail = value
+    if Addons.claim and Addons.claim.setMail then pcall(Addons.claim.setMail, value) end
+    saveConfig()
+end)
+uiRefs.autoClaimMail = claimMailToggle
+
+addDesc(addR, "cardClaimLevel", "cardClaimLevelDesc")
+local claimLevelToggle = makeToggle(addR, "cardClaimLevel", CFG.autoClaimLevel, function(value)
+    CFG.autoClaimLevel = value
+    if Addons.claim and Addons.claim.setLevel then pcall(Addons.claim.setLevel, value) end
+    saveConfig()
+end)
+uiRefs.autoClaimLevel = claimLevelToggle
+
+addDesc(addR, "cardClaimMedal", "cardClaimMedalDesc")
+local claimMedalToggle = makeToggle(addR, "cardClaimMedal", CFG.autoClaimMedal, function(value)
+    CFG.autoClaimMedal = value
+    if Addons.claim and Addons.claim.setMedal then pcall(Addons.claim.setMedal, value) end
+    saveConfig()
+end)
+uiRefs.autoClaimMedal = claimMedalToggle
+
+addDesc(addR, "cardClaimQuestBoard", "cardClaimQuestBoardDesc")
+local claimQuestBoardToggle = makeToggle(addR, "cardClaimQuestBoard", CFG.autoClaimQuestBoard, function(value)
+    CFG.autoClaimQuestBoard = value
+    if Addons.claim and Addons.claim.setQuestBoard then pcall(Addons.claim.setQuestBoard, value) end
+    saveConfig()
+end)
+uiRefs.autoClaimQuestBoard = claimQuestBoardToggle
+
+addDesc(addR, "cardClaimInterval", "cardClaimIntervalDesc")
+local claimIntervalInput = makeNumberInput(addR, "cardClaimInterval", CFG.claimInterval, 5, 600, function(v)
+    CFG.claimInterval = v
+    if Addons.claim and Addons.claim.setInterval then pcall(Addons.claim.setInterval, v) end
+end)
+uiRefs.claimInterval = claimIntervalInput
+
 buildRightSection(addR)
 
 tabRock:Select()
@@ -5041,6 +5473,14 @@ refreshUI = function()
         if Addons.forge.getHammer then CFG.forgeHammer = Addons.forge.getHammer() and true or false end
         if Addons.forge.getAccept then CFG.forgeAccept = Addons.forge.getAccept() and true or false end
     end
+    if Addons.claim then
+        if Addons.claim.getCodex then CFG.autoClaimCodex = Addons.claim.getCodex() and true or false end
+        if Addons.claim.getMail then CFG.autoClaimMail = Addons.claim.getMail() and true or false end
+        if Addons.claim.getLevel then CFG.autoClaimLevel = Addons.claim.getLevel() and true or false end
+        if Addons.claim.getMedal then CFG.autoClaimMedal = Addons.claim.getMedal() and true or false end
+        if Addons.claim.getQuestBoard then CFG.autoClaimQuestBoard = Addons.claim.getQuestBoard() and true or false end
+        if Addons.claim.getInterval then CFG.claimInterval = Addons.claim.getInterval() end
+    end
 
     local mobMode = (CFG.mode == "mob")
     win:UpdateTitle(L("title"))
@@ -5067,6 +5507,8 @@ refreshUI = function()
     syncToggle(uiRefs.autoSell, CFG.autoSell)
     syncToggle(uiRefs.sellEssence, CFG.sellEssence)
     syncToggle(uiRefs.sellRune, CFG.sellRune)
+    syncToggle(uiRefs.sellQuest, CFG.sellQuest)
+    syncToggle(uiRefs.sellConsumables, CFG.sellConsumables)
     syncToggle(uiRefs.hitCrit, CFG.hitCrit)
     syncToggle(uiRefs.autoParry, CFG.autoParry)
     syncToggle(uiRefs.autoComet, CFG.autoComet)
@@ -5081,6 +5523,12 @@ refreshUI = function()
     syncToggle(uiRefs.forgeMold, CFG.forgeMold)
     syncToggle(uiRefs.forgeHammer, CFG.forgeHammer)
     syncToggle(uiRefs.forgeAccept, CFG.forgeAccept)
+    syncToggle(uiRefs.autoClaimCodex, CFG.autoClaimCodex)
+    syncToggle(uiRefs.autoClaimMail, CFG.autoClaimMail)
+    syncToggle(uiRefs.autoClaimLevel, CFG.autoClaimLevel)
+    syncToggle(uiRefs.autoClaimMedal, CFG.autoClaimMedal)
+    syncToggle(uiRefs.autoClaimQuestBoard, CFG.autoClaimQuestBoard)
+    syncInput(uiRefs.claimInterval, tostring(CFG.claimInterval))
     syncInput(uiRefs.forgeOres, tostring(CFG.forgeOresPerCraft))
     -- forge ores dropdown
     if uiRefs.forgeOreDrop then
@@ -5180,6 +5628,30 @@ end
 
 refreshUI()
 
+-- อัปเดตรายชื่อโซน/แร่อัตโนมัติเมื่อเข้าอ่าว (ย้ายเกาะ/มีโซนใหม่) หรือ Index โหลดเสร็จ
+-- ไม่ต้องเปิดลิสต์ก่อน ทำงานทุก 1 วิ และรีเฟรชเฉพาะตอนข้อมูลเปลี่ยน
+local lastListSig = nil
+task.spawn(function()
+    while alive do
+        task.wait(1)
+        if alive then
+            local sig, okSig
+            okSig, sig = pcall(function()
+                local islandKey = currentIsland()
+                return tostring(islandKey) .. "#" .. table.concat(buildZoneOptions(), "|")
+            end)
+            local dirty = listsDirty
+            listsDirty = false
+            if okSig and (dirty or sig ~= lastListSig) then
+                lastListSig = sig
+                pcall(refreshUI)
+            elseif not okSig then
+                listsDirty = dirty
+            end
+        end
+    end
+end)
+
 hideConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if gameProcessed or not alive then return end
     if input.KeyCode == Enum.KeyCode.LeftControl then
@@ -5222,6 +5694,7 @@ Addons.ms = {
         if Addons.comet and Addons.comet.stop then pcall(Addons.comet.stop) end
         if Addons.potion and Addons.potion.stop then pcall(Addons.potion.stop) end
         if Addons.forge and Addons.forge.stop then pcall(Addons.forge.stop) end
+        if Addons.claim and Addons.claim.stop then pcall(Addons.claim.stop) end
     end,
     setStatus = function(text)
         setStatus(text)
@@ -5232,6 +5705,9 @@ Addons.ms = {
     -- true เมื่อกด Start Farm อยู่ในเมนู (addon ทุกตัวจะทำงานเฉพาะตอนนี้เท่านั้น)
     isRunning = function()
         return alive and CFG.mining == true
+    end,
+    getMode = function()
+        return CFG.mode
     end,
     -- อ่านกระเป๋า Stash: คืนรายการ item ที่แสดงอยู่ใน grid และจำนวนต่อแท็บ
     scanStash = function()
@@ -6891,6 +7367,7 @@ local function fightBoss()
                             if r2 then facePosition(bp.Position) end
                             activateTool("Weapon")
                             useSkillZ()
+                            skillUse("X", "SkillB")
                             task.wait(hitDelay())
                         end
                     else
@@ -7683,7 +8160,18 @@ local statusText = "Potion: พร้อม"
 local POTIONS = {
     { id = "LuckPotion2", label = "Luck Potion II" },
     { id = "MinerPotion2", label = "Miner Potion II" },
+    { id = "MinerPotion1", label = "Miner Potion I", ids = { "MinerPotion1", "Miner Potion I", "MinerPotion" } },
+    { id = "Fungi's Potion", label = "Fungi's Potion", ids = { "Fungi's Potion", "FungiPotion", "FungisPotion" } },
 }
+
+local function potionIds(p)
+    if type(p.ids) == "table" then return p.ids end
+    return { p.id }
+end
+
+local function normName(s)
+    return tostring(s or ""):lower():gsub("[^%w]", "")
+end
 
 local function farmRunning()
     local ms = Addons.ms
@@ -7713,14 +8201,33 @@ local function playerAlive()
     return hum ~= nil and hum.Health > 0
 end
 
-local function getToolRemote()
-    local node = game:GetService("ReplicatedStorage")
-    for _, name in ipairs({ "Shared", "Packages", "Knit", "Services", "ToolService", "RF" }) do
-        if not node then return nil end
-        node = node:FindFirstChild(name)
+-- หา service ใน ReplicatedStorage: รองรับทั้ง RS.Packages.Knit.Services... และ RS.Shared.Packages...
+local function findServiceNode(serviceName)
+    local RS = game:GetService("ReplicatedStorage")
+    local direct = RS:FindFirstChild(serviceName)
+    if direct then return direct end
+    for _, rootName in ipairs({ "Packages", "Shared", "Knit", "Services" }) do
+        local root = RS:FindFirstChild(rootName)
+        if root then
+            local found = root:FindFirstChild(serviceName, true)
+            if found then return found end
+        end
     end
-    local rf = node and node:FindFirstChild("ToolActivated")
-    return rf
+    return RS:FindFirstChild(serviceName, true)
+end
+
+local function getToolRemote()
+    local node = findServiceNode("ToolService")
+    local rf = node and node:FindFirstChild("RF")
+    rf = rf and rf:FindFirstChild("ToolActivated")
+    if rf then return rf end
+    local RS = game:GetService("ReplicatedStorage")
+    for _, rootName in ipairs({ "Packages", "Shared" }) do
+        local root = RS:FindFirstChild(rootName)
+        local found = root and root:FindFirstChild("ToolActivated", true)
+        if found then return found end
+    end
+    return nil
 end
 
 local toolRemote = nil
@@ -7743,12 +8250,17 @@ local function activatePotion(name)
 end
 
 local function getPurchaseRemote()
-    local node = game:GetService("ReplicatedStorage")
-    for _, name in ipairs({ "Shared", "Packages", "Knit", "Services", "ProximityService", "RF" }) do
-        if not node then return nil end
-        node = node:FindFirstChild(name)
+    local node = findServiceNode("ProximityService")
+    local rf = node and node:FindFirstChild("RF")
+    rf = rf and rf:FindFirstChild("Purchase")
+    if rf then return rf end
+    local RS = game:GetService("ReplicatedStorage")
+    for _, rootName in ipairs({ "Packages", "Shared" }) do
+        local root = RS:FindFirstChild(rootName)
+        local found = root and root:FindFirstChild("Purchase", true)
+        if found then return found end
     end
-    return node and node:FindFirstChild("Purchase")
+    return nil
 end
 
 local function parseDuration(text)
@@ -7774,13 +8286,17 @@ end
 -- ลองกิน potion: ดูจาก Perks.Duration ว่าเวลารีเซ็ตขึ้นหรือมีผลขึ้นมาใหม่
 -- ถ้าไม่มีผลโผล่มา = ของหมด
 local function consumePotion(p)
-    if not activatePotion(p.id) then return false end
-    local before = perkRemaining(p.id)
-    task.wait(1.1)
-    local after = perkRemaining(p.id)
-    if after == nil then return false end
-    if before == nil then return true end
-    return after >= before
+    for _, id in ipairs(potionIds(p)) do
+        if activatePotion(id) then
+            local before = perkRemaining(id)
+            task.wait(1.1)
+            local after = perkRemaining(id)
+            if after ~= nil and (before == nil or after >= before) then
+                return true
+            end
+        end
+    end
+    return false
 end
 
 local function higherPriorityBusy()
@@ -7804,25 +8320,41 @@ local function higherPriorityBusy()
     return false
 end
 
-local function findShop(potionName)
+local function findShop(p)
+    local names = potionIds(p)
+    local keySet = {}
+    for _, n in ipairs(names) do keySet[normName(n)] = true end
     local folder = workspace:FindFirstChild("Proximity")
-    local model = folder and folder:FindFirstChild(potionName)
+    local model = nil
+    if folder then
+        for _, n in ipairs(names) do
+            model = folder:FindFirstChild(n)
+            if model then break end
+        end
+        if not model then
+            for _, c in ipairs(folder:GetChildren()) do
+                if keySet[normName(c.Name)] then model = c; break end
+            end
+        end
+    end
     if not model then
         local ok, found = pcall(function()
             for _, d in ipairs(workspace:GetDescendants()) do
-                if d.Name == potionName and (d:IsA("Model") or d:IsA("BasePart")) then
-                    return d
+                if d:IsA("Model") or d:IsA("BasePart") then
+                    for _, n in ipairs(names) do
+                        if d.Name == n or normName(d.Name) == normName(n) then return d end
+                    end
                 end
             end
         end)
         if ok then model = found end
     end
-    if not model then return nil, nil end
+    if not model then return nil, nil, nil end
     local part = model:IsA("BasePart") and model or model.PrimaryPart
     if not part then part = model:FindFirstChildWhichIsA("BasePart", true) end
     local prompt = model:FindFirstChildOfClass("ProximityPrompt")
     if not prompt then prompt = model:FindFirstChildWhichIsA("ProximityPrompt", true) end
-    return part, prompt
+    return part, prompt, model.Name
 end
 
 local function firePrompt(prompt)
@@ -7844,8 +8376,8 @@ local function shopAlive()
 end
 
 local function buyPotion(p)
-    local part, prompt = findShop(p.id)
-    if not part or not prompt then
+    local part, prompt, shopName = findShop(p)
+    if not part then
         setStatus("Potion: ไม่เจอร้าน " .. p.label)
         return false
     end
@@ -7855,23 +8387,40 @@ local function buyPotion(p)
     local ok = ms.tweenTo(part.Position, 5, 25, shopAlive)
     if not ok then return false end
     setStatus(("Potion: ซื้อ %s x%d"):format(p.label, CFG.buyCount))
+    -- ชื่อ id ที่จะลอง: ชื่อ model ร้านจริงก่อน แล้วตามด้วยชื่อในรายการ
+    local tryIds, seenId = {}, {}
+    local function addId(id)
+        if type(id) == "string" and id ~= "" and not seenId[id] then
+            seenId[id] = true
+            tryIds[#tryIds + 1] = id
+        end
+    end
+    addId(shopName)
+    for _, id in ipairs(potionIds(p)) do addId(id) end
     -- วิธีหลัก: เรียก remote ซื้อของร้านโดยตรง (ProximityService.RF.Purchase)
     local purchase = getPurchaseRemote()
+    if CFG.debug then print("[AutoPotion] purchase remote=" .. tostring(purchase) .. " shop=" .. tostring(shopName)) end
     if purchase then
-        local ok, res = pcall(function()
-            if purchase:IsA("RemoteEvent") then
-                purchase:FireServer(p.id, CFG.buyCount)
+        for _, id in ipairs(tryIds) do
+            local ok2, res = pcall(function()
+                if purchase:IsA("RemoteEvent") then
+                    purchase:FireServer(id, CFG.buyCount)
+                    return true
+                end
+                return purchase:InvokeServer(id, CFG.buyCount)
+            end)
+            if ok2 and res ~= false then
+                task.wait(0.6)
                 return true
             end
-            return purchase:InvokeServer(p.id, CFG.buyCount)
-        end)
-        if ok and res ~= false then
-            task.wait(0.6)
-            return true
+            if CFG.debug then print("[AutoPotion] Purchase failed: " .. tostring(id) .. " -> " .. tostring(res)) end
         end
-        if CFG.debug then print("[AutoPotion] Purchase failed: " .. tostring(res)) end
     end
     -- สำรอง: ยิง ProximityPrompt ที่ร้านทีละชิ้น
+    if not prompt then
+        setStatus("Potion: ไม่เจอปุ่มร้าน " .. p.label)
+        return false
+    end
     local fired = 0
     for _ = 1, CFG.buyCount do
         if not (alive and CFG.enabled and farmRunning()) then break end
@@ -7940,7 +8489,7 @@ task.spawn(function()
                 elseif res then
                     nextAt = os.clock() + CFG.intervalMin * 60
                 else
-                    nextAt = os.clock() + 3 -- ถูกบล็อก/ยังซื้อไม่ได้ ลองใหม่ใน 3 วิ
+                    nextAt = os.clock() + 15 -- ถูกบล็อก/ยังซื้อไม่ได้ ลองใหม่ใน 15 วิ (กันหยุด farm ถี่)
                 end
             else
                 task.wait(0.25)
@@ -8111,8 +8660,6 @@ local failed = 0
 local hookedModules = {}
 local clickedNotes = {}
 local nextHookAt = 0
-local moldClickAt = 0
-local lastMold = nil
 local lastSword = nil
 local lastPhase = nil
 local hammerClickAt = 0
@@ -8176,12 +8723,21 @@ local function active()
 end
 
 local function serviceRF(service, name)
-    local node = RS
-    for _, k in ipairs({ "Shared", "Packages", "Knit", "Services", service, "RF" }) do
-        if not node then return nil end
-        node = node:FindFirstChild(k)
+    -- path จริง: ReplicatedStorage.Packages.Knit.Services.<service>.RF[name]
+    -- รองรับ Shared ครอบด้วย และค้นซ้อนเป็น fallback
+    local roots = { RS, RS:FindFirstChild("Packages"), RS:FindFirstChild("Shared") }
+    local shared = RS:FindFirstChild("Shared")
+    if shared then roots[#roots + 1] = shared:FindFirstChild("Packages") end
+    for _, root in ipairs(roots) do
+        if root then
+            local svc = root:FindFirstChild(service) or root:FindFirstChild(service, true)
+            local rf = svc and svc:FindFirstChild("RF")
+            local r = rf and rf:FindFirstChild(name)
+            if r then return r end
+        end
     end
-    return node and node:FindFirstChild(name)
+    local pkg = RS:FindFirstChild("Packages")
+    return pkg and pkg:FindFirstChild(name, true) or nil
 end
 
 local function forgeGui()
@@ -8256,7 +8812,8 @@ local function forgeStation()
     local model = prox and prox:FindFirstChild("Forge")
     if not model and prox then
         for _, c in ipairs(prox:GetChildren()) do
-            if tostring(c.Name):lower():find("forge", 1, true) then model = c; break end
+            local low = tostring(c.Name):lower()
+            if low:find("forge", 1, true) and not low:find("abyss", 1, true) then model = c; break end
         end
     end
     if not model then return nil end
@@ -8607,6 +9164,20 @@ local function findMinigameModules()
     return out
 end
 
+local function minigamePerfectResult(modName, data, phase)
+    -- แบบชัวร์ (ตรงกับสคริปต์อ้างอิงที่ได้ 100%): รอจนครบ RequiredTime แล้วคืน server time ตอนจบ
+    local startTime = tonumber(data and data.StartTime) or workspace:GetServerTimeNow()
+    local req = tonumber(data and data.RequiredTime) or 0
+    local t0 = os.clock()
+    log(("minigame %s.Start [%s]: StartTime=%.3f RequiredTime=%.3f -> waiting"):format(tostring(modName), tostring(phase), startTime, req))
+    local start = workspace:GetServerTimeNow() - startTime
+    task.wait(req)
+    local ret = workspace:GetServerTimeNow() - start - task.wait()
+    log(("minigame %s.Start [%s]: return=%.3f elapsed=%.3f target=%.3f wall=%.2fs"):format(
+        tostring(modName), tostring(phase), ret, ret - startTime, req, os.clock() - t0))
+    return ret
+end
+
 local function installPerfectHooks()
     if not CFG.perfect then
         logOnce("perfect mode OFF (hooks skipped)")
@@ -8650,19 +9221,13 @@ local function installPerfectHooks()
                                     if original then return original(...) end
                                     return target(...)
                                 end
-                                log(("minigame %s.Start: perfect play started (RequiredTime=%.2f)"):format(mod.Name, data.RequiredTime))
-                                local start = workspace:GetServerTimeNow() - (tonumber(data.StartTime) or workspace:GetServerTimeNow())
-                                task.wait(data.RequiredTime)
-                                local result = workspace:GetServerTimeNow() - start - task.wait()
-                                log(("minigame %s.Start: perfect play done -> result=%.2f"):format(mod.Name, result))
-                                return result
+                                return minigamePerfectResult(mod.Name, data, isMelt and "melt" or "pour")
                             end)
                         end)
                         if okH then
                             original = orig
                             hooked = true
                             hookedModules[modKey] = true
-                            hookedModules[mod] = true
                             hookedModules[mod] = true
                             log("hooked " .. mod.Name .. ".Start via hookfunction")
                         else
@@ -8678,18 +9243,16 @@ local function installPerfectHooks()
                             local stageOn = (isMelt and CFG.doMelt) or (isPour and CFG.doPour) or (not isMelt and not isPour)
                             if not (alive and CFG.perfect and stageOn) then return old(...) end
                             if type(data) ~= "table" or type(data.RequiredTime) ~= "number" then return old(...) end
-                            log(("minigame %s.Start: perfect play started (RequiredTime=%.2f)"):format(mod.Name, data.RequiredTime))
-                            local start = workspace:GetServerTimeNow() - (tonumber(data.StartTime) or workspace:GetServerTimeNow())
-                            task.wait(data.RequiredTime)
-                            local result = workspace:GetServerTimeNow() - start - task.wait()
-                            log(("minigame %s.Start: perfect play done -> result=%.2f"):format(mod.Name, result))
-                            return result
+                            return minigamePerfectResult(mod.Name, data, isMelt and "melt" or "pour")
                         end
                         hookedModules[modKey] = true
+                        hookedModules[mod] = true
                         log("hooked " .. mod.Name .. ".Start via table replacement")
                     end
                 else
-                    log("no Start function in " .. mod.Name)
+                    hookedModules[modKey] = true
+                    hookedModules[mod] = true
+                    logOnce("no Start function in " .. mod.Name)
                 end
             else
                 log("failed to load " .. tostring(mod.Name) .. ": " .. tostring(tbl))
@@ -8698,23 +9261,95 @@ local function installPerfectHooks()
     end
 end
 
+local PERFECT_MIN_RATIO = 0.95 -- Perfect zone: วงในใกล้/เท่าวงนอก (ratio >= 0.95)
+local lastHammerGrade = nil
+
+local function hammerFire(btn)
+    if not alive or not btn or not btn.Parent then return false end
+    local ok = false
+    pcall(function() ok = guiSignalClick(btn) end)
+    if not ok then
+        -- ยิงทุกวิธีก่อน (firesignal/getconnections/VIM) ให้แน่ใจว่าติด
+        pcall(function()
+            if firesignal then pcall(firesignal, btn.MouseButton1Click) end
+        end)
+        if getconnections then
+            pcall(function()
+                for _, c in ipairs(getconnections(btn.MouseButton1Click)) do c:Fire() end
+            end)
+        end
+        pcall(function() ok = guiClick(btn, false) end)
+    end
+    return ok
+end
+
+local function hammerClickNote(btn)
+    clickedNotes[btn] = true
+    local ok = hammerFire(btn)
+    -- กันคลิกไม่ติด: ถ้าปุ่มยังอยู่ ให้ยิงซ้ำอีกหลายครั้งจนกว่าจะหาย (สูงสุด 4 ครั้ง)
+    task.spawn(function()
+        for i = 1, 4 do
+            task.wait(0.03)
+            if not alive or not btn.Parent then return end
+            hammerFire(btn)
+            log(("hammer retry click #%d (note still alive)"):format(i))
+        end
+    end)
+    return ok and 1 or 0
+end
+
+local function logHammerGrade(layout)
+    task.defer(function()
+        task.wait(0.06)
+        if not layout or not layout.Parent then return end
+        for _, d in ipairs(layout:GetDescendants()) do
+            if d:IsA("TextLabel") and guiShown(d) then
+                local t = tostring(d.Text or "")
+                local tl = string.lower(t)
+                if tl == "perfect" or tl == "great" or tl == "good" or tl == "ok" or tl == "bad" then
+                    if lastHammerGrade ~= t then
+                        lastHammerGrade = t
+                        log("hammer grade: " .. t)
+                    end
+                    return
+                end
+            end
+        end
+    end)
+end
+
 local function hammerPulse()
     if not (alive and CFG.perfect and CFG.doHammer) then return end
     local fg = forgeGui()
     if not fg then return end
     local layout = fg:FindFirstChild("HammerMinigame") or findIn(fg, "HammerMinigame")
-    if not layout or not guiShown(layout) then return end
-    for _, child in ipairs(layout:GetChildren()) do
-        if child:IsA("TextButton") and not clickedNotes[child] then
+    if not layout or not guiShown(layout) then
+        lastHammerGrade = nil
+        return
+    end
+    for _, child in ipairs(layout:GetDescendants()) do
+        if child:IsA("GuiButton") and not clickedNotes[child] then
             local frame = child:FindFirstChild("Frame")
+            if not frame then
+                for _, d in ipairs(child:GetDescendants()) do
+                    if d.Name == "Frame" and d:FindFirstChild("Circle") then frame = d; break end
+                end
+            end
             local circle = frame and frame:FindFirstChild("Circle")
             if frame and circle and circle:IsA("GuiObject") then
                 local cs, fs = circle.Size, frame.Size
-                if cs.X.Scale <= fs.X.Scale and cs.Y.Scale <= fs.Y.Scale then
-                    clickedNotes[child] = true
-                    local sig = guiSignalClick(child)
-                    local okClick = sig or guiClick(child)
-                    log(("hammer note clicked via %s (circle=%.2f,%.2f frame=%.2f,%.2f)"):format(sig and "signal" or (okClick and "VIM" or "failed"), cs.X.Scale, cs.Y.Scale, fs.X.Scale, fs.Y.Scale))
+                local sx, sy = cs.X.Scale, cs.Y.Scale
+                local fx, fy = fs.X.Scale, fs.Y.Scale
+                -- Perfect: วงในต้องไม่เป็น 0, ไม่ใหญ่กว่าวงนอก, และใกล้/เท่าวงนอกทั้งสองแกน
+                if sx > 0 and sy > 0 and fx > 0 and fy > 0
+                    and sx <= fx and sy <= fy
+                    and (sx / fx) >= PERFECT_MIN_RATIO and (sy / fy) >= PERFECT_MIN_RATIO then
+                    local fired = hammerClickNote(child)
+                    local ratio = math.min(sx / fx, sy / fy)
+                    if lastHammerGrade == nil then
+                        log(("hammer click ratio=%.3f (circle=%.2f/%.2f frame=%.2f/%.2f) fired=%d"):format(ratio, sx, sy, fx, fy, fired))
+                    end
+                    logHammerGrade(layout)
                 end
             end
         end
@@ -8757,13 +9392,12 @@ end
 
 local function clickDebrisModel(model, label)
     if not model then return false, "none" end
+    if not model.Parent then return false, "gone" end
     if model:IsA("ClickDetector") then
         local cd = model
-        pcall(function() cd.MaxActivationDistance = math.huge end)
+        if type(fireclickdetector) ~= "function" then return false, "no fireclickdetector" end
         local ok = pcall(fireclickdetector, cd)
         if ok then return true, "clickdetector(self)" end
-        ok = pcall(fireclickdetector, cd, 0)
-        if ok then return true, "clickdetector(self,0)" end
         return false, "clickdetector(self) failed"
     end
     local cd = model:FindFirstChildOfClass("ClickDetector")
@@ -8777,11 +9411,15 @@ local function clickDebrisModel(model, label)
         end
     end
     if cd and type(fireclickdetector) == "function" then
-        pcall(function() cd.MaxActivationDistance = math.huge end)
+        if not cd.Parent then return false, "cd gone" end
         local ok = pcall(fireclickdetector, cd)
         if ok then return true, "clickdetector" end
-        ok = pcall(fireclickdetector, cd, 0)
-        if ok then return true, "clickdetector(0)" end
+        return false, "clickdetector failed"
+    end
+    local prompt = model:FindFirstChildWhichIsA("ProximityPrompt", true)
+    if prompt and type(fireproximityprompt) == "function" then
+        local ok = pcall(fireproximityprompt, prompt)
+        if ok then return true, "proximityprompt" end
     end
     local part = pickPart(model)
     if not part then return false, "no BasePart" end
@@ -8802,34 +9440,139 @@ local function findHammerTarget(debris)
     return nil, nil
 end
 
+local function findMold()
+    local debris = workspace:FindFirstChild("Debris")
+    if not debris then return nil end
+    local m = debris:FindFirstChild("Mold")
+    if m then return m end
+    for _, c in ipairs(debris:GetChildren()) do
+        if string.lower(c.Name):find("mold", 1, true) then return c end
+    end
+    return nil
+end
+
+-- คลิก Mold แบบ remote (ไม่ใช้เมาส์จริง) ยิงหลายทางพร้อมกัน เพราะไม่รู้ว่าเกมฟัง ClickDetector ฝั่งไหน:
+--   1) fireclickdetector     : ยิงเข้า engine (ฝั่ง server ได้รับ MouseClick)
+--   2) firesignal MouseClick : ยิง signal ฝั่ง client (ถ้า LocalScript ของเกมฟัง MouseClick เอง)
+--   3) getconnections ...:Fire: เรียก handler ที่ต่ออยู่กับ MouseClick ตรงๆ
+-- คืน (ok, ข้อความบอกว่าแต่ละทางติดไหม) ไว้ลง log
+local moldRemotesLogged = false
+local function moldClick(mold, n)
+    if not (mold and mold.Parent) then return false, "gone" end
+    local cd = mold:FindFirstChildOfClass("ClickDetector") or mold:FindFirstChildWhichIsA("ClickDetector", true)
+    if not cd then return false, "no ClickDetector" end
+    local anyOk = false
+    local parts = {}
+    if type(fireclickdetector) == "function" then
+        local ok = pcall(fireclickdetector, cd)
+        if not ok then ok = pcall(fireclickdetector, cd, 0) end -- บาง executor ต้องใส่ระยะ
+        parts[#parts + 1] = "fcd=" .. tostring(ok)
+        anyOk = anyOk or ok
+    else
+        parts[#parts + 1] = "fcd=missing"
+    end
+    if type(firesignal) == "function" then
+        local ok = pcall(firesignal, cd.MouseClick, lp)
+        parts[#parts + 1] = "sig=" .. tostring(ok)
+        anyOk = anyOk or ok
+    else
+        parts[#parts + 1] = "sig=missing"
+    end
+    if type(getconnections) == "function" then
+        local fired = 0
+        pcall(function()
+            for _, c in ipairs(getconnections(cd.MouseClick)) do
+                if pcall(function() c:Fire(lp) end) then fired = fired + 1 end
+            end
+        end)
+        parts[#parts + 1] = "conn=" .. tostring(fired)
+        anyOk = anyOk or fired > 0
+    else
+        parts[#parts + 1] = "conn=missing"
+    end
+    -- ข้อมูลช่วยวิเคราะห์ตอนยังไม่ติด: ระยะจากตัวละครถึง Mold
+    local r, mp = hrp(), mold.PrimaryPart or mold:FindFirstChild("Cube", true)
+    if r and mp then parts[#parts + 1] = ("dist=%.0f"):format((r.Position - mp.Position).Magnitude) end
+    -- ครั้งแรก: ลิสต์ remote ในเกมที่ชื่อมี mold/forge ลง log (แค่ลิสต์ ไม่ได้เรียก) ไว้ดูว่าเกมใช้ remote อะไร
+    if not moldRemotesLogged then
+        moldRemotesLogged = true
+        pcall(function()
+            local found = {}
+            for _, d in ipairs(game:GetService("ReplicatedStorage"):GetDescendants()) do
+                if (d:IsA("RemoteFunction") or d:IsA("RemoteEvent")) then
+                    local nm = d.Name:lower()
+                    local par = d.Parent and d.Parent.Parent and d.Parent.Parent.Name:lower() or ""
+                    if nm:find("mold") or nm:find("forge") or par:find("forge") or par:find("mold") then
+                        found[#found + 1] = d:GetFullName()
+                    end
+                end
+            end
+            log("mold/forge remotes: " .. (#found > 0 and table.concat(found, " | ") or "none"))
+        end)
+    end
+    return anyOk, table.concat(parts, " ")
+end
+
+-- Auto Mold แยกทำงานเอง ไม่ขึ้นกับ busy ของ Auto Forge
+-- คลิกทีละครั้งห่างกัน 0.35 วิ (ไม่สแปมทุก 0.04 วิ) สูงสุด 20 ครั้งต่อ Mold 1 อัน
+local MOLD_CLICK_INTERVAL = 0.4
+local MOLD_MAX_CLICKS = 20
+local moldObj = nil
+local moldClicks = 0
+local moldDone = false
+local moldLastClick = 0
+
+task.spawn(function()
+    while alive do
+        task.wait(0.2)
+        if not (alive and CFG.doMold and playerAlive()) then
+            moldObj, moldClicks, moldDone = nil, 0, false
+        else
+            local mold = findMold()
+            if not mold then
+                if moldObj then log("mold gone: " .. tostring(moldObj.Name) .. " after " .. tostring(moldClicks) .. " clicks") end
+                moldObj, moldClicks, moldDone = nil, 0, false
+            else
+                if mold ~= moldObj then
+                    moldObj, moldClicks, moldDone = mold, 0, false
+                    local cd = mold:FindFirstChildOfClass("ClickDetector") or mold:FindFirstChildWhichIsA("ClickDetector", true)
+                    log(("mold found: %s (%s) clickdetector=%s"):format(mold:GetFullName(), mold.ClassName, cd and "yes" or "no"))
+                end
+                if not moldDone and mold.Parent and (os.clock() - moldLastClick >= MOLD_CLICK_INTERVAL) then
+                    moldLastClick = os.clock()
+                    local ok, how = false, "error"
+                    pcall(function() ok, how = moldClick(mold, moldClicks + 1) end)
+                    moldClicks = moldClicks + 1
+                    if moldClicks <= 3 then
+                        log(("mold click #%d -> ok=%s how=%s"):format(moldClicks, tostring(ok), tostring(how)))
+                    end
+                    if moldClicks >= MOLD_MAX_CLICKS then
+                        moldDone = true
+                        log("mold stop: reached max clicks (" .. MOLD_MAX_CLICKS .. ") but mold still present")
+                    end
+                end
+            end
+        end
+    end
+end)
+
 local function debrisPulse()
     if not alive then return end
     local now = os.clock()
     local debris = workspace:FindFirstChild("Debris")
     if not debris then return end
-    if CFG.doMold and (now - moldClickAt >= 0.06) then
-        moldClickAt = now
-        local mold = debris:FindFirstChild("Mold")
-        if mold then
-            local first = lastMold ~= mold
-            if first then lastMold = mold end
-            local ok, via = clickDebrisModel(mold, "Mold")
-            if first then
-                log(("mold click: workspace.Debris.Mold via=%s ok=%s"):format(tostring(via), tostring(ok)))
-            end
-        else
-            lastMold = nil
-        end
-    end
-    if CFG.doHammer and (now - hammerClickAt >= 0.12) then
+    if CFG.doHammer and (now - hammerClickAt >= 0.035) then
         hammerClickAt = now
         local model, glow = findHammerTarget(debris)
         if glow then
             local first = lastSword ~= glow
             if first then lastSword = glow end
-            local ok, via = clickDebrisModel(glow, "SwordGlow")
+            for _ = 1, 3 do
+                if not glow.Parent then break end
+                clickDebrisModel(glow, "SwordGlow")
+            end
             if first then
-                log(("hammer click: workspace.Debris.%s.SwordGlow via=%s ok=%s"):format(tostring(model and model.Name or "?"), tostring(via), tostring(ok)))
+                log(("hammer spam click: workspace.Debris.%s.SwordGlow"):format(tostring(model and model.Name or "?")))
             end
         else
             lastSword = nil
@@ -8838,6 +9581,8 @@ local function debrisPulse()
 end
 
 local function craftOnce()
+    local cycleStart = os.clock()
+    log(("craft cycle start at %.3f"):format(cycleStart))
     local opened, openMode = openForge(active)
     if not opened then
         log("step 1 FAILED: could not open forge UI")
@@ -8909,6 +9654,22 @@ local function craftOnce()
                     end
                 end
             end
+            local qStat = es:FindFirstChild("Quality", true)
+            if qStat then
+                local texts = {}
+                for _, d in ipairs(qStat:GetDescendants()) do
+                    if d:IsA("TextLabel") and tostring(d.Text or "") ~= "" then
+                        texts[#texts + 1] = tostring(d.Text)
+                    end
+                end
+                local qTxt = qStat:FindFirstChild("Stat", true)
+                log(("result craft quality: %s | all=%s | cycle=%.2fs"):format(
+                    tostring(qTxt and qTxt.Text or "?"),
+                    #texts > 0 and table.concat(texts, " / ") or "none",
+                    os.clock() - cycleStart))
+            else
+                log(("result craft quality: Quality frame not found | cycle=%.2fs"):format(os.clock() - cycleStart))
+            end
             if accept then
                 local sig = guiSignalClick(accept)
                 local okClick = sig or guiClick(accept)
@@ -8917,7 +9678,7 @@ local function craftOnce()
                 setStatus(("Forge: สำเร็จ #%d %s"):format(crafted, itemName))
                 local t1 = os.clock()
                 while os.clock() - t1 < 3 and endScreen() do task.wait(0.1) end
-                log("forge cycle complete (#" .. crafted .. ")")
+                log(("forge cycle complete (#%d) total=%.2fs"):format(crafted, os.clock() - cycleStart))
                 return true
             elseif changed then
                 log("EndScreen visible but Accept button NOT found")
@@ -8954,13 +9715,13 @@ end
 
 RunService.RenderStepped:Connect(function()
     if not alive then return end
+    if CFG.doHammer and CFG.enabled and farmRunning() and not endScreen() then
+        pcall(debrisPulse)
+    end
     if not (busy or CFG.perfect) then return end
     if endScreen() then return end
     if CFG.perfect then
         pcall(hammerPulse)
-    end
-    if busy or CFG.perfect then
-        pcall(debrisPulse)
     end
 end)
 
@@ -8976,9 +9737,14 @@ task.spawn(function()
             busy = false
             nextTryAt = 0
             task.wait(0.25)
+        elseif Addons.ms and Addons.ms.getMode and Addons.ms.getMode() == "mob" then
+            -- โหมดตีมอน: ไม่แย่งเวลาไป forge
+            busy = false
+            nextTryAt = now + 1
+            task.wait(0.25)
         else
             if now >= nextTryAt then
-                if sellRunning or higherPriorityBusy() then
+                if sellRunning or sellBusy or higherPriorityBusy() then
                     nextTryAt = now + 1
                 else
                     local recipe = buildRecipe()
@@ -9000,7 +9766,7 @@ task.spawn(function()
                             nextTryAt = os.clock() + 0.4
                         else
                             failed = failed + 1
-                            nextTryAt = os.clock() + 3
+                            nextTryAt = os.clock() + 12 -- ล้มเหลว พัก 12 วิ กันหยุด farm ถี่
                         end
                     end
                 end
@@ -9104,6 +9870,202 @@ Addons.forge = {
     end,
     getStatus = function()
         return statusText
+    end,
+}
+task.defer(syncUI)
+
+end)()
+
+-- ============================================================
+-- 6) AUTO CLAIM REWARDS (Codex / Mail / LevelRewards / MedalQuest / QuestBoard)
+-- ============================================================
+
+;(function()
+local CFG = {
+    codex = true,
+    mail = true,
+    level = true,
+    medal = true,
+    questBoard = true,
+    intervalSec = 30,
+    debug = false,
+}
+
+Addons.cfg.claim = CFG
+
+local function saveConfig()
+    if Addons.save then Addons.save() end
+end
+
+local function loadConfig()
+    local data = Addons.readSection("claim")
+    if not data then return end
+    for k, v in pairs(data) do
+        if CFG[k] ~= nil and type(v) == type(CFG[k]) then
+            CFG[k] = v
+        end
+    end
+end
+
+loadConfig()
+CFG.intervalSec = math.clamp(math.floor(tonumber(CFG.intervalSec) or 30), 5, 600)
+
+local alive = true
+
+local function log(s)
+    print("[AutoClaim] " .. tostring(s))
+end
+
+local function syncUI()
+    local ms = Addons.ms
+    if ms and ms.refreshUI then pcall(ms.refreshUI) end
+end
+
+-- เรียก RemoteFunction พร้อมเวลาหมด กันลูปค้างถ้าเซิร์ฟเวอร์ไม่ตอบ
+local function invoke(service, name, ...)
+    local rf = getRemote(service, name)
+    if not rf then return false, "remote not found" end
+    local ok, res = invokeWithTimeout(rf, 8, ...)
+    if ok then return true, res end
+    return false, res
+end
+
+-- อ่านรายการที่รับได้จากผลของ MedalQuestService.RF.Check
+local function medalEntries(res)
+    local out, seen = {}, {}
+    local function add(v)
+        if type(v) == "string" or type(v) == "number" then
+            local key = tostring(v)
+            if key ~= "" and not seen[key] then
+                seen[key] = true
+                out[#out + 1] = v
+            end
+        elseif type(v) == "table" then
+            local id = v.id or v.medalId or v.Id or v.MedalId or v.name or v.Name
+            if id ~= nil then add(id) end
+        end
+    end
+    if type(res) == "table" then
+        for k, v in pairs(res) do
+            if type(k) == "number" then add(v)
+            elseif type(k) == "string" and v == true then add(k)
+            elseif type(k) == "string" and type(v) == "table" then add(v)
+            end
+        end
+    end
+    return out
+end
+
+local function runCodex()
+    local ok, res = invoke("CodexService", "ClaimAll")
+    return ok, ("Codex ClaimAll ok=%s res=%s"):format(tostring(ok), tostring(res))
+end
+
+local function runMail()
+    local ok, res = invoke("MailService", "ClaimAll")
+    return ok, ("Mail ClaimAll ok=%s res=%s"):format(tostring(ok), tostring(res))
+end
+
+local function runLevel()
+    local ok, res = invoke("LevelRewardsService", "ClaimAll")
+    return ok, ("LevelRewards ClaimAll ok=%s res=%s"):format(tostring(ok), tostring(res))
+end
+
+local function runMedal()
+    local okCheck, resCheck = invoke("MedalQuestService", "Check")
+    if not okCheck then
+        return false, ("MedalQuest Check failed res=%s"):format(tostring(resCheck))
+    end
+    local entries = medalEntries(resCheck)
+    if #entries > 0 then
+        local claimed, last = 0, nil
+        for _, entry in ipairs(entries) do
+            if not alive then break end
+            local okClaim, resClaim = invoke("MedalQuestService", "Claim", entry)
+            if okClaim then claimed = claimed + 1 end
+            last = resClaim
+            task.wait(0.2)
+        end
+        return claimed > 0, ("MedalQuest Claim %d/%d last=%s"):format(claimed, #entries, tostring(last))
+    end
+    local okClaim, resClaim = invoke("MedalQuestService", "Claim")
+    return okClaim, ("MedalQuest Claim(no arg) ok=%s res=%s"):format(tostring(okClaim), tostring(resClaim))
+end
+
+local function runQuestBoard()
+    local okQuest, resQuest = invoke("QuestBoardService", "ClaimQuest")
+    task.wait(0.2)
+    local okChest, resChest = invoke("QuestBoardService", "ClaimChest")
+    return (okQuest or okChest), ("QuestBoard ClaimQuest ok=%s ClaimChest ok=%s res=%s"):format(tostring(okQuest), tostring(okChest), tostring(resQuest or resChest))
+end
+
+local TASKS = {
+    { key = "codex", label = "Codex", enabled = function() return CFG.codex end, run = runCodex },
+    { key = "mail", label = "Mail", enabled = function() return CFG.mail end, run = runMail },
+    { key = "level", label = "LevelRewards", enabled = function() return CFG.level end, run = runLevel },
+    { key = "medal", label = "MedalQuest", enabled = function() return CFG.medal end, run = runMedal },
+    { key = "questBoard", label = "QuestBoard", enabled = function() return CFG.questBoard end, run = runQuestBoard },
+}
+
+task.spawn(function()
+    local nextAt, wasOn = {}, {}
+    while alive do
+        local now = os.clock()
+        for _, taskDef in ipairs(TASKS) do
+            if not alive then break end
+            if not taskDef.enabled() then
+                wasOn[taskDef.key] = false
+                nextAt[taskDef.key] = nil
+            else
+                if not wasOn[taskDef.key] then
+                    wasOn[taskDef.key] = true
+                    nextAt[taskDef.key] = now -- ทำงานทันทีเมื่อเพิ่งเปิด toggle
+                end
+                if now >= (nextAt[taskDef.key] or 0) then
+                    nextAt[taskDef.key] = now + CFG.intervalSec
+                    local ok, success, msg = pcall(taskDef.run)
+                    if CFG.debug then
+                        if ok then
+                            log(("%s -> %s"):format(taskDef.label, tostring(msg)))
+                        else
+                            log(("%s error: %s"):format(taskDef.label, tostring(success)))
+                        end
+                    end
+                end
+            end
+        end
+        task.wait(0.5)
+    end
+end)
+
+Addons.claim = {
+    stop = function()
+        alive = false
+    end,
+    getCodex = function() return CFG.codex end,
+    setCodex = function(v) CFG.codex = v and true or false; saveConfig(); syncUI() end,
+    getMail = function() return CFG.mail end,
+    setMail = function(v) CFG.mail = v and true or false; saveConfig(); syncUI() end,
+    getLevel = function() return CFG.level end,
+    setLevel = function(v) CFG.level = v and true or false; saveConfig(); syncUI() end,
+    getMedal = function() return CFG.medal end,
+    setMedal = function(v) CFG.medal = v and true or false; saveConfig(); syncUI() end,
+    getQuestBoard = function() return CFG.questBoard end,
+    setQuestBoard = function(v) CFG.questBoard = v and true or false; saveConfig(); syncUI() end,
+    getInterval = function() return CFG.intervalSec end,
+    setInterval = function(v)
+        CFG.intervalSec = math.clamp(math.floor(tonumber(v) or CFG.intervalSec), 5, 600)
+        saveConfig()
+        syncUI()
+    end,
+    getStatus = function()
+        local parts = {}
+        if CFG.codex then parts[#parts + 1] = "Codex" end
+        if CFG.mail then parts[#parts + 1] = "Mail" end
+        if CFG.level then parts[#parts + 1] = "LevelRewards" end
+        if CFG.medal then parts[#parts + 1] = "MedalQuest" end
+        if CFG.questBoard then parts[#parts + 1] = "QuestBoard" end
+        return "AutoClaim: " .. (#parts > 0 and table.concat(parts, ", ") or "off")
     end,
 }
 task.defer(syncUI)
