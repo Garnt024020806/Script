@@ -1162,10 +1162,33 @@ function returnText(rv)
     return "\n\n-- >> the server returned this to InvokeServer:\nlocal returned = " .. (ok and tostring(txt) or "nil -- could not convert")
 end
 
---- บันทึกไฟล์ลง workspace: SimpleSpy/<PlaceId>/<prefix>_วันที่_เวลา.<ext> คืน path หรือ nil ถ้าเขียนไม่ได้ (แล้วก๊อปลงคลิปบอร์ดแทน)
+--- บันทึกไฟล์ลง workspace: SimpleSpy/<PlaceId>_<ชื่อเกม>/<prefix>_วันที่_เวลา.<ext> คืน path หรือ nil ถ้าเขียนไม่ได้ (แล้วก๊อปลงคลิปบอร์ดแทน)
 --- Saves into the workspace: SimpleSpy/<PlaceId>/<prefix>_date_time.<ext>. Returns the path, or nil if it could not write (text is copied instead).
+--- โฟลเดอร์ของ place = <base>/<PlaceId>_<ชื่อเกม> (ชื่อดึงจาก MarketplaceService ครั้งเดียวแล้วจำไว้ เอาแค่ a-z 0-9 - ที่เหลือเป็น _ ถ้าดึงไม่ได้ใช้ PlaceId อย่างเดียว)
+--- place folder = <base>/<PlaceId>_<game name> (name fetched once and cached; only a-z 0-9 - kept, the rest becomes _; falls back to the bare PlaceId)
+function placeFolder(base)
+    local id = tostring(game.PlaceId)
+    if Extra.placeName == nil then
+        local name = false
+        pcall(function()
+            local info = game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId)
+            if info and type(info.Name) == "string" then name = info.Name end
+        end)
+        Extra.placeName = name
+    end
+    local n = Extra.placeName
+    if type(n) == "string" then
+        n = n:gsub("[^%w%-]+", "_")
+        n = n:gsub("^_+", "")
+        n = n:gsub("_+$", "")
+        n = n:sub(1, 40)
+        if n ~= "" then return base .. "/" .. id .. "_" .. n end
+    end
+    return base .. "/" .. id
+end
+
 function saveTextFile(prefix, ext, text)
-    local dir = "SimpleSpy/" .. tostring(game.PlaceId)
+    local dir = placeFolder("SimpleSpy")
     if type(writefile) == "function" then
         if type(makefolder) == "function" then
             for _, d in ipairs({"SimpleSpy", dir}) do
