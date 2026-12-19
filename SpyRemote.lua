@@ -251,13 +251,14 @@ local Extra = {
     recording = false, rec = {},     -- อัดสคริปต์ / script recorder
     logReturns = true,               -- จับค่าที่ server ตอบกลับ / capture RemoteFunction return values
     incoming = true, incSeen = {}, incConns = {}, incRate = {}, -- remote ที่ server ยิงมา / server -> client remotes
+    quiet = {limit = 0, rate = {}, set = {}},  -- Quiet: limit = ยิงเกินกี่ครั้ง/วินาทีถึงซ่อน (0 = ปิด) / calls per second before auto-hiding (0 = off)
 }
 local MIN_W, MIN_H = 480, 300            -- smallest window size
 
 -- Thai text, keyed by the English text used in the code. Add new buttons here.
 local TH = {
     ["Copy Code"] = "ก๊อปโค้ด", ["Copy Remote"] = "ก๊อป Remote", ["Run Code"] = "รันโค้ด",
-    ["Get Script"] = "หา Script", ["Function Info"] = "ข้อมูล Func", ["Clr Logs"] = "ล้าง Log", ["Pause"] = "หยุดจด", ["All"] = "รวม", ["Out"] = "ออก", ["In"] = "เข้า", ["Pin"] = "ปักหมุด", ["Stats"] = "สถิติ", ["Record"] = "อัดสคริปต์", ["Save Log"] = "บันทึก Log",
+    ["Get Script"] = "หา Script", ["Function Info"] = "ข้อมูล Func", ["Clr Logs"] = "ล้าง Log", ["Pause"] = "หยุดจด", ["Quiet"] = "เงียบ", ["All"] = "รวม", ["Out"] = "ออก", ["In"] = "เข้า", ["Pin"] = "ปักหมุด", ["Stats"] = "สถิติ", ["Record"] = "อัดสคริปต์", ["Save Log"] = "บันทึก Log",
     ["Incoming"] = "รับจาก Server", ["Returns"] = "ค่าตอบกลับ", ["Run Edited"] = "รันที่แก้",
     ["Exclude (i)"] = "ซ่อน (ตัวนี้)", ["Exclude (n)"] = "ซ่อน (ชื่อ)", ["Clr Blacklist"] = "เลิกซ่อน",
     ["Block (i)"] = "บล็อก (ตัวนี้)", ["Block (n)"] = "บล็อก (ชื่อ)", ["Clr Blocklist"] = "เลิกบล็อก",
@@ -285,6 +286,7 @@ local TH = {
     ["ENABLED"] = "เปิด", ["DISABLED"] = "ปิด",
 
     ["Search remote..."] = "ค้นหา remote...",
+    ["Auto-hide remotes that fire too often (heartbeat spam). Click to cycle: 5 / 10 / 20 per second / off"] = "ซ่อน remote ที่ยิงถี่เกินอัตโนมัติ (พวก heartbeat) กดวนได้: 5 / 10 / 20 ครั้งต่อวินาที / ปิด",
     ["Pause logging new remotes (the game keeps running normally)"] = "หยุดจด remote ใหม่ชั่วคราว (เกมทำงานปกติ) กดอีกทีเพื่อจดต่อ",
     ["Run the code currently in the code box (edit the args first, then click)"] = "รันโค้ดที่อยู่ในกล่องโค้ดตอนนี้ (แก้ args ก่อนแล้วกด)",
     ["Paused"] = "หยุดจดแล้ว", ["Resumed"] = "จดต่อแล้ว",
@@ -1302,6 +1304,27 @@ function newRemote(type, data)
         Extra.rec[#Extra.rec + 1] = {t = data.time or os.clock(), remote = data.remote, args = data.args}
     end
     if Extra.paused then return end -- กด Pause อยู่: ไม่จดอันใหม่ / paused: do not log new calls
+    -- Quiet: remote ที่ยิงเกินกำหนดต่อวินาทีจะถูกซ่อนทั้งแถวเดิมและอันใหม่ (กด Quiet วนจนปิดเพื่อเอากลับ)
+    -- Quiet: a remote firing more than the limit per second gets hidden (old rows and new calls); cycle Quiet to off to restore
+    local q = Extra.quiet
+    if q.limit > 0 then
+        local qr = data.remote
+        if q.set[qr] then return end
+        local now = os.clock()
+        local w = q.rate[qr]
+        if not w or now - w.t0 >= 1 then w = {t0 = now, n = 0} q.rate[qr] = w end
+        w.n += 1
+        if w.n > q.limit then
+            q.set[qr] = true
+            for _, l in next, logs do
+                if l.Remote == qr and not l.Excluded then l.Excluded = true l.Quiet = true end
+            end
+            if selected and selected.Excluded then selected = nil if codebox then codebox:setRaw("") end end
+            applyLogFilter()
+            if TextLabel then TextLabel.Text = "Quiet: hid " .. tostring(qr.Name) end
+            return
+        end
+    end
     if layoutOrderNum < 1 then layoutOrderNum = 999999999 end
     local remote = data.remote
     local callingscript = data.callingscript
@@ -1369,6 +1392,11 @@ function newRemote(type, data)
         end
         local rt = returnText(log.returnvalue)
         if rt then log.GenScript = log.GenScript .. rt end
+        -- บอกว่า script ไหนยิง (ไม่ต้องกด Get Script) / say which script fired it (no need to press Get Script)
+        if log.Source and not log.Incoming then
+            local okP, spath = pcall(function() return log.Source:GetFullName() .. "  (" .. log.Source.ClassName .. ")" end)
+            if okP then log.GenScript = "-- Fired by script: " .. spath .. "\n-- (press Decompile to read it)\n" .. log.GenScript end
+        end
         if log.Blocked then
             log.GenScript = "-- THIS REMOTE WAS PREVENTED FROM FIRING TO THE SERVER BY SIMPLESPY\n\n" .. log.GenScript
         end
@@ -2645,6 +2673,27 @@ newButton(
         Extra.paused = not Extra.paused
         tpl.Button.BackgroundColor3 = Extra.paused and Theme.Accent or Theme.Item
         TextLabel.Text = Extra.paused and "Paused" or "Resumed"
+    end
+)
+
+--- Quiet: วนค่า 5 / 10 / 20 ครั้งต่อวินาที / ปิด / cycles the auto-hide limit
+newButton(
+    "Quiet",
+    function() return "Auto-hide remotes that fire too often (heartbeat spam). Click to cycle: 5 / 10 / 20 per second / off" end,
+    function(tpl)
+        local q = Extra.quiet
+        local nextLimit = ({[0] = 5, [5] = 10, [10] = 20, [20] = 0})[q.limit] or 0
+        q.limit = nextLimit
+        q.rate = {}
+        if nextLimit == 0 then -- ปิด: เอาแถวที่ Quiet ซ่อนไว้กลับมา / off: restore the rows Quiet hid
+            q.set = {}
+            for _, l in next, logs do
+                if l.Quiet then l.Quiet = nil l.Excluded = false end
+            end
+            applyLogFilter()
+        end
+        tpl.Button.BackgroundColor3 = nextLimit > 0 and Theme.Accent or Theme.Item
+        TextLabel.Text = nextLimit > 0 and ("Quiet: hide remotes over " .. nextLimit .. "/s") or "Quiet off"
     end
 )
 
