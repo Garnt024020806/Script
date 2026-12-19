@@ -71,6 +71,13 @@ local TXT = {
 		tools = "Tools", toolsTitle = "เครื่องมือ (เลือกอย่างที่ต้องการ)", tCompare = "⚖ เทียบ 2 ชิ้น (เลือก 2 ชิ้นก่อน)", tSnap = "📸 ถ่าย Snapshot ชิ้นที่เลือก",
 		tDiff = "🔍 เทียบกับ Snapshot (%s)", tDiffNone = "ยังไม่ได้ถ่าย", tKids = "👀 Watch children ของชิ้นที่เลือก", tHl = "💡 Highlight ผลค้นหา (%d)",
 		tBmAdd = "★ Bookmark ชิ้นที่เลือก", tBmOpen = "📂 เปิด Bookmark (%d)", tBmClear = "🗑 ล้าง Bookmark ทั้งหมด",
+		tScript = "📜 ดู Source + ค่าใน script ที่เลือก", tScriptAll = "📜 ดึง Source ทุก script ในเกม (ลงไฟล์)",
+		scriptNeed = "เลือก Script / LocalScript / ModuleScript ก่อน", scriptWorking = "กำลังดึงโค้ด...", scriptTitle = "Script: %s",
+		scriptNoApi = "executor นี้ไม่มี decompile / getscriptbytecode อ่านโค้ดไม่ได้",
+		tGrep = "🔎 ค้นหาคำใน source ทุก script (ใช้คำจากช่องค้นหา)", tRefs = "📡 script ไหนเรียก remote ตัวไหน", tSSnap = "📸 Snapshot source ทุก script (ลงไฟล์)",
+		tSDiff = "🔍 เทียบ source กับ snapshot ล่าสุด", tAssets = "🎨 รวบรวม asset ID ทั้งเกม",
+		grepNeed = "พิมพ์คำในช่องค้นหาด้านบนก่อน", grepTitle = "ผลค้นหาใน script", refTitle = "script ↔ remote", sdiffTitle = "script ที่เปลี่ยน",
+		snapSaved = "เก็บ snapshot %d script แล้ว: %s", diffNoSnap = "ยังไม่มี snapshot ให้กด Snapshot ก่อน", assetTitle = "Asset ID ในเกม", scriptBusy = "กำลังดึง script %d/%d", scriptDone = "ดึงเสร็จ: สำเร็จ %d / ล้มเหลว %d (ดู scripts/_report.txt)",
 		needTwo = "เลือก 2 ชิ้นก่อน (กดค้าง หรือ Ctrl+คลิก)", cmpTitle = "เทียบ 2 ชิ้น", diffTitle = "ต่างจาก Snapshot", snapDone = "ถ่าย Snapshot แล้ว %d ชิ้น",
 		snapBusy = "กำลังถ่าย Snapshot...", noSnap = "ยังไม่มี Snapshot (ถ่ายก่อน)", kidsOn = "เริ่มดู children ของ %s", kidsOff = "เลิกดู children ของ %s",
 		hlOn = "Highlight %d ชิ้น", hlOff = "เลิก Highlight แล้ว", noResults = "ยังไม่มีผลค้นหา (ค้นหาใน Explorer ก่อน)", bmAdded = "เพิ่ม Bookmark แล้ว",
@@ -106,6 +113,13 @@ local TXT = {
 		tools = "Tools", toolsTitle = "Tools (pick one)", tCompare = "⚖ Compare 2 items (select 2 first)", tSnap = "📸 Snapshot the selected item",
 		tDiff = "🔍 Diff against Snapshot (%s)", tDiffNone = "none yet", tKids = "👀 Watch children of the selected item", tHl = "💡 Highlight search results (%d)",
 		tBmAdd = "★ Bookmark the selected item", tBmOpen = "📂 Open bookmarks (%d)", tBmClear = "🗑 Clear all bookmarks",
+		tScript = "📜 View source + live values of selected script", tScriptAll = "📜 Dump source of every script in the game (to files)",
+		scriptNeed = "Select a Script / LocalScript / ModuleScript first", scriptWorking = "Fetching code...", scriptTitle = "Script: %s",
+		scriptNoApi = "This executor has no decompile / getscriptbytecode, cannot read code",
+		tGrep = "🔎 Search text in every script source (uses the search box)", tRefs = "📡 Which script uses which remote", tSSnap = "📸 Snapshot every script source (to file)",
+		tSDiff = "🔍 Diff sources against the last snapshot", tAssets = "🎨 Collect every asset ID in the game",
+		grepNeed = "Type something in the search box above first", grepTitle = "Script search results", refTitle = "Scripts <-> remotes", sdiffTitle = "Changed scripts",
+		snapSaved = "Snapshot of %d scripts saved: %s", diffNoSnap = "No snapshot yet, take one first", assetTitle = "Asset IDs in the game", scriptBusy = "Dumping script %d/%d", scriptDone = "Done: %d ok / %d failed (see scripts/_report.txt)",
 		needTwo = "Select 2 items first (long-press or Ctrl+click)", cmpTitle = "Compare 2 items", diffTitle = "Changes since Snapshot", snapDone = "Snapshot taken: %d items",
 		snapBusy = "Taking snapshot...", noSnap = "No snapshot yet (take one first)", kidsOn = "Watching children of %s", kidsOff = "Stopped watching children of %s",
 		hlOn = "Highlighting %d items", hlOff = "Highlight off", noResults = "No search results yet (search in Explorer first)", bmAdded = "Bookmark added",
@@ -3031,6 +3045,512 @@ end)()
 		toast(T("bmCleared"))
 	end
 
+	-- ---------- Script source / ค่าใน script ----------
+	-- ดึงโค้ดของ Script/LocalScript/ModuleScript ที่ client เห็น (ฝั่ง server ไม่เคยส่งมา ดึงไม่ได้)
+	-- ใช้ function ของ executor เท่าที่มี: decompile -> .Source -> getscriptbytecode (บอกแค่ขนาด)
+	-- ค่าที่รันอยู่จริง: getsenv (ตัวแปร/ฟังก์ชันที่ script ประกาศ) + getconstants/getupvalues ของแต่ละฟังก์ชัน
+	-- Reads source of Script/LocalScript/ModuleScript visible to the client (server scripts are never sent, impossible).
+	-- Uses whatever the executor has: decompile -> .Source -> getscriptbytecode (size only).
+	-- Live values: getsenv (what the script declared) + getconstants/getupvalues per function.
+	local VIEW_MAX_LINES = 1500   -- viewer แสดงสูงสุดกี่บรรทัด (ไฟล์ .txt ได้ครบ) / viewer line cap (saved .txt is complete)
+	local ENV_MAX = 150           -- รายการใน env/module ที่แสดงสูงสุด / max env entries shown
+	local ENV_FUNC_MAX = 40       -- ฟังก์ชันที่ลงรายละเอียด (constants/upvalues) สูงสุด / max functions detailed
+	local scriptBusy = false
+
+	local function safeName(inst)
+		local ok, n = pcall(function() return inst:GetFullName() end)
+		if ok and type(n) == "string" then return n end
+		return tostring(inst.Name) .. " (no parent)"
+	end
+	local function fileSafe(s)
+		s = tostring(s):gsub("[^%w_%-%.]", "_")
+		if #s > 80 then s = s:sub(-80) end -- เก็บท้าย path เพราะชื่อจริงอยู่ท้าย / keep the tail, the real name is there
+		return s
+	end
+	local function canReadScripts()
+		return type(decompile) == "function" or type(getscriptbytecode) == "function"
+	end
+
+	-- คืน (โค้ด, วิธีที่ได้) หรือ (nil, เหตุผลที่ล้มเหลว) / returns (source, method) or (nil, failure reason)
+	local function getSource(inst)
+		local why = "no decompile / .Source / getscriptbytecode"
+		if type(decompile) == "function" then
+			local ok, src = pcall(decompile, inst)
+			if ok and type(src) == "string" and src ~= "" then return src, "decompile" end
+			why = "decompile: " .. tostring(ok and "empty result" or src)
+		end
+		local okS, src2 = pcall(function() return inst.Source end)
+		if okS and type(src2) == "string" and src2 ~= "" then return src2, "Source" end
+		if type(getscriptbytecode) == "function" then
+			local okB, bc = pcall(getscriptbytecode, inst)
+			if okB and type(bc) == "string" then
+				return "-- (อ่านเป็นโค้ดไม่ได้ ได้แค่ bytecode " .. #bc .. " bytes / only bytecode, " .. #bc .. " bytes, no readable source)\n-- " .. why, "bytecode"
+			end
+		end
+		return nil, why
+	end
+
+	local function brief(v)
+		local t = typeof(v)
+		if t == "string" then
+			local s = v:gsub("[\r\n]", " ")
+			if #s > 80 then s = s:sub(1, 80) .. "..." end
+			return '"' .. s .. '"'
+		elseif t == "table" then
+			local n = 0
+			pcall(function() for _ in pairs(v) do n = n + 1 if n > 9999 then break end end end)
+			return "table(" .. n .. ")"
+		elseif t == "Instance" then
+			return safeName(v) .. " [" .. v.ClassName .. "]"
+		end
+		return tostring(v)
+	end
+
+	-- รายละเอียดฟังก์ชัน: ชื่อ/บรรทัด/จำนวน upvalue/constants / function details: name, line, upvalue count, constants
+	local function funcDetail(f)
+		local parts = {}
+		local okL, line = pcall(debug.info, f, "l")
+		if okL and line then parts[#parts + 1] = "line " .. tostring(line) end
+		if type(getupvalues) == "function" then
+			local okU, ups = pcall(getupvalues, f)
+			if okU and type(ups) == "table" then
+				local n = 0
+				for _ in pairs(ups) do n = n + 1 end
+				parts[#parts + 1] = n .. " upvalues"
+			end
+		end
+		local out = table.concat(parts, ", ")
+		if type(getconstants) == "function" then
+			local okC, cs = pcall(getconstants, f)
+			if okC and type(cs) == "table" then
+				local shown = {}
+				for _, c in pairs(cs) do
+					if type(c) == "string" or type(c) == "number" then
+						shown[#shown + 1] = (type(c) == "string") and ('"' .. c:gsub("[\r\n]", " "):sub(1, 40) .. '"') or tostring(c)
+						if #shown >= 25 then break end
+					end
+				end
+				if #shown > 0 then out = out .. "\n        constants: " .. table.concat(shown, ", ") end
+			end
+		end
+		return out
+	end
+
+	-- สรุปตาราง (env ของ script หรือค่าที่ module คืนมา) เป็นข้อความ / summarise a table as text
+	local function dumpTable(tbl, title)
+		local entries = {}
+		local okI = pcall(function()
+			for k, v in pairs(tbl) do entries[#entries + 1] = {k = tostring(k), v = v} end
+		end)
+		if not okI then return "-- " .. title .. ": cannot iterate" end
+		table.sort(entries, function(a, b) return a.k < b.k end)
+		local out = {"-- " .. title .. " (" .. #entries .. " entries)"}
+		local funcs = 0
+		for i, e in ipairs(entries) do
+			if i > ENV_MAX then out[#out + 1] = "-- ... (+" .. (#entries - ENV_MAX) .. " more)" break end
+			if type(e.v) == "function" then
+				out[#out + 1] = e.k .. " = function  " .. (select(2, pcall(funcDetail, e.v)) or "")
+				funcs = funcs + 1
+				if funcs == ENV_FUNC_MAX + 1 then out[#out + 1] = "-- (function detail limit reached)" end
+			else
+				out[#out + 1] = e.k .. " = " .. brief(e.v)
+			end
+		end
+		return table.concat(out, "\n")
+	end
+
+	local function liveValues(inst)
+		if inst:IsA("ModuleScript") then
+			local loaded = false
+			if type(getloadedmodules) == "function" then
+				pcall(function() for _, m in ipairs(getloadedmodules()) do if m == inst then loaded = true break end end end)
+			end
+			-- ไม่ require ตัวที่ยังไม่ถูกโหลด เพราะจะไปรันโค้ดของเกมเอง / never require an unloaded module, that would run game code
+			if not loaded then return "-- ModuleScript not loaded yet, live values skipped (not run on purpose)" end
+			local ok, res = pcall(require, inst)
+			if not ok then return "-- require failed: " .. tostring(res) end
+			if type(res) == "table" then return dumpTable(res, "module return value") end
+			return "-- module returned " .. brief(res)
+		end
+		if type(getsenv) ~= "function" then return "-- no getsenv in this executor" end
+		local ok, env = pcall(getsenv, inst)
+		if not ok or type(env) ~= "table" then return "-- getsenv: " .. tostring(env) .. " (script not running?)" end
+		return dumpTable(env, "script environment (getsenv)")
+	end
+
+	local function scriptHeader(inst, how)
+		local out = {"-- Path:   " .. safeName(inst), "-- Class:  " .. inst.ClassName, "-- Method: " .. tostring(how)}
+		pcall(function() if inst:IsA("BaseScript") then out[#out + 1] = "-- Enabled/RunContext: " .. tostring(inst.Enabled) .. " / " .. tostring(inst.RunContext) end end)
+		if type(getscripthash) == "function" then
+			local okH, h = pcall(getscripthash, inst)
+			if okH and h then out[#out + 1] = "-- Hash:   " .. tostring(h) end
+		end
+		return table.concat(out, "\n")
+	end
+
+	-- ดู source + ค่าที่รันอยู่ ของ script ที่เลือก / view source + live values of the selected script
+	local function doScriptView()
+		local inst = selected
+		if not inst or not inst:IsA("LuaSourceContainer") then toast(T("scriptNeed")) return end
+		if scriptBusy then return end
+		scriptBusy = true
+		toast(T("scriptWorking"))
+		task.spawn(function()
+			local src, how = getSource(inst)
+			local parts = {scriptHeader(inst, src and how or "FAILED")}
+			if src then
+				parts[#parts + 1] = "\n" .. src
+			else
+				parts[#parts + 1] = "\n-- ดึงโค้ดไม่ได้ / cannot get source: " .. tostring(how)
+			end
+			local okV, live = pcall(liveValues, inst)
+			parts[#parts + 1] = "\n\n" .. string.rep("-", 40) .. "\n" .. (okV and live or ("-- live values error: " .. tostring(live)))
+			local full = table.concat(parts, "\n")
+			scriptBusy = false
+			-- viewer จำกัดจำนวนบรรทัด แต่ปุ่ม Save .txt เก็บครบ / viewer is capped, the Save .txt button keeps everything
+			local lines, n = {}, 0
+			for line in (full .. "\n"):gmatch("(.-)\n") do
+				n = n + 1
+				if n <= VIEW_MAX_LINES then lines[n] = line end
+			end
+			local shown = table.concat(lines, "\n")
+			if n > VIEW_MAX_LINES then
+				shown = shown .. "\n... (" .. (n - VIEW_MAX_LINES) .. " more lines, use Save .txt for the full text)"
+			end
+			openTextViewer(string.format(T("scriptTitle"), inst.Name), shown, "script_" .. fileSafe(inst.Name))
+		end)
+	end
+
+	local function collectScripts()
+		local list, seen = {}, {}
+		local function add(s)
+			if typeof(s) == "Instance" and not seen[s] and s:IsA("LuaSourceContainer") then seen[s] = true list[#list + 1] = s end
+		end
+		if type(getscripts) == "function" then pcall(function() for _, s in ipairs(getscripts()) do add(s) end end) end
+		if type(getloadedmodules) == "function" then pcall(function() for _, s in ipairs(getloadedmodules()) do add(s) end end) end
+		pcall(function() for _, d in ipairs(game:GetDescendants()) do add(d) end end)
+		return list
+	end
+
+	-- ดึง source ทุก script ลง MiniDex/<PlaceId>/scripts/ + _report.txt สรุปว่าอันไหนสำเร็จ/ล้มเหลว
+	-- dump every readable script to MiniDex/<PlaceId>/scripts/ + _report.txt telling which worked / failed
+	local function doScriptAll()
+		if scriptBusy then return end
+		if not canReadScripts() then toast(T("scriptNoApi")) return end
+		if type(writefile) ~= "function" then toast(T("expNoFs")) return end
+		scriptBusy = true
+		task.spawn(function()
+			local list = collectScripts()
+			local dir = ensureDir() .. "/scripts"
+			if type(makefolder) == "function" then pcall(makefolder, dir) end
+			local rep = {"-- Script export report  " .. os.date("%Y-%m-%d %H:%M:%S"), "-- PlaceId " .. tostring(game.PlaceId) .. ", " .. #list .. " scripts found", ""}
+			local okN, failN = 0, 0
+			for i, s in ipairs(list) do
+				local src, how = getSource(s)
+				local fname = string.format("%04d_%s.lua", i, fileSafe(safeName(s)))
+				if src and pcall(writefile, dir .. "/" .. fname, scriptHeader(s, how) .. "\n\n" .. src) then
+					okN = okN + 1
+					rep[#rep + 1] = "OK    " .. fname .. "  [" .. how .. "]"
+				else
+					failN = failN + 1
+					rep[#rep + 1] = "FAIL  " .. safeName(s) .. "  [" .. s.ClassName .. "]  " .. tostring(src and "write failed" or how)
+				end
+				if i % 5 == 0 then task.wait() end -- ไม่ให้เกมค้าง / keep the game responsive
+				if i % 25 == 0 then toast(string.format(T("scriptBusy"), i, #list)) end
+			end
+			rep[#rep + 1] = ""
+			rep[#rep + 1] = "-- " .. okN .. " ok, " .. failN .. " failed"
+			pcall(writefile, dir .. "/_report.txt", table.concat(rep, "\n"))
+			scriptBusy = false
+			toast(string.format(T("scriptDone"), okN, failN))
+		end)
+	end
+
+	-- ---------- เครื่องมือเสริมสำหรับ script: grep / remote refs / snapshot+diff / asset IDs ----------
+	-- ทุกอย่างใช้ srcCache (source ของ script ที่ดึงมาแล้ว) เพื่อไม่ต้อง decompile ซ้ำ
+	-- All of these share srcCache (already decompiled sources) so nothing is decompiled twice.
+	local GREP_MAX = 300          -- ผล grep สูงสุด / max grep hits
+	local DIFF_SCRIPT_LINES = 40  -- บรรทัดที่เปลี่ยนที่แสดงต่อ script / changed lines shown per script
+	local srcCache = {}           -- srcCache[inst] = source text, หรือ false = ดึงไม่ได้ / or false = unreadable
+	local SNAP_MARK = "\n=====SCRIPT:"   -- ตัวคั่นไฟล์ snapshot / separator inside the snapshot file
+	local SNAP_END = "=====\n"
+
+	-- รันงานหนักแบบ async ครั้งละหนึ่งงาน / run one heavy job at a time, off the main thread
+	local function async(fn)
+		if scriptBusy then return end
+		scriptBusy = true
+		task.spawn(function()
+			local ok, err = pcall(fn)
+			scriptBusy = false
+			if not ok then warn("MiNiDex script tool: " .. tostring(err)) toast(T("expFail")) end
+		end)
+	end
+
+	-- ดึง source ทุก script เข้า srcCache (ข้ามตัวที่มีแล้ว) แล้วคืนรายการ script
+	-- load every script's source into srcCache (skips cached ones) and return the script list
+	local function loadAllSources()
+		local list = collectScripts()
+		for i, s in ipairs(list) do
+			if srcCache[s] == nil then
+				local src, how = getSource(s)
+				srcCache[s] = (src and how ~= "bytecode") and src or false
+			end
+			if i % 5 == 0 then task.wait() end
+			if i % 25 == 0 then toast(string.format(T("scriptBusy"), i, #list)) end
+		end
+		return list
+	end
+
+	local function needReader()
+		if not canReadScripts() then toast(T("scriptNoApi")) return false end
+		return true
+	end
+
+	-- ---------- 1) grep ----------
+	local function doGrep()
+		local q = searchBox.Text or ""
+		if q == "" then toast(T("grepNeed")) return end
+		if not needReader() then return end
+		async(function()
+			local list = loadAllSources()
+			local low = q:lower()
+			local out, hits, files = {}, 0, 0
+			for _, s in ipairs(list) do
+				local src = srcCache[s]
+				if src then
+					local ln, any = 0, false
+					for line in (src .. "\n"):gmatch("(.-)\n") do
+						ln = ln + 1
+						if line:lower():find(low, 1, true) then
+							if not any then any = true files = files + 1 end
+							hits = hits + 1
+							if hits <= GREP_MAX then
+								out[#out + 1] = safeName(s) .. ":" .. ln .. ":  " .. line:gsub("^%s+", ""):sub(1, 140)
+							end
+						end
+					end
+				end
+			end
+			local head = string.format("-- grep \"%s\": %d hits in %d scripts (%d scripts scanned)", q, hits, files, #list)
+			if hits > GREP_MAX then head = head .. string.format("  [showing first %d]", GREP_MAX) end
+			scriptBusy = false
+			openTextViewer(T("grepTitle"), head .. "\n\n" .. table.concat(out, "\n"), "grep_" .. fileSafe(q))
+		end)
+	end
+
+	-- ---------- 2) script ไหนเรียก remote ตัวไหน ----------
+	-- จับคู่ "ชื่อ" ของ RemoteEvent/RemoteFunction กับคำ/สตริงใน source (ไม่ได้แปลว่าเรียกจริงเสมอ ชื่อทั่วไปอย่าง "Event" จะมั่ว)
+	-- matches remote NAMES against words/strings in the source (a hit is a hint, not proof; generic names like "Event" are noisy)
+	local function doRemoteRefs()
+		if not needReader() then return end
+		async(function()
+			local remotes, byName = {}, {}
+			pcall(function()
+				for _, d in ipairs(game:GetDescendants()) do
+					if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") or d.ClassName == "UnreliableRemoteEvent" then
+						remotes[#remotes + 1] = d
+						byName[d.Name] = byName[d.Name] or {}
+						table.insert(byName[d.Name], d)
+					end
+				end
+			end)
+			local list = loadAllSources()
+			local refs = {} -- refs[name] = { {script=, line=, text=}, ... }
+			for i, s in ipairs(list) do
+				local src = srcCache[s]
+				if src then
+					local ln, seenHere = 0, {}
+					for line in (src .. "\n"):gmatch("(.-)\n") do
+						ln = ln + 1
+						local function test(w)
+							if byName[w] and not seenHere[w] then
+								seenHere[w] = true
+								refs[w] = refs[w] or {}
+								table.insert(refs[w], {s = s, line = ln, text = line:gsub("^%s+", ""):sub(1, 110)})
+							end
+						end
+						for w in line:gmatch("[%w_]+") do test(w) end
+						for w in line:gmatch('"([^"]+)"') do test(w) end
+						for w in line:gmatch("'([^']+)'") do test(w) end
+					end
+				end
+				if i % 10 == 0 then task.wait() end
+			end
+			local names = {}
+			for n in pairs(refs) do names[#names + 1] = n end
+			table.sort(names)
+			local out = {string.format("-- %d remotes in game, %d have a matching name in some script source", #remotes, #names), ""}
+			for _, n in ipairs(names) do
+				for _, r in ipairs(byName[n]) do out[#out + 1] = r.ClassName .. "  " .. safeName(r) end
+				for _, h in ipairs(refs[n]) do
+					out[#out + 1] = "    <- " .. safeName(h.s) .. ":" .. h.line .. "   " .. h.text
+				end
+				out[#out + 1] = ""
+			end
+			if #names == 0 then out[#out + 1] = "(none: sources may be obfuscated, or the remotes are built from strings)" end
+			scriptBusy = false
+			openTextViewer(T("refTitle"), table.concat(out, "\n"), "remoterefs")
+		end)
+	end
+
+	-- ---------- 3) Snapshot / Diff source ของทุก script (เก็บไฟล์ ข้ามวัน/ข้ามอัปเดตได้) ----------
+	local function snapFile() return ensureDir() .. "/scriptsnap.txt" end
+
+	local function doScriptSnap()
+		if not needReader() then return end
+		if type(writefile) ~= "function" then toast(T("expNoFs")) return end
+		async(function()
+			local list = loadAllSources()
+			local parts, n = {"-- MiNiDex script snapshot " .. os.date("%Y-%m-%d %H:%M:%S")}, 0
+			for _, s in ipairs(list) do
+				local src = srcCache[s]
+				if src then
+					n = n + 1
+					parts[#parts + 1] = SNAP_MARK .. safeName(s) .. SNAP_END .. src
+				end
+			end
+			local ok = pcall(writefile, snapFile(), table.concat(parts, "\n"))
+			toast(ok and string.format(T("snapSaved"), n, snapFile()) or T("expFail"))
+		end)
+	end
+
+	-- อ่านไฟล์ snapshot กลับเป็น {path = source} / parse the snapshot file back into {path = source}
+	local function readSnap()
+		if type(readfile) ~= "function" or type(isfile) ~= "function" then return nil end
+		local okF, has = pcall(isfile, snapFile())
+		if not okF or not has then return nil end
+		local okR, text = pcall(readfile, snapFile())
+		if not okR or type(text) ~= "string" then return nil end
+		local items, header = {}, text:match("^%-%- [^\n]*") or ""
+		local pos = 1
+		while true do
+			local a, b, path = text:find(SNAP_MARK .. "(.-)" .. SNAP_END, pos)
+			if not a then break end
+			local nextA = text:find(SNAP_MARK, b + 1, true)
+			local body = text:sub(b + 1, (nextA or #text + 1) - 1)
+			if nextA then body = body:gsub("\n$", "") end -- ตัด \n ที่ตอนเขียนใช้คั่น (ตัวสุดท้ายไม่มี) / strip the join newline (the last entry has none)
+			items[path] = body
+			pos = nextA or #text + 1
+		end
+		return items, header
+	end
+
+	-- เทียบทีละบรรทัดแบบนับจำนวน (ไม่ใช่ LCS เต็มรูปแบบ แต่พอให้เห็นว่าบรรทัดไหนหาย/เพิ่ม)
+	-- line multiset diff (not a full LCS, good enough to see which lines were removed/added)
+	local function lineDiff(a, b)
+		local cnt = {}
+		for line in (a .. "\n"):gmatch("(.-)\n") do cnt[line] = (cnt[line] or 0) + 1 end
+		local added = {}
+		for line in (b .. "\n"):gmatch("(.-)\n") do
+			if (cnt[line] or 0) > 0 then cnt[line] = cnt[line] - 1 else added[#added + 1] = line end
+		end
+		local removed = {}
+		for line in (a .. "\n"):gmatch("(.-)\n") do
+			if (cnt[line] or 0) > 0 then cnt[line] = cnt[line] - 1 removed[#removed + 1] = line end
+		end
+		return removed, added
+	end
+
+	local function doScriptDiff()
+		if not needReader() then return end
+		local old, header = readSnap()
+		if not old then toast(T("diffNoSnap")) return end
+		async(function()
+			local list = loadAllSources()
+			local nowItems, nowCount = {}, 0
+			for _, s in ipairs(list) do
+				if srcCache[s] then nowItems[safeName(s)] = srcCache[s] nowCount = nowCount + 1 end
+			end
+			local changed, new, gone = {}, {}, {}
+			for path, src in pairs(nowItems) do
+				if old[path] == nil then new[#new + 1] = path
+				elseif old[path] ~= src then changed[#changed + 1] = path end
+			end
+			for path in pairs(old) do if nowItems[path] == nil then gone[#gone + 1] = path end end
+			table.sort(changed) table.sort(new) table.sort(gone)
+			local out = {"-- old: " .. header, string.format("-- %d changed, %d new, %d deleted (now %d scripts readable)", #changed, #new, #gone, nowCount), ""}
+			for _, p in ipairs(changed) do
+				out[#out + 1] = "CHANGED " .. p
+				local removed, added = lineDiff(old[p], nowItems[p])
+				for i, l in ipairs(removed) do
+					if i > DIFF_SCRIPT_LINES then out[#out + 1] = "   ... (+" .. (#removed - DIFF_SCRIPT_LINES) .. " more removed)" break end
+					out[#out + 1] = "   - " .. l:sub(1, 140)
+				end
+				for i, l in ipairs(added) do
+					if i > DIFF_SCRIPT_LINES then out[#out + 1] = "   ... (+" .. (#added - DIFF_SCRIPT_LINES) .. " more added)" break end
+					out[#out + 1] = "   + " .. l:sub(1, 140)
+				end
+				out[#out + 1] = ""
+			end
+			for _, p in ipairs(new) do out[#out + 1] = "NEW     " .. p end
+			for _, p in ipairs(gone) do out[#out + 1] = "DELETED " .. p end
+			scriptBusy = false
+			openTextViewer(T("sdiffTitle"), table.concat(out, "\n"), "scriptdiff")
+		end)
+	end
+
+	-- ---------- 4) รวบรวม asset ID ทั้งเกม ----------
+	-- property ที่เก็บ asset แยกตาม class / which properties hold assets, per class
+	local ASSET_PROPS = {
+		MeshPart = {"MeshId", "TextureID"}, SpecialMesh = {"MeshId", "TextureId"}, FileMesh = {"MeshId", "TextureId"},
+		Decal = {"Texture"}, Texture = {"Texture"}, Sound = {"SoundId"}, Animation = {"AnimationId"},
+		ImageLabel = {"Image"}, ImageButton = {"Image", "HoverImage", "PressedImage"},
+		ParticleEmitter = {"Texture"}, Beam = {"Texture"}, Trail = {"Texture"},
+		Shirt = {"ShirtTemplate"}, Pants = {"PantsTemplate"}, ShirtGraphic = {"Graphic"},
+		Sky = {"SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp", "MoonTextureId", "SunTextureId"},
+		SurfaceAppearance = {"ColorMap", "NormalMap", "MetalnessMap", "RoughnessMap"},
+		Clouds = {}, Tool = {"TextureId"}, Accessory = {}, Smoke = {}, Highlight = {},
+	}
+	local function doAssets()
+		async(function()
+			local found = {} -- found[id] = {n = count, props = {}, paths = {}}
+			local function note(val, prop, inst)
+				if type(val) ~= "string" or val == "" then return end
+				local id = val:match("rbxassetid://(%d+)") or val:match("[%?=](%d+)$") or val:match("^(%d+)$")
+				local key = id and ("rbxassetid://" .. id) or (val:find("://", 1, true) and val or nil)
+				if not key then return end
+				local f = found[key]
+				if not f then f = {n = 0, props = {}, paths = {}} found[key] = f end
+				f.n = f.n + 1
+				f.props[prop] = true
+				if #f.paths < 3 then f.paths[#f.paths + 1] = safeName(inst) end
+			end
+			local descendants = {}
+			pcall(function() descendants = game:GetDescendants() end)
+			for i, d in ipairs(descendants) do
+				local props = ASSET_PROPS[d.ClassName]
+				if props then
+					for _, p in ipairs(props) do
+						local ok, v = pcall(function() return d[p] end)
+						if ok then note(v, d.ClassName .. "." .. p, d) end
+					end
+				end
+				if i % 1500 == 0 then task.wait() end
+			end
+			-- รวม ID ที่เขียนไว้ในโค้ดด้วย ถ้าเคยดึง source ไว้แล้ว (ไม่ดึงใหม่ให้ช้า) / also IDs hardcoded in already-loaded sources
+			local fromSrc = 0
+			for s, src in pairs(srcCache) do
+				if src then
+					for id in src:gmatch("rbxassetid://(%d+)") do note("rbxassetid://" .. id, "script", s) fromSrc = fromSrc + 1 end
+				end
+			end
+			local keys = {}
+			for k in pairs(found) do keys[#keys + 1] = k end
+			table.sort(keys, function(a, b) if found[a].n ~= found[b].n then return found[a].n > found[b].n end return a < b end)
+			local out = {string.format("-- %d unique assets (%d IDs from loaded script sources; load sources via grep/dump first to include more)", #keys, fromSrc), ""}
+			for _, k in ipairs(keys) do
+				local f = found[k]
+				local props = {}
+				for p in pairs(f.props) do props[#props + 1] = p end
+				table.sort(props)
+				out[#out + 1] = string.format("%s  x%d  [%s]", k, f.n, table.concat(props, ", "))
+				out[#out + 1] = "    " .. table.concat(f.paths, "  |  ")
+			end
+			scriptBusy = false
+			openTextViewer(T("assetTitle"), table.concat(out, "\n"), "assets")
+		end)
+	end
+
 	-- ---------- เมนู Tools ----------
 	local function openToolsMenu()
 		local opts = {
@@ -3042,8 +3562,16 @@ end)()
 			{label = T("tBmAdd"), value = "bmadd"},
 			{label = string.format(T("tBmOpen"), #bookmarks), value = "bmopen"},
 			{label = T("tBmClear"), value = "bmclear"},
+			{label = T("tScript"), value = "script"},
+			{label = T("tScriptAll"), value = "scriptall"},
+			{label = T("tGrep"), value = "grep"},
+			{label = T("tRefs"), value = "refs"},
+			{label = T("tSSnap"), value = "ssnap"},
+			{label = T("tSDiff"), value = "sdiff"},
+			{label = T("tAssets"), value = "assets"},
 		}
-		local actions = {cmp = doCompare, snap = doSnapshot, diff = doDiff, kids = doKids, hl = doHighlight, bmadd = doBmAdd, bmopen = doBmOpen, bmclear = doBmClear}
+		local actions = {cmp = doCompare, snap = doSnapshot, diff = doDiff, kids = doKids, hl = doHighlight, bmadd = doBmAdd, bmopen = doBmOpen, bmclear = doBmClear, script = doScriptView, scriptall = doScriptAll,
+			grep = doGrep, refs = doRemoteRefs, ssnap = doScriptSnap, sdiff = doScriptDiff, assets = doAssets}
 		openPicker(T("toolsTitle"), opts, nil, function(opt)
 			local fn = actions[opt.value]
 			if fn then fn() end
