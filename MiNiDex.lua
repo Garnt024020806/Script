@@ -25,6 +25,36 @@ local genv = (getgenv and getgenv()) or _G
 -- instances the game deleted while we had them selected: dead[inst] = {t = time, path = old full name} (weak keys, no leaks)
 genv.X2ZU_DEAD = setmetatable({}, {__mode = "k"})
 
+-- โฟลเดอร์ของ place = <base>/<PlaceId>_<ชื่อเกม> เช่น MiniDex/1234_Script_The_Forge (ชื่อดึงจาก MarketplaceService ครั้งเดียวแล้วจำไว้)
+-- ชื่อเอาเฉพาะ a-z 0-9 - (ภาษาอื่นกลายเป็น _ กัน executor บางตัวเขียนไฟล์ชื่อแปลกไม่ได้) ถ้าดึงชื่อไม่ได้ใช้ PlaceId อย่างเดียว
+-- legacy = true คืนโฟลเดอร์แบบเก่า (PlaceId อย่างเดียว) ไว้อ่านไฟล์เก่าต่อ
+-- place folder = <base>/<PlaceId>_<game name>, e.g. MiniDex/1234_Script_The_Forge (name fetched once from MarketplaceService, cached)
+-- the name keeps only a-z 0-9 - (other scripts become _ so odd filenames cannot break writefile); falls back to the bare PlaceId
+-- legacy = true returns the old PlaceId-only folder so old files can still be read
+genv.X2ZU_PLACE_NAME = nil
+genv.X2ZU_PLACE_DIR = function(base, legacy)
+	local id = tostring(game.PlaceId)
+	if legacy then return base .. "/" .. id end
+	if genv.X2ZU_PLACE_NAME == nil then
+		local name = false
+		pcall(function()
+			local info = game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId)
+			if info and type(info.Name) == "string" then name = info.Name end
+		end)
+		genv.X2ZU_PLACE_NAME = name
+	end
+	local n = genv.X2ZU_PLACE_NAME
+	if type(n) == "string" then
+		n = n:gsub("[^%w%-]+", "_")
+		n = n:gsub("^_+", "")
+		n = n:gsub("_+$", "")
+		n = n:sub(1, 40)
+		if n ~= "" then return base .. "/" .. id .. "_" .. n end
+	end
+	return base .. "/" .. id
+end
+task.spawn(function() pcall(genv.X2ZU_PLACE_DIR, "x") end) -- โหลดชื่อล่วงหน้า / prefetch the name
+
 -- ถ้ารันซ้ำ เก็บกวาดของรอบก่อน (รวมสคริปต์รุ่นเก่าด้วย) กันซ้อนกัน
 if genv.X2ZU_PICKER_CLEANUP then pcall(genv.X2ZU_PICKER_CLEANUP) end
 if genv.X2ZU_DEX_CLEANUP then pcall(genv.X2ZU_DEX_CLEANUP) end
@@ -60,7 +90,7 @@ local TXT = {
 		export = "ส่งออก", expNames = "ต้นไม้ (ชื่อ)", expProps = "ต้นไม้ + Properties",
 		expDone = "คัดลอกต้นไม้แล้ว", expCopy = "คัดลอก", expClose = "ปิด",
 		expSaved = "บันทึกไฟล์แล้ว: %s", expNoFs = "เขียนไฟล์ไม่ได้ ใช้คลิปบอร์ดแทน",
-		expLua = "สคริปต์ Lua", expAll = "ทุกอย่าง (game ทั้งหมด ครบ 3 แบบ)", expAllDone = "ส่งออกครบแล้ว %d/3 ไฟล์", expBusy = "กำลังส่งออก %d", expFail = "ส่งออกไม่ได้",
+		expLua = "สคริปต์ Lua", expAll = "ทุกอย่าง (ทั้งเกม แยกโฟลเดอร์ตาม service)", expAllDone = "ส่งออกแล้ว %d/%d ไฟล์ ใน %d โฟลเดอร์ (แยกตาม service)", expBusy = "กำลังส่งออก %d", expFail = "ส่งออกไม่ได้",
 		undo = "คืน", undone = "กู้คืนแล้ว", nothingUndo = "ไม่มีอะไรให้กู้",
 		selectedN = "%d ชิ้น", confirmDelN = "ลบ %d ชิ้นที่เลือก?",
 		attrs = "แอตทริบิวต์", addAttr = "เพิ่ม Attr", attrName = "ชื่อ", attrValue = "ค่า", save = "บันทึก",
@@ -102,7 +132,7 @@ local TXT = {
 		export = "Export", expNames = "Tree (names)", expProps = "Tree + properties",
 		expDone = "Tree copied", expCopy = "Copy", expClose = "Close",
 		expSaved = "Saved file: %s", expNoFs = "Can't write file, used clipboard",
-		expLua = "Lua script", expAll = "Everything (whole game, all 3 formats)", expAllDone = "Exported %d/3 files", expBusy = "Exporting %d", expFail = "Export failed",
+		expLua = "Lua script", expAll = "Everything (whole game, a folder per service)", expAllDone = "Exported %d/%d files in %d folders (one per service)", expBusy = "Exporting %d", expFail = "Export failed",
 		undo = "Undo", undone = "Restored", nothingUndo = "Nothing to undo",
 		selectedN = "%d items", confirmDelN = "Delete %d selected items?",
 		attrs = "Attributes", addAttr = "Add Attr", attrName = "Name", attrValue = "Value", save = "Save",
@@ -2014,13 +2044,16 @@ end
 
 -- เขียนไฟล์ลงโฟลเดอร์ MiniDex ใน workspace ของ executor
 EXPORT_DIR = "MiniDex"
-local function saveExport(mode, text, roots)
+local function saveExport(mode, text, roots, sub)
 	if type(writefile) ~= "function" then return nil end
 	-- แยกโฟลเดอร์ตาม PlaceId: MiniDex/<PlaceId>/ชื่อ_tree.txt (เกมเดียวหลาย place ไม่ปนกัน)
 	-- one folder per PlaceId: MiniDex/<PlaceId>/name_tree.txt (places of the same game do not mix)
-	local placeDir = EXPORT_DIR .. "/" .. tostring(game.PlaceId)
+	-- sub (ถ้ามี) = โฟลเดอร์ย่อยต่อ service เช่น MiniDex/<PlaceId>/Workspace/ (ใช้ตอน Export ทุกอย่าง)
+	-- sub (optional) = per-service subfolder such as MiniDex/<PlaceId>/Workspace/ (used by Export everything)
+	local placeBase = genv.X2ZU_PLACE_DIR(EXPORT_DIR)
+	local placeDir = sub and (placeBase .. "/" .. sub) or placeBase
 	if type(makefolder) == "function" then
-		for _, dir in ipairs({EXPORT_DIR, placeDir}) do
+		for _, dir in ipairs({EXPORT_DIR, placeBase, placeDir}) do
 			local has = false
 			if type(isfolder) == "function" then
 				local okF, ex = pcall(isfolder, dir)
@@ -2074,25 +2107,39 @@ showExportAll = function()
 	progLabel.Text = string.format(T("expBusy"), 0)
 	tween(progFill, 0.6, {Size = UDim2.new(0.9, 0, 1, 0)})
 	local function progress(n) progLabel.Text = string.format(T("expBusy"), n) end
-	local roots = {game}
+	-- แยกโฟลเดอร์ตาม service ในเกม: MiniDex/<PlaceId>/Workspace/, ReplicatedStorage/, ... แต่ละโฟลเดอร์มี 3 ไฟล์ (names / props / script)
+	-- one folder per service in the game: MiniDex/<PlaceId>/Workspace/, ReplicatedStorage/, ... each holding 3 files (names / props / script)
+	local services = {}
+	pcall(function()
+		for _, svc in ipairs(game:GetChildren()) do
+			if #svc:GetChildren() > 0 then services[#services + 1] = svc end -- service ที่ว่างเปล่าข้าม / empty services skipped
+		end
+	end)
 	task.spawn(function()
-		local saved, lastPath = 0, nil
-		for _, mode in ipairs({"names", "props", "script"}) do
-			local ok, text = pcall(function()
-				if mode == "script" then return buildScript(progress, roots) end
-				return buildTextTree(mode, progress, roots)
-			end)
-			if ok and type(text) == "string" and text ~= "" then
-				local path = saveExport(mode, text, roots)
-				if path then saved = saved + 1 lastPath = path
-				elseif saved == 0 and copyText(text) then toast(T("expNoFs")) end
-			else
-				warn("MiNiDex export all (" .. mode .. "): " .. tostring(text))
+		local saved, total, folders = 0, 0, 0
+		for _, svc in ipairs(services) do
+			local roots = {svc}
+			local sub = tostring(svc.Name):gsub("[^%w_%-%.]", "_")
+			local any = false
+			for _, mode in ipairs({"names", "props", "script"}) do
+				total = total + 1
+				local ok, text = pcall(function()
+					if mode == "script" then return buildScript(progress, roots) end
+					return buildTextTree(mode, progress, roots)
+				end)
+				if ok and type(text) == "string" and text ~= "" then
+					if saveExport(mode, text, roots, sub) then saved = saved + 1 any = true end
+				else
+					warn("MiNiDex export all (" .. sub .. "/" .. mode .. "): " .. tostring(text))
+				end
+				task.wait() -- ไม่ให้เกมค้าง / keep the game responsive
 			end
+			if any then folders = folders + 1 end
 		end
 		exporting = false
 		progFrame.Visible = false
-		toast(saved > 0 and string.format(T("expAllDone"), saved) or T("expFail"))
+		if saved == 0 and type(writefile) ~= "function" then toast(T("expNoFs"))
+		else toast(saved > 0 and string.format(T("expAllDone"), saved, total, folders) or T("expFail")) end
 	end)
 end
 
@@ -2579,7 +2626,7 @@ end)()
 			if copyText(text) then toast(T("expNoFs")) else toast(T("noClip")) end
 			return
 		end
-		local dir = EXPORT_DIR .. "/" .. tostring(game.PlaceId)
+		local dir = genv.X2ZU_PLACE_DIR(EXPORT_DIR)
 		if type(makefolder) == "function" then
 			for _, d in ipairs({EXPORT_DIR, dir}) do
 				local has = false
@@ -2735,7 +2782,7 @@ end)()
 
 	-- ---------- โฟลเดอร์ / ไฟล์ ----------
 	local function ensureDir()
-		local dir = EXPORT_DIR .. "/" .. tostring(game.PlaceId)
+		local dir = genv.X2ZU_PLACE_DIR(EXPORT_DIR)
 		if type(makefolder) == "function" then
 			for _, d in ipairs({EXPORT_DIR, dir}) do
 				local has = false
@@ -2983,12 +3030,17 @@ end)()
 	end
 
 	-- ---------- Bookmarks (เก็บแยกตาม PlaceId) ----------
-	local function bmPath() return EXPORT_DIR .. "/" .. tostring(game.PlaceId) .. "/bookmarks.json" end
+	local function bmPath(legacy) return genv.X2ZU_PLACE_DIR(EXPORT_DIR, legacy) .. "/bookmarks.json" end
 	do
 		if type(isfile) == "function" and type(readfile) == "function" then
-			local okE, ex = pcall(isfile, bmPath())
+			local bp = bmPath()
+			local okE, ex = pcall(isfile, bp)
+			if not (okE and ex) then -- ไม่เจอในโฟลเดอร์ใหม่ ลองโฟลเดอร์แบบเก่า / not in the new folder, try the old PlaceId-only one
+				bp = bmPath(true)
+				okE, ex = pcall(isfile, bp)
+			end
 			if okE and ex then
-				local ok, data = pcall(function() return HttpService:JSONDecode(readfile(bmPath())) end)
+				local ok, data = pcall(function() return HttpService:JSONDecode(readfile(bp)) end)
 				if ok and type(data) == "table" then bookmarks = data end
 			end
 		end
@@ -3395,6 +3447,12 @@ end)()
 
 	-- ---------- 3) Snapshot / Diff source ของทุก script (เก็บไฟล์ ข้ามวัน/ข้ามอัปเดตได้) ----------
 	local function snapFile() return ensureDir() .. "/scriptsnap.txt" end
+	local function snapReadPath() -- ไฟล์ snapshot เดิมอยู่โฟลเดอร์ไหน (ใหม่ก่อน แล้วค่อยแบบเก่า) / where the existing snapshot is (new folder first, then the old one)
+		local p = snapFile()
+		local okF, has = pcall(isfile, p)
+		if okF and has then return p end
+		return genv.X2ZU_PLACE_DIR(EXPORT_DIR, true) .. "/scriptsnap.txt"
+	end
 
 	local function doScriptSnap()
 		if not needReader() then return end
@@ -3417,9 +3475,9 @@ end)()
 	-- อ่านไฟล์ snapshot กลับเป็น {path = source} / parse the snapshot file back into {path = source}
 	local function readSnap()
 		if type(readfile) ~= "function" or type(isfile) ~= "function" then return nil end
-		local okF, has = pcall(isfile, snapFile())
+		local okF, has = pcall(isfile, snapReadPath())
 		if not okF or not has then return nil end
-		local okR, text = pcall(readfile, snapFile())
+		local okR, text = pcall(readfile, snapReadPath())
 		if not okR or type(text) ~= "string" then return nil end
 		local items, header = {}, text:match("^%-%- [^\n]*") or ""
 		local pos = 1
