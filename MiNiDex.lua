@@ -155,6 +155,9 @@ local TXT = {
 		scanEq = "ค่าเท่ากับในช่องค้นหา", scanChanged = "ค่าเปลี่ยนไปแล้ว", scanSame = "ค่ายังเหมือนเดิม", scanInc = "ค่าเพิ่มขึ้น", scanDec = "ค่าลดลง",
 		hookCallsTitle = "call ที่ hook ไว้", errNone = "ยังไม่มี error จาก MiNiDex", errTitle = "Error log (%d)", histEnd = "ไม่มีให้ไปต่อ", histTitle = "ประวัติการเลือก", fmtTitle = "Copy path แบบ...",
 		filterTitle = "Filter ด่วน", filterClear = "ล้าง filter", freezeNone = "ยังไม่มีอะไร Watch อยู่ (กด Watch ที่ property ก่อน)", freezeTitle = "Freeze ตัวไหน", freezeOn = "Freeze แล้ว (เกมเปลี่ยนจะถูกตั้งกลับ)", freezeOff = "เลิก Freeze แล้ว",
+		tFuncSearch = "🔍 หา function จากค่าที่มันใช้ (ใช้คำในช่องค้นหา)", tScriptFuncs = "🧩 ทุก function ของ script ที่เลือก", tThreads = "🧵 Thread ที่ script รันค้างอยู่ (getreg)", tGlobals = "🌐 _G / shared", tMods = "📚 ModuleScript ที่โหลดแล้ว (เจาะดูค่า)", tGConn = "⏱ Function ที่รันทุกเฟรม/ทุกอินพุต (Heartbeat ฯลฯ)",
+		noConsts = "executor นี้ไม่มี getconstants", funcNone = "ไม่เจอ function ที่ตรง", funcTitle = "function ที่ใช้ \"%s\" (%d)", sfTitle = "function ของ %s (%d)", noReg = "executor นี้ไม่มี getreg", thrTitle = "Thread ที่รันค้างอยู่",
+		gconnTitle = "Function ที่ผูกกับ event หลัก (%d)", noMods = "executor นี้ไม่มี getloadedmodules หรือไม่มี module ที่โหลดแล้ว", modsTitle = "ModuleScript ที่โหลดแล้ว (%d)",
 		diffBtn = "Diff", snapTaken = "ถ่ายสถานะ table แล้ว กด Diff อีกครั้งเพื่อเทียบ", noDiffChange = "ไม่มีอะไรเปลี่ยน", batchDone = "ใส่ค่าให้ %d ชิ้น", expEst = "ประมาณ %d instance", expCancelled = "ยกเลิกแล้ว (สำเร็จก่อนหน้านี้ %d ไฟล์)", scriptBusy = "กำลังดึง script %d/%d", scriptDone = "ดึงเสร็จ: สำเร็จ %d / ล้มเหลว %d (ดู scripts/_report.txt)",
 		needTwo = "เลือก 2 ชิ้นก่อน (กดค้าง หรือ Ctrl+คลิก)", cmpTitle = "เทียบ 2 ชิ้น", diffTitle = "ต่างจาก Snapshot", snapDone = "ถ่าย Snapshot แล้ว %d ชิ้น",
 		snapBusy = "กำลังถ่าย Snapshot...", noSnap = "ยังไม่มี Snapshot (ถ่ายก่อน)", kidsOn = "เริ่มดู children ของ %s", kidsOff = "เลิกดู children ของ %s",
@@ -224,6 +227,9 @@ local TXT = {
 		scanEq = "Value equals the search box", scanChanged = "Value changed", scanSame = "Value unchanged", scanInc = "Value went up", scanDec = "Value went down",
 		hookCallsTitle = "Hooked calls", errNone = "No MiNiDex errors yet", errTitle = "Error log (%d)", histEnd = "Nothing further", histTitle = "Selection history", fmtTitle = "Copy path as...",
 		filterTitle = "Quick filter", filterClear = "Clear filter", freezeNone = "Nothing is being watched (Watch a property first)", freezeTitle = "Freeze which one", freezeOn = "Frozen (game changes will be reverted)", freezeOff = "Unfrozen",
+		tFuncSearch = "🔍 Find functions by the values they use (search box text)", tScriptFuncs = "🧩 Every function of the selected script", tThreads = "🧵 Threads scripts have parked (getreg)", tGlobals = "🌐 _G / shared", tMods = "📚 Loaded ModuleScripts (drill-down)", tGConn = "⏱ Per-frame / per-input functions (Heartbeat etc.)",
+		noConsts = "This executor has no getconstants", funcNone = "No matching function found", funcTitle = "functions using \"%s\" (%d)", sfTitle = "functions of %s (%d)", noReg = "This executor has no getreg", thrTitle = "Parked threads",
+		gconnTitle = "Functions connected to main events (%d)", noMods = "No getloadedmodules in this executor, or no loaded modules", modsTitle = "Loaded ModuleScripts (%d)",
 		diffBtn = "Diff", snapTaken = "Table snapshot taken, press Diff again to compare", noDiffChange = "Nothing changed", batchDone = "Applied to %d items", expEst = "About %d instances", expCancelled = "Cancelled (%d files were already saved)", scriptBusy = "Dumping script %d/%d", scriptDone = "Done: %d ok / %d failed (see scripts/_report.txt)",
 		needTwo = "Select 2 items first (long-press or Ctrl+click)", cmpTitle = "Compare 2 items", diffTitle = "Changes since Snapshot", snapDone = "Snapshot taken: %d items",
 		snapBusy = "Taking snapshot...", noSnap = "No snapshot yet (take one first)", kidsOn = "Watching children of %s", kidsOff = "Stopped watching children of %s",
@@ -4739,6 +4745,176 @@ end)()
 		end)
 	end
 
+	-- ---------- อ่านให้ลึกที่สุดเท่าที่ client อ่านได้: function จาก constant / ทุก function ของ script / thread / per-frame / _G ----------
+	-- (A) หา function ใน memory จากค่าที่มันใช้ (constants + upvalue ที่เป็นข้อความ/ตัวเลข) ไม่ต้องรู้ชื่อ (เกมส่วนใหญ่ชื่อหายหมด)
+	-- (A) find functions in memory by the values they use (constants + primitive upvalues), no name needed (most games strip names)
+	local function isOurFunction(f)
+		if not OUR_SRC then return false end
+		local ok, src = pcall(debug.info, f, "s")
+		return ok and src == OUR_SRC
+	end
+	local function doFuncSearch()
+		if type(getgc) ~= "function" then toast(T("noGetgc")) return end
+		if type(getconstants) ~= "function" then toast(T("noConsts")) return end
+		local q = searchBox.Text or ""
+		if q == "" then toast(T("grepNeed")) return end
+		local qn = tonumber(q)
+		local ql = q:lower()
+		async(function()
+			local okG, objs = pcall(getgc)
+			if not okG or type(objs) ~= "table" then scriptBusy = false toast(T("expFail")) return end
+			local root, hits = {}, 0
+			local function matches(v)
+				if qn then return type(v) == "number" and math.abs(v - qn) < 1e-6 end
+				return type(v) == "string" and v:lower():find(ql, 1, true) ~= nil
+			end
+			for i, f in ipairs(objs) do
+				if type(f) == "function" and not isOurFunction(f) then
+					local why
+					local okC, cs = pcall(getconstants, f)
+					if okC and type(cs) == "table" then
+						for _, c in pairs(cs) do if matches(c) then why = "const " .. tostring(c):sub(1, 30) break end end
+					end
+					if not why and type(getupvalues) == "function" then
+						local okU, us = pcall(getupvalues, f)
+						if okU and type(us) == "table" then
+							for _, u in pairs(us) do if matches(u) then why = "upvalue " .. tostring(u):sub(1, 30) break end end
+						end
+					end
+					if why then
+						hits = hits + 1
+						if hits <= RESULT_MAX then root[string.format("%03d %s  [%s]", hits, fnName(f), why)] = f end
+					end
+				end
+				if i % 1500 == 0 then task.wait() end
+			end
+			scriptBusy = false
+			if hits == 0 then toast(T("funcNone")) return end
+			openInspector(string.format(T("funcTitle"), q, hits), root)
+		end)
+	end
+
+	-- (B) ทุก function ที่เป็นของ script ที่เลือก (แม้ชื่อหาย/obfuscate) แล้วเจาะดู upvalues/constants ต่อได้
+	-- (B) every function that belongs to the selected script (even obfuscated / unnamed), then drill into upvalues/constants
+	local function doScriptFuncs()
+		local inst = selected
+		if not inst or not inst:IsA("LuaSourceContainer") then toast(T("scriptNeed")) return end
+		if type(getgc) ~= "function" then toast(T("noGetgc")) return end
+		async(function()
+			local okG, objs = pcall(getgc)
+			if not okG or type(objs) ~= "table" then scriptBusy = false toast(T("expFail")) return end
+			local list = {}
+			for i, f in ipairs(objs) do
+				if type(f) == "function" and not isOurFunction(f) then
+					local okE, env = pcall(getfenv, f)
+					if okE and type(env) == "table" then
+						local okS, scr = pcall(function() return env.script end)
+						if okS and scr == inst then list[#list + 1] = f end
+					end
+				end
+				if i % 1500 == 0 then task.wait() end
+			end
+			scriptBusy = false
+			if #list == 0 then toast(T("funcNone")) return end
+			local root = {}
+			for i, f in ipairs(list) do
+				if i > INSPECT_MAX then break end
+				root[string.format("%03d %s", i, fnName(f))] = f
+			end
+			openInspector(string.format(T("sfTitle"), inst.Name, #list), root)
+		end)
+	end
+
+	-- (C) thread ที่ script รันค้างอยู่ (ลูป task.wait / ที่รอ event) พร้อม traceback ว่าค้างตรงบรรทัดไหน
+	-- (C) threads scripts have parked (task.wait loops, waits on events) with a traceback showing where each is stuck
+	local function doThreads()
+		if type(getreg) ~= "function" then toast(T("noReg")) return end
+		local ok, reg = pcall(getreg)
+		if not ok or type(reg) ~= "table" then toast(T("noReg")) return end
+		local out, n, total = {}, 0, 0
+		for _, th in pairs(reg) do
+			if type(th) == "thread" then
+				total = total + 1
+				local okT, tb = pcall(debug.traceback, th)
+				if okT and type(tb) == "string" and tb ~= "" and not (OUR_SRC and tb:find(OUR_SRC, 1, true)) and not tb:find("MiNiDex", 1, true) then
+					n = n + 1
+					if n <= 80 then
+						local okS, st = pcall(coroutine.status, th)
+						out[#out + 1] = string.format("== thread #%d  [%s] ==", n, okS and st or "?")
+						out[#out + 1] = tb
+						out[#out + 1] = ""
+					end
+				end
+			end
+		end
+		table.insert(out, 1, string.format("-- %d threads in registry, %d not ours (first 80 shown)", total, n))
+		openTextViewer(T("thrTitle"), table.concat(out, "\n"), "threads")
+	end
+
+	-- (D) ฟังก์ชันที่รันทุกเฟรม/ทุกอินพุต: connection ของ service หลักๆ (Heartbeat, RenderStepped, Input ฯลฯ)
+	-- (D) per-frame / per-input code: connections on the main services (Heartbeat, RenderStepped, input events ...)
+	local function doGlobalConns()
+		if type(getconnections) ~= "function" then toast(T("noGetconn")) return end
+		local targets = {}
+		pcall(function()
+			local RS = game:GetService("RunService")
+			local UIS = game:GetService("UserInputService")
+			local P = game:GetService("Players")
+			targets = {
+				{"Heartbeat", RS.Heartbeat}, {"RenderStepped", RS.RenderStepped}, {"Stepped", RS.Stepped},
+				{"InputBegan", UIS.InputBegan}, {"InputEnded", UIS.InputEnded}, {"InputChanged", UIS.InputChanged},
+				{"PlayerAdded", P.PlayerAdded}, {"PlayerRemoving", P.PlayerRemoving},
+				{"Workspace.ChildAdded", workspace.ChildAdded}, {"Workspace.DescendantAdded", workspace.DescendantAdded},
+				{"Workspace.DescendantRemoving", workspace.DescendantRemoving},
+			}
+			if P.LocalPlayer then
+				targets[#targets + 1] = {"LocalPlayer.CharacterAdded", P.LocalPlayer.CharacterAdded}
+				targets[#targets + 1] = {"LocalPlayer.Idled", P.LocalPlayer.Idled}
+			end
+		end)
+		local root, total = {}, 0
+		for _, t in ipairs(targets) do
+			local ok, conns2 = pcall(getconnections, t[2])
+			if ok and type(conns2) == "table" then
+				for i, cn in ipairs(conns2) do
+					local f
+					pcall(function() f = cn.Function end)
+					if type(f) == "function" and not isOurFunction(f) then
+						total = total + 1
+						root[string.format("%s #%d  %s", t[1], i, fnName(f))] = f
+					end
+				end
+			end
+		end
+		if total == 0 then toast(T("noSignals")) return end
+		openInspector(string.format(T("gconnTitle"), total), root)
+	end
+
+	-- (E) _G / shared และ ModuleScript ที่โหลดแล้ว (require ซ้ำจาก cache ไม่รันโค้ดใหม่)
+	-- (E) _G / shared and the modules already loaded (require returns the cache, no new code runs)
+	local function doGlobals()
+		local root = {}
+		pcall(function() root["_G"] = _G end)
+		pcall(function() root["shared"] = shared end)
+		openInspector("_G / shared", root)
+	end
+	local function doLoadedModules()
+		if type(getloadedmodules) ~= "function" then toast(T("noMods")) return end
+		local ok, mods = pcall(getloadedmodules)
+		if not ok or type(mods) ~= "table" then toast(T("noMods")) return end
+		local root, n = {}, 0
+		for _, m in ipairs(mods) do
+			if n >= INSPECT_MAX then break end
+			local okR, res = pcall(require, m) -- โหลดแล้วเลยได้ค่าจาก cache / already loaded, so this is the cached value
+			if okR then
+				n = n + 1
+				root[string.format("%03d %s", n, safeName(m):sub(-60))] = (type(res) == "table" or type(res) == "function") and res or {value = res}
+			end
+		end
+		if n == 0 then toast(T("noMods")) return end
+		openInspector(string.format(T("modsTitle"), n), root)
+	end
+
 	-- ---------- เมนู Tools ----------
 	local function openToolsMenu()
 		local function hookCount() local n = 0 for _ in pairs(hooks) do n = n + 1 end return n end
@@ -4751,12 +4927,13 @@ end)()
 				{l = function() return (autoOn() and "● " or "") .. T("tAuto") end, f = doAutoToggle},
 			}},
 			{key = "catRemote", items = {
-				item("tConn", doConnections), item("tInspConn", doInspectConns), item("tCb", doCallbacks),
+				item("tConn", doConnections), item("tInspConn", doInspectConns), item("tGConn", doGlobalConns), item("tCb", doCallbacks),
 				{l = function() return string.format(T("tHooks"), hookCount()) end, f = doHooksManage}, item("tHookCalls", doHookCalls),
 			}},
 			{key = "catMemory", items = {
 				item("tGc", doGcSearch), item("tScanNew", doScanNew), item("tScanNext", doScanNext),
 				{l = function() return string.format(T("tScanShow"), scanState and #scanState.cands or 0) end, f = doScanShow},
+				item("tFuncSearch", doFuncSearch), item("tScriptFuncs", doScriptFuncs), item("tThreads", doThreads), item("tGlobals", doGlobals), item("tMods", doLoadedModules),
 				item("tInspMeta", doInspectMeta), item("tHidden", doHidden), item("tNil", doNilInstances),
 				item("tAttr", doAttrTags), item("tStats", doStats), item("tAssets", doAssets),
 			}},
