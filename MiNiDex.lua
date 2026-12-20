@@ -31,6 +31,27 @@ genv.X2ZU_DEAD = setmetatable({}, {__mode = "k"})
 -- place folder = <base>/<PlaceId>_<game name>, e.g. MiniDex/1234_Script_The_Forge (name fetched once from MarketplaceService, cached)
 -- the name keeps only a-z 0-9 - (other scripts become _ so odd filenames cannot break writefile); falls back to the bare PlaceId
 -- legacy = true returns the old PlaceId-only folder so old files can still be read
+-- ตั้งค่าที่จำข้ามรอบ: MiniDex/settings.txt (บรรทัดละ key=value) เช่น lang, pick, model, tapui
+-- settings kept between runs: MiniDex/settings.txt (one key=value per line), e.g. lang, pick, model, tapui
+genv.X2ZU_SET = {}
+pcall(function()
+	if type(isfile) == "function" and type(readfile) == "function" and isfile("MiniDex/settings.txt") then
+		for line in (readfile("MiniDex/settings.txt") .. "\n"):gmatch("(.-)\n") do
+			local k, v = line:match("^(%w+)=(.*)$")
+			if k then genv.X2ZU_SET[k] = v end
+		end
+	end
+end)
+genv.X2ZU_SET_SAVE = function(k, v)
+	genv.X2ZU_SET[k] = tostring(v)
+	if type(writefile) ~= "function" then return end
+	local rows = {}
+	for key, val in pairs(genv.X2ZU_SET) do rows[#rows + 1] = key .. "=" .. val end
+	table.sort(rows)
+	if type(makefolder) == "function" then pcall(makefolder, "MiniDex") end
+	pcall(writefile, "MiniDex/settings.txt", table.concat(rows, "\n"))
+end
+
 genv.X2ZU_PLACE_NAME = nil
 genv.X2ZU_PLACE_DIR = function(base, legacy)
 	local id = tostring(game.PlaceId)
@@ -69,7 +90,7 @@ local PROP_ROW = 32      -- ความสูงแถว property
 local HEADER, ACT, SPLIT, TAB = 38, 46, 14, 32
 
 ---------------- ภาษา / Language ----------------
-local LANG = genv.X2ZU_LANG or "TH" -- "TH" หรือ "EN"
+local LANG = genv.X2ZU_LANG or (genv.X2ZU_SET.lang == "EN" and "EN") or "TH" -- "TH" หรือ "EN" (จำค่าล่าสุดไว้ / remembers the last choice)
 
 local TXT = {
 	TH = {
@@ -90,7 +111,7 @@ local TXT = {
 		export = "ส่งออก", expNames = "ต้นไม้ (ชื่อ)", expProps = "ต้นไม้ + Properties",
 		expDone = "คัดลอกต้นไม้แล้ว", expCopy = "คัดลอก", expClose = "ปิด",
 		expSaved = "บันทึกไฟล์แล้ว: %s", expNoFs = "เขียนไฟล์ไม่ได้ ใช้คลิปบอร์ดแทน",
-		expLua = "สคริปต์ Lua", expAll = "ทุกอย่าง (ทั้งเกม แยกโฟลเดอร์ตาม service)", expAllDone = "ส่งออกแล้ว %d/%d ไฟล์ ใน %d โฟลเดอร์ (แยกตาม service)", expBusy = "กำลังส่งออก %d", expFail = "ส่งออกไม่ได้",
+		expLua = "สคริปต์ Lua", expAllFlat = "ทุกอย่าง (รวมเป็นไฟล์ตรงๆ 3 ไฟล์)", expAll = "ทุกอย่าง (แยกโฟลเดอร์ตามเกม)", expAllDone = "ส่งออกแล้ว %d/%d ไฟล์ ใน %d โฟลเดอร์ (แยกตาม service)", expBusy = "กำลังส่งออก %d (แตะเพื่อยกเลิก)", expFail = "ส่งออกไม่ได้",
 		undo = "คืน", undone = "กู้คืนแล้ว", nothingUndo = "ไม่มีอะไรให้กู้",
 		selectedN = "%d ชิ้น", confirmDelN = "ลบ %d ชิ้นที่เลือก?",
 		attrs = "แอตทริบิวต์", addAttr = "เพิ่ม Attr", attrName = "ชื่อ", attrValue = "ค่า", save = "บันทึก",
@@ -107,7 +128,34 @@ local TXT = {
 		tGrep = "🔎 ค้นหาคำใน source ทุก script (ใช้คำจากช่องค้นหา)", tRefs = "📡 script ไหนเรียก remote ตัวไหน", tSSnap = "📸 Snapshot source ทุก script (ลงไฟล์)",
 		tSDiff = "🔍 เทียบ source กับ snapshot ล่าสุด", tAssets = "🎨 รวบรวม asset ID ทั้งเกม",
 		grepNeed = "พิมพ์คำในช่องค้นหาด้านบนก่อน", grepTitle = "ผลค้นหาใน script", refTitle = "script ↔ remote", sdiffTitle = "script ที่เปลี่ยน",
-		snapSaved = "เก็บ snapshot %d script แล้ว: %s", diffNoSnap = "ยังไม่มี snapshot ให้กด Snapshot ก่อน", assetTitle = "Asset ID ในเกม", scriptBusy = "กำลังดึง script %d/%d", scriptDone = "ดึงเสร็จ: สำเร็จ %d / ล้มเหลว %d (ดู scripts/_report.txt)",
+		snapSaved = "เก็บ snapshot %d script แล้ว: %s", diffNoSnap = "ยังไม่มี snapshot ให้กด Snapshot ก่อน", assetTitle = "Asset ID ในเกม",
+		tAttr = "🏷 Attribute + Tag ทั้งเกม", tConn = "🔌 Connections ของ event/remote ที่เลือก", tGc = "🧠 ค้นค่าใน memory (getgc ใช้คำจากช่องค้นหา)",
+		tHidden = "👁 Hidden property ของชิ้นที่เลือก", tReq = "🧩 require map (module ใครใช้)", tExpUI = "📤 Export เฉพาะ UI (PlayerGui+StarterGui)",
+		tExpHtml = "🌐 Export HTML ค้นหาได้ (ทั้งเกม)", tPresetSave = "💾 เซฟคำค้นหานี้เป็น preset", tPresetOpen = "📂 เปิด preset คำค้นหา",
+		tAuto = "🔔 เช็คอัปเดต script ตอนเข้าเกม (เปิด/ปิด)",
+		attrTitle = "Attribute + Tag", connTitle = "Connections", gcTitle = "ผลค้นใน memory", hiddenTitle = "Hidden property", reqTitle = "require map",
+		noGetconn = "executor นี้ไม่มี getconnections", noGetgc = "executor นี้ไม่มี getgc", needOne = "เลือกชิ้นหนึ่งก่อน", noSignals = "ชนิดนี้ยังไม่มี event ที่ดูได้",
+		uiDone = "Export UI แล้ว %d ไฟล์", presetSaved = "เซฟ preset แล้ว", presetHave = "มี preset นี้อยู่แล้ว", presetNone = "ยังไม่มี preset", presetTitle = "Preset คำค้นหา",
+		autoOn = "เปิดเช็คอัปเดตตอนเข้าเกมแล้ว (ต้องมี snapshot)", autoOff = "ปิดเช็คอัปเดตตอนเข้าเกมแล้ว",
+		autoResult = "อัปเดต script: เปลี่ยน %d / ใหม่ %d / หาย %d (ดูละเอียดที่ Tools > เทียบ source)",
+		tInspEnv = "🔬 Inspect ค่าใน script ที่เลือก (env / module)", tInspConn = "🔬 Inspect function ที่ผูกกับ event ที่เลือก", tInspMeta = "🧬 Inspect metatable ของชิ้นที่เลือก",
+		tSpawn = "🛰 Spawn log (เกมสร้าง/ลบอะไร) เปิด/ปิด", tStats = "📊 สถิติเกม (instance ต่อ class + memory)", tHooks = "🪝 Hook ที่เปิดอยู่ (%d) / ปิดทั้งหมด", tTimeline = "📈 Timeline ของ Watch",
+		back = "ย้อน", hookBtn = "Hook log", hookOffBtn = "ปิด hook ทั้งหมด", hookAsk = "ปิด hook %d ตัว?\n%s", hookNone = "ยังไม่มี hook", hookHave = "function นี้ hook อยู่แล้ว",
+		hookOn = "hook แล้ว: %s (ดูผลใน Watch log)", hookOff = "ปิด hook %d ตัวแล้ว", hookFail = "hook ไม่ได้ (executor ไม่รองรับ หรือ function นี้ถูกป้องกัน)", noHook = "executor นี้ไม่มี hookfunction",
+		inspSel = "เลือกใน Explorer แล้ว", inspEmpty = "(ว่าง)", modNotLoaded = "ModuleScript นี้ยังไม่ถูกโหลด จะไม่ require ให้", noGetsenv = "executor นี้ไม่มี getsenv", noEnv = "อ่าน env ไม่ได้ (script ไม่ได้รันอยู่?)",
+		noMeta = "อ่าน metatable ไม่ได้", spawnOn = "เปิด Spawn log แล้ว (ดูที่ Watch log, ใช้คำในช่องค้นหากรองได้)", spawnOff = "ปิด Spawn log แล้ว", statsTitle = "สถิติเกม",
+		tlNone = "ยังไม่มี Watch ให้ดู", tlTitle = "Timeline ของ Watch",
+		catScript = "📜 Script", catRemote = "📡 Remote / Event / Hook", catMemory = "🧠 ค่าใน memory / ของที่ซ่อน", catWatch = "👁 Watch / Log", catCompare = "⚖ เทียบ / Snapshot", catExport = "📤 Export", catGeneral = "⚙ ทั่วไป",
+		menuSearch = "🔎 ค้นเมนู (ใช้คำจากช่องค้นหา)", menuNone = "ไม่เจอเมนูที่ตรงกับคำนี้",
+		tNil = "🕳 Nil instances (ของที่ซ่อนนอก DataModel)", tCb = "📞 Callback ของ Remote/BindableFunction ที่เลือก", tScanNew = "🎯 Scan ใหม่ (ค่าจากช่องค้นหา)", tScanNext = "🎯 Scan ต่อ (เปลี่ยน/เพิ่ม/ลด/เท่ากับ)", tScanShow = "🎯 ดูผล Scan (%d)",
+		tHookCalls = "🪝 call ที่ hook ไว้ (เจาะดูได้)", tErrLog = "🐞 Error log ของ MiNiDex (%d)", tHistBack = "⏪ ย้อนกลับ (ชิ้นที่เลือกก่อนหน้า)", tHistFwd = "⏩ ไปข้างหน้า", tHistList = "🕘 ประวัติการเลือก",
+		tCopyFmt = "📋 Copy path หลายรูปแบบ", tFilter = "🧰 Filter ด่วน (Scripts/Remotes/UI...)", tFreeze = "🧊 Freeze property ที่ Watch อยู่",
+		noNil = "executor นี้ไม่มี getnilinstances", nilNone = "ไม่มี nil instance", nilTitle = "Nil instances (%d)", noCb = "executor นี้ไม่มี getcallbackvalue", cbNone = "ไม่มี callback (เลือก RemoteFunction/BindableFunction ที่ตั้ง callback ไว้)",
+		scanDone = "Scan: เหลือ %d ตำแหน่ง", scanNeedFirst = "ยังไม่ได้ Scan ใหม่", scanNone = "ไม่มีผล Scan", scanTitle = "ผล Scan (%d)", scanPick = "Scan ต่อด้วย...",
+		scanEq = "ค่าเท่ากับในช่องค้นหา", scanChanged = "ค่าเปลี่ยนไปแล้ว", scanSame = "ค่ายังเหมือนเดิม", scanInc = "ค่าเพิ่มขึ้น", scanDec = "ค่าลดลง",
+		hookCallsTitle = "call ที่ hook ไว้", errNone = "ยังไม่มี error จาก MiNiDex", errTitle = "Error log (%d)", histEnd = "ไม่มีให้ไปต่อ", histTitle = "ประวัติการเลือก", fmtTitle = "Copy path แบบ...",
+		filterTitle = "Filter ด่วน", filterClear = "ล้าง filter", freezeNone = "ยังไม่มีอะไร Watch อยู่ (กด Watch ที่ property ก่อน)", freezeTitle = "Freeze ตัวไหน", freezeOn = "Freeze แล้ว (เกมเปลี่ยนจะถูกตั้งกลับ)", freezeOff = "เลิก Freeze แล้ว",
+		diffBtn = "Diff", snapTaken = "ถ่ายสถานะ table แล้ว กด Diff อีกครั้งเพื่อเทียบ", noDiffChange = "ไม่มีอะไรเปลี่ยน", batchDone = "ใส่ค่าให้ %d ชิ้น", expEst = "ประมาณ %d instance", expCancelled = "ยกเลิกแล้ว (สำเร็จก่อนหน้านี้ %d ไฟล์)", scriptBusy = "กำลังดึง script %d/%d", scriptDone = "ดึงเสร็จ: สำเร็จ %d / ล้มเหลว %d (ดู scripts/_report.txt)",
 		needTwo = "เลือก 2 ชิ้นก่อน (กดค้าง หรือ Ctrl+คลิก)", cmpTitle = "เทียบ 2 ชิ้น", diffTitle = "ต่างจาก Snapshot", snapDone = "ถ่าย Snapshot แล้ว %d ชิ้น",
 		snapBusy = "กำลังถ่าย Snapshot...", noSnap = "ยังไม่มี Snapshot (ถ่ายก่อน)", kidsOn = "เริ่มดู children ของ %s", kidsOff = "เลิกดู children ของ %s",
 		hlOn = "Highlight %d ชิ้น", hlOff = "เลิก Highlight แล้ว", noResults = "ยังไม่มีผลค้นหา (ค้นหาใน Explorer ก่อน)", bmAdded = "เพิ่ม Bookmark แล้ว",
@@ -132,7 +180,7 @@ local TXT = {
 		export = "Export", expNames = "Tree (names)", expProps = "Tree + properties",
 		expDone = "Tree copied", expCopy = "Copy", expClose = "Close",
 		expSaved = "Saved file: %s", expNoFs = "Can't write file, used clipboard",
-		expLua = "Lua script", expAll = "Everything (whole game, a folder per service)", expAllDone = "Exported %d/%d files in %d folders (one per service)", expBusy = "Exporting %d", expFail = "Export failed",
+		expLua = "Lua script", expAllFlat = "Everything (3 plain files)", expAll = "Everything (folders like the game)", expAllDone = "Exported %d/%d files in %d folders (one per service)", expBusy = "Exporting %d (tap to cancel)", expFail = "Export failed",
 		undo = "Undo", undone = "Restored", nothingUndo = "Nothing to undo",
 		selectedN = "%d items", confirmDelN = "Delete %d selected items?",
 		attrs = "Attributes", addAttr = "Add Attr", attrName = "Name", attrValue = "Value", save = "Save",
@@ -149,7 +197,34 @@ local TXT = {
 		tGrep = "🔎 Search text in every script source (uses the search box)", tRefs = "📡 Which script uses which remote", tSSnap = "📸 Snapshot every script source (to file)",
 		tSDiff = "🔍 Diff sources against the last snapshot", tAssets = "🎨 Collect every asset ID in the game",
 		grepNeed = "Type something in the search box above first", grepTitle = "Script search results", refTitle = "Scripts <-> remotes", sdiffTitle = "Changed scripts",
-		snapSaved = "Snapshot of %d scripts saved: %s", diffNoSnap = "No snapshot yet, take one first", assetTitle = "Asset IDs in the game", scriptBusy = "Dumping script %d/%d", scriptDone = "Done: %d ok / %d failed (see scripts/_report.txt)",
+		snapSaved = "Snapshot of %d scripts saved: %s", diffNoSnap = "No snapshot yet, take one first", assetTitle = "Asset IDs in the game",
+		tAttr = "🏷 All Attributes + Tags in the game", tConn = "🔌 Connections of the selected event/remote", tGc = "🧠 Search memory values (getgc, uses the search box)",
+		tHidden = "👁 Hidden properties of the selected item", tReq = "🧩 require map (who uses which module)", tExpUI = "📤 Export UI only (PlayerGui+StarterGui)",
+		tExpHtml = "🌐 Export searchable HTML (whole game)", tPresetSave = "💾 Save this search as a preset", tPresetOpen = "📂 Open search presets",
+		tAuto = "🔔 Check script updates on join (toggle)",
+		attrTitle = "Attributes + Tags", connTitle = "Connections", gcTitle = "Memory search results", hiddenTitle = "Hidden properties", reqTitle = "require map",
+		noGetconn = "This executor has no getconnections", noGetgc = "This executor has no getgc", needOne = "Select an item first", noSignals = "No viewable events for this class yet",
+		uiDone = "UI export done, %d files", presetSaved = "Preset saved", presetHave = "Preset already exists", presetNone = "No presets yet", presetTitle = "Search presets",
+		autoOn = "Update check on join is ON (needs a snapshot)", autoOff = "Update check on join is OFF",
+		autoResult = "Script updates: %d changed / %d new / %d gone (details: Tools > Diff sources)",
+		tInspEnv = "🔬 Inspect live values of the selected script (env / module)", tInspConn = "🔬 Inspect functions connected to the selected event", tInspMeta = "🧬 Inspect metatable of the selected item",
+		tSpawn = "🛰 Spawn log (what the game creates/removes) toggle", tStats = "📊 Game stats (instances per class + memory)", tHooks = "🪝 Active hooks (%d) / remove all", tTimeline = "📈 Watch timeline",
+		back = "Back", hookBtn = "Hook log", hookOffBtn = "Remove all hooks", hookAsk = "Remove %d hooks?\n%s", hookNone = "No hooks yet", hookHave = "This function is already hooked",
+		hookOn = "Hooked: %s (see Watch log)", hookOff = "Removed %d hooks", hookFail = "Cannot hook (executor unsupported or the function is protected)", noHook = "This executor has no hookfunction",
+		inspSel = "Selected in Explorer", inspEmpty = "(empty)", modNotLoaded = "This ModuleScript is not loaded, will not require it", noGetsenv = "This executor has no getsenv", noEnv = "Cannot read env (script not running?)",
+		noMeta = "Cannot read the metatable", spawnOn = "Spawn log ON (see the Watch log; the search box text filters it)", spawnOff = "Spawn log OFF", statsTitle = "Game stats",
+		tlNone = "No watches to show", tlTitle = "Watch timeline",
+		catScript = "📜 Script", catRemote = "📡 Remote / Event / Hook", catMemory = "🧠 Memory values / hidden stuff", catWatch = "👁 Watch / Log", catCompare = "⚖ Compare / Snapshot", catExport = "📤 Export", catGeneral = "⚙ General",
+		menuSearch = "🔎 Search menu (uses the search box text)", menuNone = "No menu item matches that text",
+		tNil = "🕳 Nil instances (hidden outside the DataModel)", tCb = "📞 Callback of the selected Remote/BindableFunction", tScanNew = "🎯 New scan (value from the search box)", tScanNext = "🎯 Next scan (changed/up/down/equals)", tScanShow = "🎯 Scan results (%d)",
+		tHookCalls = "🪝 Hooked calls (drill-down)", tErrLog = "🐞 MiNiDex error log (%d)", tHistBack = "⏪ Back (previous selection)", tHistFwd = "⏩ Forward", tHistList = "🕘 Selection history",
+		tCopyFmt = "📋 Copy path in other formats", tFilter = "🧰 Quick filter (Scripts/Remotes/UI...)", tFreeze = "🧊 Freeze a watched property",
+		noNil = "This executor has no getnilinstances", nilNone = "No nil instances", nilTitle = "Nil instances (%d)", noCb = "This executor has no getcallbackvalue", cbNone = "No callback (select a RemoteFunction/BindableFunction that has one)",
+		scanDone = "Scan: %d locations left", scanNeedFirst = "Run a new scan first", scanNone = "No scan results", scanTitle = "Scan results (%d)", scanPick = "Next scan with...",
+		scanEq = "Value equals the search box", scanChanged = "Value changed", scanSame = "Value unchanged", scanInc = "Value went up", scanDec = "Value went down",
+		hookCallsTitle = "Hooked calls", errNone = "No MiNiDex errors yet", errTitle = "Error log (%d)", histEnd = "Nothing further", histTitle = "Selection history", fmtTitle = "Copy path as...",
+		filterTitle = "Quick filter", filterClear = "Clear filter", freezeNone = "Nothing is being watched (Watch a property first)", freezeTitle = "Freeze which one", freezeOn = "Frozen (game changes will be reverted)", freezeOff = "Unfrozen",
+		diffBtn = "Diff", snapTaken = "Table snapshot taken, press Diff again to compare", noDiffChange = "Nothing changed", batchDone = "Applied to %d items", expEst = "About %d instances", expCancelled = "Cancelled (%d files were already saved)", scriptBusy = "Dumping script %d/%d", scriptDone = "Done: %d ok / %d failed (see scripts/_report.txt)",
 		needTwo = "Select 2 items first (long-press or Ctrl+click)", cmpTitle = "Compare 2 items", diffTitle = "Changes since Snapshot", snapDone = "Snapshot taken: %d items",
 		snapBusy = "Taking snapshot...", noSnap = "No snapshot yet (take one first)", kidsOn = "Watching children of %s", kidsOff = "Stopped watching children of %s",
 		hlOn = "Highlighting %d items", hlOff = "Highlight off", noResults = "No search results yet (search in Explorer first)", bmAdded = "Bookmark added",
@@ -237,8 +312,8 @@ local function selRemove(inst)
 	end
 end
 local function selClear() selSet, selOrder = {}, {} end
-local pickEnabled = true       -- โหมดแตะเลือกในเกม
-local wholeModel = false       -- เลือกทั้ง Model
+local pickEnabled = genv.X2ZU_SET.pick ~= "0"       -- โหมดแตะเลือกในเกม
+local wholeModel = genv.X2ZU_SET.model == "1"       -- เลือกทั้ง Model
 local expanded = {}            -- instance ที่กางอยู่ในต้นไม้
 local sortCache = setmetatable({}, {__mode = "k"}) -- cache ลูกที่เรียงแล้ว
 local flat, flatIndex = {}, {} -- รายการแถวของต้นไม้ (แบนแล้ว)
@@ -356,11 +431,11 @@ local function pill(parent, w, order, key, init, onChange)
 	end)
 	return b
 end
-pill(headRight, 50, 1, "pick", true, function(v) pickEnabled = v end)
-pill(headRight, 46, 2, "model", false, function(v) wholeModel = v end)
+pill(headRight, 50, 1, "pick", pickEnabled, function(v) pickEnabled = v genv.X2ZU_SET_SAVE("pick", v and "1" or "0") end)
+pill(headRight, 46, 2, "model", wholeModel, function(v) wholeModel = v genv.X2ZU_SET_SAVE("model", v and "1" or "0") end)
 -- โหมดแตะเลือก UI: เปิด = แตะจอแล้วเลือก GuiObject ที่อยู่ตรงนั้น (ปิดการเลือกของ 3D ชั่วคราว) / UI tap-pick mode: taps select the GuiObject under the finger (3D pick is paused)
-genv.X2ZU_UIPICK = false
-pill(headRight, 30, 3, "tapUi", false, function(v) genv.X2ZU_UIPICK = v end)
+genv.X2ZU_UIPICK = genv.X2ZU_SET.tapui == "1"
+pill(headRight, 30, 3, "tapUi", genv.X2ZU_UIPICK, function(v) genv.X2ZU_UIPICK = v genv.X2ZU_SET_SAVE("tapui", v and "1" or "0") end)
 local langBtn = pill(headRight, 26, 4, nil, true, nil)
 langBtn.Text = LANG
 local hideBtn = pill(headRight, 22, 5, nil, false, nil)
@@ -825,6 +900,15 @@ end
 local function applyEdit(item, v)
 	local ok = pcall(function() item.inst[item.def[1]] = v end)
 	if not ok then toast(T("editFail")) end
+	-- เลือกหลายชิ้นอยู่ = ใส่ค่าเดียวกันให้ทุกชิ้นที่เลือก (ชิ้นที่ไม่มี property นี้ข้ามเอง)
+	-- several items selected = write the same value to all of them (items without this property are skipped)
+	if ok and #selOrder > 1 and selSet[item.inst] then
+		local n = 1
+		for _, other in ipairs(selOrder) do
+			if other ~= item.inst and pcall(function() other[item.def[1]] = v end) then n = n + 1 end
+		end
+		if n > 1 then toast(string.format(T("batchDone"), n)) end
+	end
 	if item.def[1] == "Name" then
 		treeList:Invalidate()
 		updateHeader()
@@ -916,6 +1000,13 @@ local root = mk("TextButton", {Size = UDim2.new(1, -6, 0, PROP_ROW), BackgroundC
 		if item.kind == "attr" then
 			local okA = pcall(function() item.inst:SetAttribute(item.name, parseAttr(valBox.Text)) end)
 			if not okA then toast(T("editFail")) end
+			if okA and #selOrder > 1 and selSet[item.inst] then -- attribute ก็ใส่ให้ทุกชิ้นที่เลือก / attributes too
+				local n = 1
+				for _, other in ipairs(selOrder) do
+					if other ~= item.inst and pcall(function() other:SetAttribute(item.name, parseAttr(valBox.Text)) end) then n = n + 1 end
+				end
+				if n > 1 then toast(string.format(T("batchDone"), n)) end
+			end
 			refreshRowValue(row)
 			return
 		end
@@ -1496,6 +1587,7 @@ function setSelected(inst, doReveal, toProps)
 	selClear()
 	if inst then selAdd(inst) end
 	selected = inst
+	if inst and genv.X2ZU_HIST_PUSH then genv.X2ZU_HIST_PUSH(inst) end -- ประวัติการเลือก (ย้อน/ไปข้างหน้า) / selection history
 	box.Adornee = nil -- ล้างของเก่าก่อน (ถ้าตั้งใหม่ไม่ได้ เช่น GuiObject กรอบ 3D จะได้ไม่ค้างที่ชิ้นเดิม) / clear first so a stale box does not stay on the old item
 	pcall(function() box.Adornee = inst end) -- ชิ้นที่ไม่มีตำแหน่ง (เช่น Folder) จะไม่มีกรอบ
 	if inst then
@@ -2082,6 +2174,11 @@ local progFill = mk("Frame", {Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = C
 corner(progFill, 8)
 local progLabel = mk("TextLabel", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Font = FONT_B, TextSize = 11,
 	TextColor3 = Color3.new(1, 1, 1), Text = "", ZIndex = 31}, progFrame)
+-- แตะแถบความคืบหน้า = ยกเลิก export / tap the progress bar to cancel the export
+genv.X2ZU_CANCEL = false
+progFrame.InputBegan:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then genv.X2ZU_CANCEL = true end
+end)
 
 local showExport
 local showExportAll
@@ -2091,35 +2188,52 @@ local function exportPicker()
 		{label = T("expNames"), value = "names"},
 		{label = T("expProps"), value = "props"},
 		{label = T("expLua"), value = "script"},
+		{label = T("expAllFlat"), value = "allflat"},
 		{label = T("expAll"), value = "all"},
 	}, nil, function(opt)
-		if opt.value == "all" then showExportAll() else showExport(opt.value) end
+		if opt.value == "all" then showExportAll(false)
+		elseif opt.value == "allflat" then showExportAll(true)
+		else showExport(opt.value) end
 	end)
 end
 
 -- Export ทุกอย่าง: ทั้ง game (ไม่สนว่าเลือกอะไรอยู่) ครบ names + props + script ทีเดียว เก็บลง MiniDex/<PlaceId>/
 -- Export everything: whole game (ignores selection), all 3 formats in one go, saved to MiniDex/<PlaceId>/
-showExportAll = function()
+showExportAll = function(flat)
 	if exporting then return end
 	exporting = true
+	genv.X2ZU_CANCEL = false
 	progFrame.Visible = true
 	progFill.Size = UDim2.new(0, 0, 1, 0)
 	progLabel.Text = string.format(T("expBusy"), 0)
 	tween(progFill, 0.6, {Size = UDim2.new(0.9, 0, 1, 0)})
-	local function progress(n) progLabel.Text = string.format(T("expBusy"), n) end
+	local function progress(n)
+		if genv.X2ZU_CANCEL then error("export cancelled") end
+		progLabel.Text = string.format(T("expBusy"), n)
+	end
 	-- แยกโฟลเดอร์ตาม service ในเกม: MiniDex/<PlaceId>/Workspace/, ReplicatedStorage/, ... แต่ละโฟลเดอร์มี 3 ไฟล์ (names / props / script)
 	-- one folder per service in the game: MiniDex/<PlaceId>/Workspace/, ReplicatedStorage/, ... each holding 3 files (names / props / script)
+	-- flat = true: ทั้งเกมรวมเป็น 3 ไฟล์ตรงๆ ใน MiniDex/<PlaceId>_<ชื่อ>/ / whole game as 3 plain files in the place folder
+	-- flat = false: แยกโฟลเดอร์ตาม service / one folder per service
 	local services = {}
-	pcall(function()
-		for _, svc in ipairs(game:GetChildren()) do
-			if #svc:GetChildren() > 0 then services[#services + 1] = svc end -- service ที่ว่างเปล่าข้าม / empty services skipped
-		end
-	end)
+	if flat then
+		services[1] = game
+	else
+		pcall(function()
+			for _, svc in ipairs(game:GetChildren()) do
+				if #svc:GetChildren() > 0 then services[#services + 1] = svc end -- service ที่ว่างเปล่าข้าม / empty services skipped
+			end
+		end)
+	end
 	task.spawn(function()
 		local saved, total, folders = 0, 0, 0
+		local est = 0
+		pcall(function() for _, r in ipairs(services) do est = est + #r:GetDescendants() end end)
+		toast(string.format(T("expEst"), est))
 		for _, svc in ipairs(services) do
+			if genv.X2ZU_CANCEL then break end
 			local roots = {svc}
-			local sub = tostring(svc.Name):gsub("[^%w_%-%.]", "_")
+			local sub = (not flat) and tostring(svc.Name):gsub("[^%w_%-%.]", "_") or nil
 			local any = false
 			for _, mode in ipairs({"names", "props", "script"}) do
 				total = total + 1
@@ -2130,7 +2244,7 @@ showExportAll = function()
 				if ok and type(text) == "string" and text ~= "" then
 					if saveExport(mode, text, roots, sub) then saved = saved + 1 any = true end
 				else
-					warn("MiNiDex export all (" .. sub .. "/" .. mode .. "): " .. tostring(text))
+					warn("MiNiDex export all (" .. tostring(sub or "game") .. "/" .. mode .. "): " .. tostring(text))
 				end
 				task.wait() -- ไม่ให้เกมค้าง / keep the game responsive
 			end
@@ -2138,7 +2252,8 @@ showExportAll = function()
 		end
 		exporting = false
 		progFrame.Visible = false
-		if saved == 0 and type(writefile) ~= "function" then toast(T("expNoFs"))
+		if genv.X2ZU_CANCEL then toast(string.format(T("expCancelled"), saved))
+		elseif saved == 0 and type(writefile) ~= "function" then toast(T("expNoFs"))
 		else toast(saved > 0 and string.format(T("expAllDone"), saved, total, folders) or T("expFail")) end
 	end)
 end
@@ -2165,11 +2280,15 @@ showExport = function(mode)
 	end
 
 	exporting = true
+	genv.X2ZU_CANCEL = false
 	progFrame.Visible = true
 	progFill.Size = UDim2.new(0, 0, 1, 0)
 	progLabel.Text = string.format(T("expBusy"), 0)
 	tween(progFill, 0.6, {Size = UDim2.new(0.9, 0, 1, 0)})
-	local function progress(n) progLabel.Text = string.format(T("expBusy"), n) end
+	local function progress(n)
+		if genv.X2ZU_CANCEL then error("export cancelled") end
+		progLabel.Text = string.format(T("expBusy"), n)
+	end
 	local roots = exportRoots() -- จดรายการตอนกด กันเลือกเปลี่ยนระหว่าง export / snapshot now, selection may change while exporting
 	task.spawn(function()
 		local ok, text, err = pcall(function()
@@ -2490,6 +2609,7 @@ end
 langBtn.Activated:Connect(function()
 	LANG = (LANG == "TH") and "EN" or "TH"
 	genv.X2ZU_LANG = LANG
+	genv.X2ZU_SET_SAVE("lang", LANG)
 	applyLang()
 end)
 
@@ -2571,6 +2691,7 @@ end)()
 		return n
 	end
 
+	genv.X2ZU_WATCH_HIST = function() return watches end -- ให้ Tools > Timeline อ่าน / lets Tools > Timeline read the watches
 	local function stopAll()
 		for _, byInst in pairs(watches) do
 			for _, w in pairs(byInst) do pcall(function() w.conn:Disconnect() end) end
@@ -2590,22 +2711,42 @@ end)()
 	local function startWatch(inst, prop)
 		local ok, cur = pcall(function() return inst[prop] end)
 		if not ok then return false end
-		local w = {last = fmt(cur), n = 0, t0 = os.clock()}
+		local w = {last = fmt(cur), n = 0, t0 = os.clock(), start = os.clock(), hist = {}}
 		local okC, conn = pcall(function()
 			return inst:GetPropertyChangedSignal(prop):Connect(function()
 				local okV, v = pcall(function() return inst[prop] end)
 				if not okV then return end
+				if w.frozen then -- Freeze: ถ้าเกมเปลี่ยนค่า ตั้งกลับให้ / Freeze: put the value back if the game changed it
+					if v ~= w.freezeVal then
+						pcall(function() inst[prop] = w.freezeVal end)
+						if w.n < WATCH_MAX_RATE then addLog(inst.Name .. "." .. prop .. ":  frozen, reverted " .. fmt(v) .. " -> " .. fmt(w.freezeVal)) end
+						w.n = w.n + 1
+					end
+					return
+				end
 				local now = os.clock()
 				if now - w.t0 >= 1 then w.t0, w.n = now, 0 end
 				w.n = w.n + 1
 				local new = fmt(v)
 				if new == w.last then return end
 				if w.n <= WATCH_MAX_RATE then
-					addLog(inst.Name .. "." .. prop .. ":  " .. w.last .. "  ->  " .. new)
+					-- ใครเปลี่ยน: ถ้าเปลี่ยนจาก script ฝั่งเรา (event ยิงทันที) จะเห็นใน traceback / who changed it: visible in the traceback only if a client script changed it synchronously
+					local by = {}
+					local okTb, tb = pcall(debug.traceback)
+					if okTb and type(tb) == "string" then
+						for line in tb:gmatch("[^\n]+") do
+							if not line:find("MiNiDex", 1, true) and not line:find("[C]", 1, true) and not line:find("stack traceback", 1, true) and #by < 3 then
+								by[#by + 1] = line:gsub("^%s+", "")
+							end
+						end
+					end
+					addLog(inst.Name .. "." .. prop .. ":  " .. w.last .. "  ->  " .. new
+						.. (#by > 0 and ("   | by: " .. table.concat(by, " <- ")) or "   | by: (server / no client stack)"))
 				elseif w.n == WATCH_MAX_RATE + 1 then
 					addLog(inst.Name .. "." .. prop .. ":  (>" .. WATCH_MAX_RATE .. "/s, skipping)")
 				end
 				w.last = new
+				if #w.hist < 500 then w.hist[#w.hist + 1] = {t = now, v = new} end -- ให้ Timeline ใช้ / feeds the Timeline view
 			end)
 		end)
 		if not okC then return false end
@@ -3078,14 +3219,16 @@ end)()
 		for _, b in ipairs(bookmarks) do
 			if table.concat(b.chain, "\0") == key then toast(T("bmExists")) return end
 		end
-		bookmarks[#bookmarks + 1] = {chain = chain}
+		local nm = searchBox.Text or "" -- มีคำในช่องค้นหา = ใช้เป็นชื่อ bookmark / text in the search box becomes the bookmark name
+		bookmarks[#bookmarks + 1] = {chain = chain, name = (nm ~= "") and nm or nil}
 		saveBookmarks()
 		toast(T("bmAdded"))
 	end
 	local function doBmOpen()
 		if #bookmarks == 0 then toast(string.format(T("tBmOpen"), 0)) return end
 		local opts = {}
-		for i, b in ipairs(bookmarks) do opts[i] = {label = bmLabel(b.chain), value = i} end
+		for i, b in ipairs(bookmarks) do opts[i] = {label = (b.name and ("[" .. b.name .. "] ") or "") .. bmLabel(b.chain), value = i} end
+		table.sort(opts, function(a, b) return a.label < b.label end) -- เรียงตามชื่อ = จัดกลุ่มด้วยชื่อ [กลุ่ม] ได้ / sorted by label, so [group] names cluster
 		openPicker(string.format(T("tBmOpen"), #bookmarks), opts, nil, function(opt)
 			local inst = resolve(bookmarks[opt.value].chain)
 			if inst then setSelected(inst, true, true) else toast(T("bmMissing")) end
@@ -3609,30 +3752,1051 @@ end)()
 		end)
 	end
 
+	-- ---------- ดูลึก: Attribute/Tag, connections, getgc, hidden props, require map ----------
+	-- ทุกอย่างอ่านอย่างเดียว ไม่แก้อะไรในเกม (ยกเว้นไม่มี) / everything here is read-only, nothing in the game is modified
+	local RESULT_MAX = 120
+
+	-- (A) Attribute / Tag ทั้งเกม: เกมสมัยใหม่เก็บ config (ค่า drop, ราคา ฯลฯ) ไว้ตรงนี้เยอะ
+	-- (A) every Attribute and Tag in the game: modern games keep a lot of config (drop rates, prices...) here
+	local function doAttrTags()
+		async(function()
+			local attrs, tags = {}, {}
+			local descendants = {}
+			pcall(function() descendants = game:GetDescendants() end)
+			for i, d in ipairs(descendants) do
+				local okA, a = pcall(function() return d:GetAttributes() end)
+				if okA and type(a) == "table" then
+					for k, v in pairs(a) do
+						local e = attrs[k]
+						if not e then e = {n = 0, vals = {}, nvals = 0, paths = {}} attrs[k] = e end
+						e.n = e.n + 1
+						local bv = brief(v)
+						if not e.vals[bv] and e.nvals < 5 then e.vals[bv] = true e.nvals = e.nvals + 1 end
+						if #e.paths < 3 then e.paths[#e.paths + 1] = safeName(d) end
+					end
+				end
+				if CollectionService then
+					local okT, t = pcall(function() return CollectionService:GetTags(d) end)
+					if okT and type(t) == "table" then
+						for _, tg in ipairs(t) do
+							local e = tags[tg]
+							if not e then e = {n = 0, paths = {}} tags[tg] = e end
+							e.n = e.n + 1
+							if #e.paths < 3 then e.paths[#e.paths + 1] = safeName(d) end
+						end
+					end
+				end
+				if i % 1500 == 0 then task.wait() end
+			end
+			local function sortedNames(t)
+				local out = {}
+				for k in pairs(t) do out[#out + 1] = k end
+				table.sort(out, function(a, b) if t[a].n ~= t[b].n then return t[a].n > t[b].n end return tostring(a) < tostring(b) end)
+				return out
+			end
+			local out = {}
+			local an = sortedNames(attrs)
+			out[#out + 1] = "== ATTRIBUTES (" .. #an .. " names) =="
+			for _, k in ipairs(an) do
+				local e = attrs[k]
+				local vals = {}
+				for v in pairs(e.vals) do vals[#vals + 1] = v end
+				table.sort(vals)
+				out[#out + 1] = string.format("%s  x%d   values: %s", k, e.n, table.concat(vals, ", "))
+				out[#out + 1] = "    " .. table.concat(e.paths, "  |  ")
+			end
+			local tn = sortedNames(tags)
+			out[#out + 1] = ""
+			out[#out + 1] = "== TAGS (" .. #tn .. " tags) =="
+			for _, k in ipairs(tn) do
+				out[#out + 1] = string.format("%s  x%d", k, tags[k].n)
+				out[#out + 1] = "    " .. table.concat(tags[k].paths, "  |  ")
+			end
+			scriptBusy = false
+			openTextViewer(T("attrTitle"), table.concat(out, "\n"), "attrs_tags")
+		end)
+	end
+
+	-- (B) connections: ใครผูก function อะไรกับ event/remote ที่เลือก แล้วมาจาก script ไหน
+	-- (B) connections: which functions are connected to the selected event/remote, and from which script
+	local SIGNALS_BY_CLASS = {
+		RemoteEvent = {"OnClientEvent"}, UnreliableRemoteEvent = {"OnClientEvent"}, BindableEvent = {"Event"},
+		ProximityPrompt = {"Triggered", "PromptButtonHoldBegan", "PromptButtonHoldEnded"}, ClickDetector = {"MouseClick", "RightMouseClick"},
+		TextButton = {"Activated", "MouseButton1Click", "MouseButton1Down"}, ImageButton = {"Activated", "MouseButton1Click", "MouseButton1Down"},
+		Humanoid = {"Died", "HealthChanged", "Touched"}, BasePart = {"Touched"}, Tool = {"Activated", "Equipped", "Unequipped"},
+		TextBox = {"FocusLost", "Focused"}, Sound = {"Ended", "Played"},
+	}
+	local function doConnections()
+		if type(getconnections) ~= "function" then toast(T("noGetconn")) return end
+		local inst = selected
+		if not inst then toast(T("needOne")) return end
+		local names = {}
+		for cls, list in pairs(SIGNALS_BY_CLASS) do
+			if inst:IsA(cls) then for _, n in ipairs(list) do names[#names + 1] = n end end
+		end
+		if #names == 0 then toast(T("noSignals")) return end
+		table.sort(names)
+		local out = {"-- " .. safeName(inst) .. "  [" .. inst.ClassName .. "]", ""}
+		local seenName = {}
+		for _, sigName in ipairs(names) do
+			if not seenName[sigName] then
+				seenName[sigName] = true
+				local okS, sig = pcall(function() return inst[sigName] end)
+				local okC, conns = false, nil
+				if okS then okC, conns = pcall(getconnections, sig) end
+				if okC and type(conns) == "table" then
+					out[#out + 1] = sigName .. "  (" .. #conns .. " connections)"
+					for i, c in ipairs(conns) do
+						local f
+						pcall(function() f = c.Function end)
+						local line = string.format("  [%d] enabled=%s", i, tostring((function() local ok, e = pcall(function() return c.Enabled end) return ok and e end)()))
+						if type(f) == "function" then
+							local okL, ln = pcall(debug.info, f, "l")
+							local okSrc, scr = pcall(function() local e = getfenv(f) return e and e.script end)
+							line = line .. "  line=" .. tostring(okL and ln or "?")
+							if okSrc and typeof(scr) == "Instance" then line = line .. "  script=" .. safeName(scr) end
+							out[#out + 1] = line
+							local okD, det = pcall(funcDetail, f)
+							if okD and det ~= "" then out[#out + 1] = "        " .. det end
+						else
+							out[#out + 1] = line .. "  (not a Lua function, engine-side)"
+						end
+					end
+					out[#out + 1] = ""
+				end
+			end
+		end
+		openTextViewer(T("connTitle"), table.concat(out, "\n"), "connections_" .. fileSafe(inst.Name))
+	end
+
+	-- (C) ค้นค่าใน memory ด้วย getgc: ค่าตัวเลขหรือข้อความจากช่องค้นหา -> table/key ที่เก็บค่านั้น
+	-- (C) value search through getgc: number/text from the search box -> the tables/keys holding that value
+	local function doGcSearch()
+		if type(getgc) ~= "function" then toast(T("noGetgc")) return end
+		local q = searchBox.Text or ""
+		if q == "" then toast(T("grepNeed")) return end
+		local qn = tonumber(q)
+		async(function()
+			local okG, objs = pcall(getgc, true)
+			if not okG or type(objs) ~= "table" then scriptBusy = false toast(T("expFail")) return end
+			local out, hits = {}, 0
+			for i, o in ipairs(objs) do
+				if type(o) == "table" then
+					pcall(function()
+						for k, v in pairs(o) do
+							local match = false
+							if qn and type(v) == "number" then match = math.abs(v - qn) < 1e-6
+							elseif not qn and type(v) == "string" then match = v:lower():find(q:lower(), 1, true) ~= nil end
+							if match then
+								hits = hits + 1
+								if hits <= RESULT_MAX then
+									out[#out + 1] = string.format("%s  [%s] = %s", brief(o), tostring(k), brief(v))
+								end
+								break -- หนึ่ง table แสดงแค่รายการแรก / one line per table
+							end
+						end
+					end)
+				elseif type(o) == "function" and not qn then
+					local okN, nm = pcall(debug.info, o, "n")
+					if okN and type(nm) == "string" and nm ~= "" and nm:lower() == q:lower() then
+						hits = hits + 1
+						if hits <= RESULT_MAX then out[#out + 1] = "function " .. nm .. "  " .. tostring((select(2, pcall(funcDetail, o)))) end
+					end
+				end
+				if i % 2000 == 0 then task.wait() end
+			end
+			local head = string.format("-- getgc search \"%s\": %d hits (%d objects scanned)", q, hits, #objs)
+			if hits > RESULT_MAX then head = head .. string.format("  [first %d shown]", RESULT_MAX) end
+			scriptBusy = false
+			openTextViewer(T("gcTitle"), head .. "\n\n" .. table.concat(out, "\n"), "gcsearch_" .. fileSafe(q))
+		end)
+	end
+
+	-- (D) property ที่ซ่อนอยู่ (ที่ Properties ปกติไม่โชว์) เท่าที่ executor อ่านได้ / hidden properties the executor can read
+	local HIDDEN_BY_CLASS = {
+		BasePart = {"NetworkOwnerV3"}, Player = {"SimulationRadius", "MaximumSimulationRadius"}, Humanoid = {"InternalBodyScale"},
+	}
+	local function doHidden()
+		local inst = selected
+		if not inst then toast(T("needOne")) return end
+		local out = {"-- " .. safeName(inst) .. "  [" .. inst.ClassName .. "]", ""}
+		if type(gethiddenproperty) ~= "function" then out[#out + 1] = "-- no gethiddenproperty in this executor" end
+		if type(isnetworkowner) == "function" and inst:IsA("BasePart") then
+			local ok, own = pcall(isnetworkowner, inst)
+			out[#out + 1] = "isnetworkowner (we control this part): " .. tostring(ok and own or "error")
+		end
+		local tried = 0
+		if type(gethiddenproperty) == "function" then
+			for cls, props in pairs(HIDDEN_BY_CLASS) do
+				if inst:IsA(cls) then
+					for _, p in ipairs(props) do
+						tried = tried + 1
+						local ok, v = pcall(gethiddenproperty, inst, p)
+						out[#out + 1] = p .. " = " .. (ok and brief(v) or ("(not readable: " .. tostring(v) .. ")"))
+					end
+				end
+			end
+		end
+		if tried == 0 and #out <= 3 then out[#out + 1] = "(no known hidden properties for this class)" end
+		openTextViewer(T("hiddenTitle"), table.concat(out, "\n"), "hidden_" .. fileSafe(inst.Name))
+	end
+
+	-- (E) require map: script ไหนเรียก require อะไร + module ไหนถูกใช้โดยใคร (ดูจาก source ที่ดึงมา)
+	-- (E) require map: which script requires what, and which module is used by whom (from the loaded sources)
+	local function doRequireMap()
+		if not needReader() then return end
+		async(function()
+			local list = loadAllSources()
+			local modules = {}
+			for _, s in ipairs(list) do
+				if s:IsA("ModuleScript") then
+					modules[s.Name] = modules[s.Name] or {}
+					table.insert(modules[s.Name], s)
+				end
+			end
+			local forward, usedBy = {}, {}
+			for _, s in ipairs(list) do
+				local src = srcCache[s]
+				if src then
+					local ln = 0
+					for line in (src .. "\n"):gmatch("(.-)\n") do
+						ln = ln + 1
+						for expr in line:gmatch("require%s*%((.-)%)") do
+							local target = expr:match('"([^"]+)"%s*$') or expr:match("([%w_]+)%s*$") or expr
+							forward[#forward + 1] = safeName(s) .. ":" .. ln .. "   require(" .. expr:sub(1, 80) .. ")"
+							if modules[target] then
+								usedBy[target] = usedBy[target] or {}
+								table.insert(usedBy[target], safeName(s))
+							end
+						end
+					end
+				end
+			end
+			local out = {string.format("-- %d require() calls found, %d ModuleScripts known", #forward, (function() local n = 0 for _ in pairs(modules) do n = n + 1 end return n end)()), "", "== USED BY =="}
+			local names = {}
+			for n in pairs(usedBy) do names[#names + 1] = n end
+			table.sort(names, function(a, b) return #usedBy[a] > #usedBy[b] end)
+			for _, n in ipairs(names) do
+				out[#out + 1] = n .. "  (" .. #usedBy[n] .. ")"
+				local seen = {}
+				for i, user in ipairs(usedBy[n]) do
+					if not seen[user] and i <= 15 then seen[user] = true out[#out + 1] = "    <- " .. user end
+				end
+			end
+			out[#out + 1] = ""
+			out[#out + 1] = "== ALL require() CALLS =="
+			for i, l in ipairs(forward) do
+				if i > 400 then out[#out + 1] = "... (+" .. (#forward - 400) .. " more)" break end
+				out[#out + 1] = l
+			end
+			scriptBusy = false
+			openTextViewer(T("reqTitle"), table.concat(out, "\n"), "requiremap")
+		end)
+	end
+
+	-- ---------- Export ชนิดเฉพาะ + HTML ----------
+	-- UI อย่างเดียว: PlayerGui + StarterGui ลงโฟลเดอร์ UI / UI only: PlayerGui + StarterGui into a UI folder
+	local function doExportUI()
+		async(function()
+			local roots = {}
+			pcall(function()
+				local lp = game:GetService("Players").LocalPlayer
+				local pg = lp and lp:FindFirstChildOfClass("PlayerGui")
+				if pg then roots[#roots + 1] = pg end
+				roots[#roots + 1] = game:GetService("StarterGui")
+			end)
+			if #roots == 0 then scriptBusy = false toast(T("expFail")) return end
+			local saved = 0
+			for _, mode in ipairs({"names", "props"}) do
+				local ok, text = pcall(buildTextTree, mode, function(n) toast(string.format(T("expBusy"), n)) end, roots)
+				if ok and type(text) == "string" and text ~= "" and saveExport(mode, text, roots, "UI") then saved = saved + 1 end
+				task.wait()
+			end
+			scriptBusy = false
+			toast(saved > 0 and string.format(T("uiDone"), saved) or T("expFail"))
+		end)
+	end
+
+	-- HTML ไฟล์เดียว ค้นหาได้ (เปิดในเบราว์เซอร์ที่เครื่อง) / one searchable HTML file (open it in a browser)
+	local function doExportHtml()
+		if type(writefile) ~= "function" then toast(T("expNoFs")) return end
+		async(function()
+			local roots = {game}
+			local ok, text = pcall(buildTextTree, "props", function(n) toast(string.format(T("expBusy"), n)) end, roots)
+			if not ok or type(text) ~= "string" or text == "" then scriptBusy = false toast(T("expFail")) return end
+			-- ฝังข้อความเป็น JS string / embed the text as a JS string
+			local js = text:gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\r", ""):gsub("\n", "\\n"):gsub("</", "<\\/")
+			local html = table.concat({
+				'<!doctype html><meta charset="utf-8"><title>MiNiDex ', tostring(game.PlaceId), '</title>',
+				'<style>body{background:#16181d;color:#e6e6e6;font:13px monospace;margin:12px}input{width:100%;padding:8px;font-size:15px;background:#222;color:#fff;border:1px solid #555}pre{white-space:pre-wrap}</style>',
+				'<input id=q placeholder="search (case-insensitive) ..."><div id=info></div><pre id=out></pre>',
+				'<script>const L="', js, '".split("\\n");const q=document.getElementById("q"),o=document.getElementById("out"),i=document.getElementById("info");',
+				'function r(){const t=q.value.toLowerCase();let m=[];for(const l of L){if(!t||l.toLowerCase().includes(t)){m.push(l);if(m.length>=3000)break}}',
+				'i.textContent=m.length+" / "+L.length+" lines";o.textContent=m.join("\\n")}q.oninput=r;r()</script>',
+			})
+			local dir = ensureDir()
+			local path = dir .. "/game_tree_" .. os.date("%Y%m%d_%H%M%S") .. ".html"
+			local okW = pcall(writefile, path, html)
+			scriptBusy = false
+			toast(okW and string.format(T("expSaved"), path) or T("expFail"))
+		end)
+	end
+
+	-- ---------- Preset คำค้นหา (เก็บรวมทุกเกมที่ MiniDex/presets.txt) ----------
+	local PRESET_FILE = EXPORT_DIR .. "/presets.txt"
+	local function readPresets()
+		local list = {}
+		if type(readfile) == "function" and type(isfile) == "function" then
+			local okF, has = pcall(isfile, PRESET_FILE)
+			if okF and has then
+				local okR, text = pcall(readfile, PRESET_FILE)
+				if okR and type(text) == "string" then
+					for line in (text .. "\n"):gmatch("(.-)\n") do
+						if line ~= "" then list[#list + 1] = line end
+					end
+				end
+			end
+		end
+		return list
+	end
+	local function doPresetSave()
+		local q = searchBox.Text or ""
+		if q == "" then toast(T("grepNeed")) return end
+		if type(writefile) ~= "function" then toast(T("expNoFs")) return end
+		local list = readPresets()
+		for _, p in ipairs(list) do if p == q then toast(T("presetHave")) return end end
+		list[#list + 1] = q
+		if type(makefolder) == "function" then pcall(makefolder, EXPORT_DIR) end
+		toast(pcall(writefile, PRESET_FILE, table.concat(list, "\n")) and T("presetSaved") or T("expFail"))
+	end
+	local function doPresetOpen()
+		local list = readPresets()
+		if #list == 0 then toast(T("presetNone")) return end
+		local opts = {}
+		for _, p in ipairs(list) do opts[#opts + 1] = {label = p, value = p} end
+		openPicker(T("presetTitle"), opts, nil, function(opt) searchBox.Text = opt.value end)
+	end
+
+	-- ---------- เช็คอัปเดต script ตอนเข้าเกมอัตโนมัติ (เปิด/ปิดได้ จำค่าไว้ที่ MiniDex/autocheck.txt) ----------
+	-- เทียบกับ snapshot ล่าสุดเงียบๆ แล้ว toast สรุป ไม่ทับ snapshot / compares with the last snapshot silently and toasts a summary, never overwrites it
+	local AUTO_FILE = EXPORT_DIR .. "/autocheck.txt"
+	local function autoOn()
+		if type(readfile) ~= "function" or type(isfile) ~= "function" then return false end
+		local okF, has = pcall(isfile, AUTO_FILE)
+		if not (okF and has) then return false end
+		local okR, v = pcall(readfile, AUTO_FILE)
+		return okR and tostring(v):find("1", 1, true) ~= nil
+	end
+	local function doAutoToggle()
+		if type(writefile) ~= "function" then toast(T("expNoFs")) return end
+		local on = not autoOn()
+		if type(makefolder) == "function" then pcall(makefolder, EXPORT_DIR) end
+		pcall(writefile, AUTO_FILE, on and "1" or "0")
+		toast(T(on and "autoOn" or "autoOff"))
+	end
+	task.spawn(function()
+		task.wait(20) -- รอเกมโหลดก่อน / let the game load first
+		if not autoOn() or not canReadScripts() then return end
+		local old = readSnap()
+		if not old then return end
+		async(function()
+			local list = loadAllSources()
+			local changed, new, seen = 0, 0, {}
+			for _, s in ipairs(list) do
+				local src = srcCache[s]
+				if src then
+					local p = safeName(s)
+					seen[p] = true
+					if old[p] == nil then new = new + 1 elseif old[p] ~= src then changed = changed + 1 end
+				end
+			end
+			local gone = 0
+			for p in pairs(old) do if not seen[p] then gone = gone + 1 end end
+			toast(string.format(T("autoResult"), changed, new, gone))
+		end)
+	end)
+
+	-- ---------- Inspector: เจาะดูค่าจริงในโค้ดเกมทีละชั้น (env / upvalues / constants / metatable) ----------
+	-- ใช้เปิดจากเมนู Tools; กดแถวที่เป็น table/function เพื่อเจาะลงไป, ปุ่ม Back ย้อนกลับ, Hook (log calls) เมื่ออยู่ที่ function
+	-- Drill-down viewer for live values in the game's code: tap a table/function row to go deeper, Back to return,
+	-- and a Hook button (log calls) when you are standing on a function.
+	local INSPECT_MAX = 300      -- แถวต่อหน้า / rows per node
+	local HOOK_RATE = 20         -- log call ต่อวินาทีต่อ function สูงสุด / max logged calls per second per hooked function
+	local hooks = {}             -- hooks[f] = {orig = ฟังก์ชันเดิม / original function, name = ชื่อ}
+
+	local function fnName(f)
+		local okN, nm = pcall(debug.info, f, "n")
+		local okL, ln = pcall(debug.info, f, "l")
+		return (okN and nm and nm ~= "" and nm or "anonymous") .. ":" .. tostring(okL and ln or "?")
+	end
+
+	-- คำอธิบายสั้นๆ ของค่าหนึ่งตัว / one-line description of a value
+	local function descr(v)
+		local t = typeof(v)
+		if t == "function" then return "function " .. fnName(v) end
+		if t == "table" then return brief(v) end
+		return brief(v)
+	end
+
+	-- ลูกของ node: คืนรายการ {k = ชื่อ, v = ค่า, plain = ไม่เจาะต่อ}
+	-- children of a node: a list of {k = label, v = value, plain = not drillable}
+	local function inspectorChildren(v)
+		local t = type(v)
+		local out = {}
+		if t == "table" then
+			local entries = {}
+			pcall(function() for k, x in pairs(v) do entries[#entries + 1] = {k = tostring(k), v = x} end end)
+			table.sort(entries, function(a, b) return a.k < b.k end)
+			for i, e in ipairs(entries) do
+				if i > INSPECT_MAX then out[#out + 1] = {k = "...", v = "(+" .. (#entries - INSPECT_MAX) .. " more)", plain = true} break end
+				out[#out + 1] = e
+			end
+			if type(getrawmetatable) == "function" then
+				local ok, mt = pcall(getrawmetatable, v)
+				if ok and type(mt) == "table" then out[#out + 1] = {k = "[metatable]", v = mt} end
+			end
+		elseif t == "function" then
+			local okS, src = pcall(debug.info, v, "s")
+			out[#out + 1] = {k = "[info]", v = "name/line = " .. fnName(v) .. "   source = " .. tostring(okS and src or "?"), plain = true}
+			if type(getupvalues) == "function" then
+				local ok, u = pcall(getupvalues, v)
+				if ok and type(u) == "table" then out[#out + 1] = {k = "[upvalues]", v = u} end
+			end
+			if type(getconstants) == "function" then
+				local ok, c = pcall(getconstants, v)
+				if ok and type(c) == "table" then out[#out + 1] = {k = "[constants]", v = c} end
+			end
+			local okE, env = pcall(getfenv, v)
+			if okE and type(env) == "table" then
+				local okSc, scr = pcall(function() return env.script end)
+				if okSc and typeof(scr) == "Instance" then out[#out + 1] = {k = "[script]", v = scr} end
+			end
+		elseif t == "userdata" and typeof(v) == "Instance" then
+			out[#out + 1] = {k = "[path]", v = safeName(v), plain = true}
+			out[#out + 1] = {k = "[class]", v = v.ClassName, plain = true}
+		end
+		return out
+	end
+
+	local function hookFunction(f)
+		if type(hookfunction) ~= "function" then toast(T("noHook")) return end
+		if hooks[f] then toast(T("hookHave")) return end
+		local name = fnName(f)
+		local old
+		local calls = {} -- call ล่าสุด 30 ครั้ง (ของจริง ไม่ใช่ข้อความ) / last 30 calls, real values
+		local reent, n, t0 = false, 0, os.clock()
+		local okH = pcall(function()
+			old = hookfunction(f, function(...)
+				if reent then return old(...) end
+				local args = table.pack(...)
+				local now = os.clock()
+				if now - t0 >= 1 then t0, n = now, 0 end
+				n = n + 1
+				local ret = table.pack(old(...))
+				local rec = {args = args, ret = ret}
+				if type(debug.getstack) == "function" then pcall(function() rec.callerStack = debug.getstack(2) end) end -- ถ้า executor มี / only if the executor has it
+				calls[#calls + 1] = rec
+				if #calls > 30 then table.remove(calls, 1) end
+				if n <= HOOK_RATE and genv.X2ZU_DEX_LOG then
+					reent = true -- กันลูป: ระหว่าง log ห้ามจับการเรียกซ้อน / no recursion while we log
+					pcall(function()
+						local a, r = {}, {}
+						for i = 1, math.min(args.n, 5) do a[i] = brief(args[i]) end
+						for i = 1, math.min(ret.n, 3) do r[i] = brief(ret[i]) end
+						genv.X2ZU_DEX_LOG("call " .. name .. "(" .. table.concat(a, ", ") .. (args.n > 5 and ", ..." or "") .. ")"
+							.. (ret.n > 0 and ("  ->  " .. table.concat(r, ", ")) or ""))
+					end)
+					reent = false
+				end
+				return table.unpack(ret, 1, ret.n)
+			end)
+		end)
+		if okH and old then
+			hooks[f] = {orig = old, name = name, calls = calls}
+			toast(string.format(T("hookOn"), name))
+		else
+			toast(T("hookFail"))
+		end
+	end
+
+	local function unhookAll()
+		local n = 0
+		for f, h in pairs(hooks) do
+			local ok = false
+			if type(restorefunction) == "function" then ok = pcall(restorefunction, f) end
+			if not ok and type(hookfunction) == "function" then ok = pcall(hookfunction, f, h.orig) end
+			n = n + 1
+		end
+		hooks = {}
+		toast(string.format(T("hookOff"), n))
+	end
+
+	-- Diff ของ table (ตื้น: ดู key เพิ่ม/หาย/ค่าเปลี่ยน) กดครั้งแรก = ถ่ายสถานะ ครั้งต่อไป = เทียบกับครั้งก่อน
+	-- shallow table diff (keys added / removed / changed): first press takes a snapshot, later presses compare with the previous one
+	local tableSnaps = setmetatable({}, {__mode = "k"})
+	local function snapTable(t)
+		local m = {}
+		pcall(function() for k, v in pairs(t) do m[tostring(k)] = descr(v) end end)
+		return m
+	end
+	local function diffTable(t, label)
+		local old = tableSnaps[t]
+		local now = snapTable(t)
+		tableSnaps[t] = now
+		if not old then toast(T("snapTaken")) return end
+		local out, keys = {}, {}
+		for k in pairs(now) do keys[#keys + 1] = k end
+		for k in pairs(old) do if now[k] == nil then keys[#keys + 1] = k end end
+		table.sort(keys)
+		for _, k in ipairs(keys) do
+			if old[k] == nil then out[#out + 1] = "+ " .. k .. " = " .. now[k]
+			elseif now[k] == nil then out[#out + 1] = "- " .. k .. " (was " .. old[k] .. ")"
+			elseif old[k] ~= now[k] then out[#out + 1] = "~ " .. k .. ":  " .. old[k] .. "  ->  " .. now[k] end
+		end
+		if #out == 0 then toast(T("noDiffChange")) return end
+		openTextViewer(label .. " diff", table.concat(out, "\n"), "tablediff")
+	end
+
+	local function openInspector(rootLabel, rootValue)
+		local stack = {{label = rootLabel, v = rootValue}}
+		openModal(math.min(320, dockW - 12), math.max(240, math.min(440, dock.AbsoluteSize.Y - 40)), function(c)
+			local title = mk("TextLabel", {Position = UDim2.new(0, 12, 0, 6), Size = UDim2.new(1, -24, 0, 34), BackgroundTransparency = 1, Text = "", Font = FONT_B,
+				TextSize = 11, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 42}, c)
+			local sf = mk("ScrollingFrame", {Position = UDim2.new(0, 6, 0, 42), Size = UDim2.new(1, -12, 1, -98), BackgroundColor3 = C.panel, BackgroundTransparency = 0.3,
+				BorderSizePixel = 0, ScrollBarThickness = 3, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 42}, c)
+			corner(sf, 8)
+			sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
+			local lay = Instance.new("UIListLayout")
+			lay.SortOrder = Enum.SortOrder.LayoutOrder
+			lay.Parent = sf
+			local hookBtn
+			local function nodeText(node, kids)
+				local lines = {node.label}
+				for _, e in ipairs(kids) do lines[#lines + 1] = e.k .. " = " .. descr(e.v) end
+				return table.concat(lines, "\n")
+			end
+			local render
+			render = function()
+				for _, ch in ipairs(sf:GetChildren()) do
+					if ch:IsA("GuiObject") then ch:Destroy() end
+				end
+				local node = stack[#stack]
+				local path = {}
+				for _, s in ipairs(stack) do path[#path + 1] = s.label end
+				title.Text = table.concat(path, " > ")
+				local kids = inspectorChildren(node.v)
+				node.kids = kids
+				if hookBtn then
+					hookBtn.Visible = type(node.v) == "function" or type(node.v) == "table"
+					hookBtn.Text = (type(node.v) == "table") and T("diffBtn") or T("hookBtn")
+				end
+				for i, e in ipairs(kids) do
+					local drill = (not e.plain) and (type(e.v) == "table" or type(e.v) == "function")
+					local isInst = (not e.plain) and typeof(e.v) == "Instance"
+					local row = mk("TextButton", {Size = UDim2.new(1, -4, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = i,
+						BackgroundColor3 = C.hover, BackgroundTransparency = (drill or isInst) and 0.55 or 0.9, AutoButtonColor = false, BorderSizePixel = 0,
+						Text = (drill and "> " or (isInst and "@ " or "  ")) .. e.k .. " = " .. descr(e.v), Font = FONT, TextSize = 11, TextColor3 = C.text, TextWrapped = true,
+						TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 43}, sf)
+					if drill then
+						row.Activated:Connect(function()
+							stack[#stack + 1] = {label = e.k, v = e.v}
+							render()
+						end)
+					elseif isInst then
+						row.Activated:Connect(function() pcall(setSelected, e.v, true, false) toast(T("inspSel")) end)
+					end
+				end
+				if #kids == 0 then
+					mk("TextLabel", {Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, Text = T("inspEmpty"), Font = FONT, TextSize = 12,
+						TextColor3 = C.text, ZIndex = 43}, sf)
+				end
+			end
+			local function foot(i, text, color, cb)
+				local b = mk("TextButton", {Position = UDim2.new((i - 1) / 4, (i == 1) and 6 or 3, 1, -50), Size = UDim2.new(0.25, -6, 0, 38), BackgroundColor3 = color, Text = text,
+					Font = FONT_B, TextSize = 11, TextColor3 = C.text, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 42}, c)
+				corner(b, 10)
+				b.Activated:Connect(cb)
+				return b
+			end
+			foot(1, T("back"), C.hover, function()
+				if #stack > 1 then stack[#stack] = nil render() else closeModal() end
+			end)
+			foot(2, T("watchCopy"), C.hover, function()
+				local node = stack[#stack]
+				if copyText(nodeText(node, node.kids or {})) then toast(T("copied")) else toast(T("noClip")) end
+			end)
+			hookBtn = foot(3, T("hookBtn"), C.tpBtn, function()
+				local node = stack[#stack]
+				if type(node.v) == "function" then hookFunction(node.v)
+				elseif type(node.v) == "table" then diffTable(node.v, node.label) end
+			end)
+			foot(4, T("close"), C.hover, closeModal)
+			render()
+		end)
+	end
+
+	-- จุดเริ่มของ Inspector / entry points
+	local function doInspectEnv()
+		local inst = selected
+		if not inst or not inst:IsA("LuaSourceContainer") then toast(T("scriptNeed")) return end
+		if inst:IsA("ModuleScript") then
+			local loaded = false
+			if type(getloadedmodules) == "function" then
+				pcall(function() for _, m in ipairs(getloadedmodules()) do if m == inst then loaded = true break end end end)
+			end
+			if not loaded then toast(T("modNotLoaded")) return end
+			local ok, res = pcall(require, inst)
+			if ok then openInspector(inst.Name, (type(res) == "table" or type(res) == "function") and res or {value = res}) else toast(T("expFail")) end
+			return
+		end
+		if type(getsenv) ~= "function" then toast(T("noGetsenv")) return end
+		local ok, env = pcall(getsenv, inst)
+		if ok and type(env) == "table" then openInspector(inst.Name .. " env", env) else toast(T("noEnv")) end
+	end
+
+	local function doInspectConns()
+		if type(getconnections) ~= "function" then toast(T("noGetconn")) return end
+		local inst = selected
+		if not inst then toast(T("needOne")) return end
+		local root, seen = {}, {}
+		for cls, list in pairs(SIGNALS_BY_CLASS) do
+			if inst:IsA(cls) then
+				for _, sigName in ipairs(list) do
+					if not seen[sigName] then
+						seen[sigName] = true
+						local okC, conns = pcall(function() return getconnections(inst[sigName]) end)
+						if okC and type(conns) == "table" then
+							for i, cn in ipairs(conns) do
+								local f
+								pcall(function() f = cn.Function end)
+								if type(f) == "function" then root[sigName .. " #" .. i] = f end
+							end
+						end
+					end
+				end
+			end
+		end
+		if next(root) == nil then toast(T("noSignals")) return end
+		openInspector(inst.Name .. " connections", root)
+	end
+
+	local function doInspectMeta()
+		local inst = selected
+		if not inst then toast(T("needOne")) return end
+		if type(getrawmetatable) ~= "function" then toast(T("noMeta")) return end
+		local ok, mt = pcall(getrawmetatable, inst)
+		if ok and type(mt) == "table" then openInspector(inst.Name .. " metatable", mt) else toast(T("noMeta")) end
+	end
+
+	local function doHooksManage()
+		local n = 0
+		local names = {}
+		for _, h in pairs(hooks) do n = n + 1 names[#names + 1] = h.name end
+		if n == 0 then toast(T("hookNone")) return end
+		table.sort(names)
+		openConfirm(string.format(T("hookAsk"), n, table.concat(names, ", "):sub(1, 120)), "hookOffBtn", unhookAll)
+	end
+
+	-- ---------- Spawn / Despawn log: จดทุกชิ้นที่เกมสร้าง/ลบแบบ live ลง Watch log ----------
+	-- ถ้าช่องค้นหามีคำ จะจดเฉพาะที่ path หรือ class ตรงกับคำนั้น / if the search box has text, only matching path/class is logged
+	local spawnConns = nil
+	local function doSpawnToggle()
+		if spawnConns then
+			for _, cn in ipairs(spawnConns) do pcall(function() cn:Disconnect() end) end
+			spawnConns = nil
+			toast(T("spawnOff"))
+			return
+		end
+		local n, t0 = 0, os.clock()
+		local function emit(sign, d)
+			if d:IsDescendantOf(gui) then return end
+			local filter = (searchBox.Text or ""):lower()
+			local pth = safeName(d)
+			if filter ~= "" and not (pth:lower():find(filter, 1, true) or d.ClassName:lower():find(filter, 1, true)) then return end
+			local now = os.clock()
+			if now - t0 >= 1 then t0, n = now, 0 end
+			n = n + 1
+			if not genv.X2ZU_DEX_LOG then return end
+			if n <= 20 then genv.X2ZU_DEX_LOG(sign .. " " .. pth .. "  [" .. d.ClassName .. "]")
+			elseif n == 21 then genv.X2ZU_DEX_LOG("spawn log: (>20/s, skipping)") end
+		end
+		spawnConns = {
+			game.DescendantAdded:Connect(function(d) emit("+", d) end),
+			game.DescendantRemoving:Connect(function(d) emit("-", d) end),
+		}
+		toast(T("spawnOn"))
+	end
+
+	-- ---------- สถิติเกม: จำนวน instance ต่อ class + หน่วยความจำ ----------
+	local function doStats()
+		async(function()
+			local counts, total = {}, 0
+			local descendants = {}
+			pcall(function() descendants = game:GetDescendants() end)
+			for i, d in ipairs(descendants) do
+				counts[d.ClassName] = (counts[d.ClassName] or 0) + 1
+				total = total + 1
+				if i % 3000 == 0 then task.wait() end
+			end
+			local names = {}
+			for k in pairs(counts) do names[#names + 1] = k end
+			table.sort(names, function(a, b) return counts[a] > counts[b] end)
+			local out = {"-- " .. total .. " instances, " .. #names .. " classes", ""}
+			pcall(function()
+				local stats = game:GetService("Stats")
+				out[#out + 1] = string.format("Total memory: %.1f MB", stats:GetTotalMemoryUsageMb())
+				local tagRows = {}
+				for _, tag in ipairs(Enum.DeveloperMemoryTag:GetEnumItems()) do
+					local okM, mb = pcall(function() return stats:GetMemoryUsageMbForTag(tag) end)
+					if okM and type(mb) == "number" and mb > 0.5 then tagRows[#tagRows + 1] = {tag.Name, mb} end
+				end
+				table.sort(tagRows, function(a, b) return a[2] > b[2] end)
+				for _, r in ipairs(tagRows) do out[#out + 1] = string.format("  %-22s %.1f MB", r[1], r[2]) end
+				out[#out + 1] = ""
+			end)
+			out[#out + 1] = "== INSTANCES PER CLASS (top 60) =="
+			for i = 1, math.min(60, #names) do out[#out + 1] = string.format("%6d  %s", counts[names[i]], names[i]) end
+			scriptBusy = false
+			openTextViewer(T("statsTitle"), table.concat(out, "\n"), "gamestats")
+		end)
+	end
+
+	-- ---------- Timeline ของ Watch: ค่าตามเวลาของทุก property ที่กำลัง Watch ----------
+	local function doTimeline()
+		local getW = genv.X2ZU_WATCH_HIST
+		local ws = getW and getW()
+		local out, any = {}, false
+		if ws then
+			for inst, byProp in pairs(ws) do
+				for prop, w in pairs(byProp) do
+					any = true
+					out[#out + 1] = "== " .. safeName(inst) .. "." .. prop .. "  (" .. #(w.hist or {}) .. " changes) =="
+					local prev = w.start
+					for _, h in ipairs(w.hist or {}) do
+						out[#out + 1] = string.format("  +%7.2fs  (%+.2fs)  %s", h.t - w.start, h.t - prev, h.v)
+						prev = h.t
+					end
+					out[#out + 1] = ""
+				end
+			end
+		end
+		if not any then toast(T("tlNone")) return end
+		openTextViewer(T("tlTitle"), table.concat(out, "\n"), "timeline")
+	end
+
+	conns[#conns + 1] = {Disconnect = function() -- ปิดสคริปต์: ถอด hook กับ spawn log / on close: remove hooks and the spawn log
+		if spawnConns then for _, cn in ipairs(spawnConns) do pcall(function() cn:Disconnect() end) end spawnConns = nil end
+		for f, h in pairs(hooks) do
+			local ok = false
+			if type(restorefunction) == "function" then ok = pcall(restorefunction, f) end
+			if not ok and type(hookfunction) == "function" then pcall(hookfunction, f, h.orig) end
+		end
+		hooks = {}
+	end}
+
+	-- ---------- nil instances / callbacks / Memory scan (แบบ Cheat Engine) ----------
+	-- (1) nil instances: ของที่เกมสร้างไว้แต่ไม่ได้ใส่ใน DataModel (Parent = nil) Explorer ปกติมองไม่เห็น
+	-- (1) nil instances: things the game created but never parented (Parent = nil), invisible to a normal Explorer
+	local function doNilInstances()
+		if type(getnilinstances) ~= "function" then toast(T("noNil")) return end
+		local ok, list = pcall(getnilinstances)
+		if not ok or type(list) ~= "table" or #list == 0 then toast(T("nilNone")) return end
+		local root = {}
+		for i, inst in ipairs(list) do
+			if i > INSPECT_MAX then break end
+			root[string.format("%03d %s [%s]", i, tostring(inst.Name), inst.ClassName)] = inst
+		end
+		openInspector(string.format(T("nilTitle"), #list), root)
+	end
+
+	-- (2) callback ที่ฝั่ง client ตั้งไว้ (OnClientInvoke / OnInvoke) ซึ่งไม่ใช่ connection เลยไม่โผล่ใน Connections
+	-- (2) client-side callbacks (OnClientInvoke / OnInvoke): not connections, so Connections never shows them
+	local function doCallbacks()
+		local inst = selected
+		if not inst then toast(T("needOne")) return end
+		if type(getcallbackvalue) ~= "function" then toast(T("noCb")) return end
+		local names = {}
+		if inst:IsA("RemoteFunction") then names[#names + 1] = "OnClientInvoke" end
+		if inst:IsA("BindableFunction") then names[#names + 1] = "OnInvoke" end
+		local root = {}
+		for _, n in ipairs(names) do
+			local ok, f = pcall(getcallbackvalue, inst, n)
+			if ok and type(f) == "function" then root[n] = f end
+		end
+		if next(root) == nil then toast(T("cbNone")) return end
+		openInspector(inst.Name .. " callbacks", root)
+	end
+
+	-- (3) Memory scan: Scan ใหม่จากคำในช่องค้นหา -> เล่นเกมให้ค่าเปลี่ยน -> Scan ต่อ (เปลี่ยน/ไม่เปลี่ยน/เพิ่ม/ลด/เท่ากับ) จนเหลือตัวเดียว
+	-- (3) memory scan: new scan from the search box text -> play until the value changes -> next scan (changed/unchanged/up/down/equals) until one is left
+	local scanState = nil   -- {cands = { {t = table, k = key, v = last value}, ... }}
+	local SCAN_MAX = 20000
+	local function valueMatches(v, q, qn)
+		if qn then return type(v) == "number" and math.abs(v - qn) < 1e-6 end
+		return type(v) == "string" and v:lower():find(q:lower(), 1, true) ~= nil
+	end
+	local function doScanNew()
+		if type(getgc) ~= "function" then toast(T("noGetgc")) return end
+		local q = searchBox.Text or ""
+		if q == "" then toast(T("grepNeed")) return end
+		local qn = tonumber(q)
+		async(function()
+			local okG, objs = pcall(getgc, true)
+			if not okG or type(objs) ~= "table" then scriptBusy = false toast(T("expFail")) return end
+			local cands = {}
+			for i, o in ipairs(objs) do
+				if type(o) == "table" and #cands < SCAN_MAX then
+					pcall(function()
+						for k, v in pairs(o) do
+							if valueMatches(v, q, qn) and #cands < SCAN_MAX then cands[#cands + 1] = {t = o, k = k, v = v} end
+						end
+					end)
+				end
+				if i % 2000 == 0 then task.wait() end
+			end
+			scanState = {cands = cands}
+			scriptBusy = false
+			toast(string.format(T("scanDone"), #cands))
+		end)
+	end
+	local function doScanNext()
+		if not scanState then toast(T("scanNeedFirst")) return end
+		local opts = {
+			{label = T("scanEq"), value = "eq"}, {label = T("scanChanged"), value = "changed"}, {label = T("scanSame"), value = "same"},
+			{label = T("scanInc"), value = "inc"}, {label = T("scanDec"), value = "dec"},
+		}
+		openPicker(T("scanPick"), opts, nil, function(opt)
+			local mode = opt.value
+			local q = searchBox.Text or ""
+			local qn = tonumber(q)
+			if mode == "eq" and q == "" then toast(T("grepNeed")) return end
+			local keep = {}
+			for _, c in ipairs(scanState.cands) do
+				local ok, cur = pcall(rawget, c.t, c.k)
+				if ok and cur ~= nil then
+					local pass = false
+					if mode == "eq" then pass = valueMatches(cur, q, qn)
+					elseif mode == "changed" then pass = cur ~= c.v
+					elseif mode == "same" then pass = cur == c.v
+					elseif mode == "inc" then pass = type(cur) == "number" and type(c.v) == "number" and cur > c.v
+					elseif mode == "dec" then pass = type(cur) == "number" and type(c.v) == "number" and cur < c.v end
+					if pass then c.v = cur keep[#keep + 1] = c end
+				end
+			end
+			scanState.cands = keep
+			toast(string.format(T("scanDone"), #keep))
+		end)
+	end
+	local function doScanShow()
+		if not scanState or #scanState.cands == 0 then toast(T("scanNone")) return end
+		local root = {}
+		for i, c in ipairs(scanState.cands) do
+			if i > INSPECT_MAX then break end
+			root[string.format("%03d [%s] = %s", i, tostring(c.k), brief(c.v))] = c.t
+		end
+		openInspector(string.format(T("scanTitle"), #scanState.cands), root)
+	end
+
+	-- (4) ดู call ที่ hook เก็บไว้ (args/return เป็นของจริง เจาะดู table ข้างในได้)
+	-- (4) calls recorded by hooks (real args/returns, drill into any table)
+	local function doHookCalls()
+		local root, any = {}, false
+		for _, h in pairs(hooks) do
+			local list = {}
+			for i, rec in ipairs(h.calls or {}) do
+				local a, r = {}, {}
+				for j = 1, rec.args.n do a["arg" .. j] = rec.args[j] end
+				for j = 1, rec.ret.n do r["ret" .. j] = rec.ret[j] end
+				local entry = {args = a, ret = r}
+				if rec.callerStack then entry.callerStack = rec.callerStack end
+				list[string.format("#%02d", i)] = entry
+			end
+			root[h.name] = list
+			any = true
+		end
+		if not any then toast(T("hookNone")) return end
+		openInspector(T("hookCallsTitle"), root)
+	end
+
+	-- ---------- Error log ของ MiNiDex เอง (ไม่ต้องพึ่ง loader) ----------
+	-- จับ error/warning ใน console ที่มาจากโค้ดนี้ (ชื่อ chunk ของเรา หรือคำว่า MiNiDex/X2ZU) แล้วเขียนลง MiniDex/<place>/errors_<เวลา>.txt
+	-- captures console errors/warnings that come from this script (our chunk name, or "MiNiDex"/"X2ZU") and writes them to a file
+	local errBuf, errDirty, errAlive, errFile = {}, false, true, nil
+	local OUR_SRC = nil
+	pcall(function() OUR_SRC = debug.info(1, "s") end)
+	if type(OUR_SRC) ~= "string" or #OUR_SRC < 6 or OUR_SRC:find("[C]", 1, true) then OUR_SRC = nil end
+	local function flushErr()
+		if not errDirty or type(writefile) ~= "function" then return end
+		errDirty = false
+		if not errFile then errFile = ensureDir() .. "/errors_" .. os.date("%Y%m%d_%H%M%S") .. ".txt" end
+		pcall(writefile, errFile, table.concat(errBuf, "\n"))
+	end
+	pcall(function()
+		local LogService = game:GetService("LogService")
+		conns[#conns + 1] = LogService.MessageOut:Connect(function(msg, mtype)
+			if mtype ~= Enum.MessageType.MessageError and mtype ~= Enum.MessageType.MessageWarning then return end
+			if (OUR_SRC and msg:find(OUR_SRC, 1, true)) or msg:find("MiNiDex", 1, true) or msg:find("X2ZU", 1, true) then
+				if #errBuf < 500 then errBuf[#errBuf + 1] = os.date("%H:%M:%S") .. "  " .. msg errDirty = true end
+			end
+		end)
+	end)
+	task.spawn(function()
+		while errAlive do
+			task.wait(5)
+			flushErr()
+		end
+	end)
+	conns[#conns + 1] = {Disconnect = function() errAlive = false flushErr() end}
+	local function doErrLog()
+		if #errBuf == 0 then toast(T("errNone")) return end
+		openTextViewer(string.format(T("errTitle"), #errBuf), table.concat(errBuf, "\n"), "errors")
+	end
+
+	-- ---------- ประวัติการเลือก (ย้อน / ไปข้างหน้า) ----------
+	local hist, hpos, histSkip = {}, 0, false
+	genv.X2ZU_HIST_PUSH = function(inst)
+		if histSkip or hist[hpos] == inst then return end
+		for i = #hist, hpos + 1, -1 do hist[i] = nil end -- ตัดส่วน "ไปข้างหน้า" ทิ้งเมื่อเลือกอันใหม่ / drop the forward part on a new pick
+		hist[#hist + 1] = inst
+		if #hist > 50 then table.remove(hist, 1) end
+		hpos = #hist
+	end
+	conns[#conns + 1] = {Disconnect = function() genv.X2ZU_HIST_PUSH = nil end}
+	local function histTo(np)
+		local inst = hist[np]
+		if not inst then toast(T("histEnd")) return end
+		hpos, histSkip = np, true
+		pcall(setSelected, inst, true, false)
+		histSkip = false
+	end
+	local function doHistList()
+		if #hist == 0 then toast(T("histEnd")) return end
+		local opts = {}
+		for i = #hist, 1, -1 do opts[#opts + 1] = {label = (i == hpos and "● " or "") .. safeName(hist[i]):sub(-40), value = i} end
+		openPicker(T("histTitle"), opts, nil, function(opt) histTo(opt.value) end)
+	end
+
+	-- ---------- Copy path หลายรูปแบบ ----------
+	local function doCopyPathFmt()
+		local inst = selected
+		if not inst then toast(T("needOne")) return end
+		local chain = chainOf(inst)
+		local function ident(n) return n:match("^[%a_][%w_]*$") ~= nil end
+		local dot = "game"
+		for _, n in ipairs(chain) do dot = dot .. (ident(n) and ("." .. n) or ("[" .. string.format("%q", n) .. "]")) end
+		local function build(method)
+			local out = "game"
+			for i, n in ipairs(chain) do
+				if i == 1 then out = out .. ':GetService(' .. string.format("%q", n) .. ')'
+				else out = out .. ':' .. method .. '(' .. string.format("%q", n) .. ')' end
+			end
+			return out
+		end
+		local opts = {
+			{label = "GetFullName", value = safeName(inst)},
+			{label = "game.A.B  (dot)", value = dot},
+			{label = ":FindFirstChild chain", value = build("FindFirstChild")},
+			{label = ":WaitForChild chain", value = build("WaitForChild")},
+		}
+		openPicker(T("fmtTitle"), opts, nil, function(opt)
+			if copyText(opt.value) then toast(T("copied")) else toast(T("noClip")) end
+		end)
+	end
+
+	-- ---------- Filter ด่วนใน Explorer (ใส่คำค้นหาสำเร็จรูปให้) ----------
+	local function doFilterPick()
+		local opts = {
+			{label = "📜 Scripts", value = "isa:LuaSourceContainer"}, {label = "📡 RemoteEvent", value = "class:RemoteEvent"},
+			{label = "📡 RemoteFunction", value = "class:RemoteFunction"}, {label = "🖼 UI (GuiObject)", value = "isa:GuiObject"},
+			{label = "🧱 Parts", value = "isa:BasePart"}, {label = "📦 Model", value = "class:Model"}, {label = "📁 Folder", value = "class:Folder"},
+			{label = "🔊 Sound", value = "class:Sound"}, {label = T("filterClear"), value = ""},
+		}
+		openPicker(T("filterTitle"), opts, nil, function(opt) searchBox.Text = opt.value end)
+	end
+
+	-- ---------- Freeze property (ใช้ได้กับตัวที่ Watch อยู่) ----------
+	local function doFreeze()
+		local ws = genv.X2ZU_WATCH_HIST and genv.X2ZU_WATCH_HIST()
+		local opts = {}
+		if ws then
+			for inst, byProp in pairs(ws) do
+				for prop, w in pairs(byProp) do
+					opts[#opts + 1] = {label = (w.frozen and "🧊 " or "") .. inst.Name .. "." .. prop, value = {inst = inst, prop = prop, w = w}}
+				end
+			end
+		end
+		if #opts == 0 then toast(T("freezeNone")) return end
+		table.sort(opts, function(a, b) return a.label < b.label end)
+		openPicker(T("freezeTitle"), opts, nil, function(opt)
+			local v = opt.value
+			if v.w.frozen then
+				v.w.frozen, v.w.freezeVal = nil, nil
+				toast(T("freezeOff"))
+			else
+				local ok, cur = pcall(function() return v.inst[v.prop] end)
+				if ok then v.w.frozen, v.w.freezeVal = true, cur toast(T("freezeOn")) else toast(T("expFail")) end
+			end
+		end)
+	end
+
 	-- ---------- เมนู Tools ----------
 	local function openToolsMenu()
-		local opts = {
-			{label = T("tCompare"), value = "cmp"},
-			{label = T("tSnap"), value = "snap"},
-			{label = string.format(T("tDiff"), snap and snap.t or T("tDiffNone")), value = "diff"},
-			{label = ((selected and kidWatch[selected]) and "● " or "") .. T("tKids"), value = "kids"},
-			{label = string.format(T("tHl"), searchResults and #searchResults or 0) .. (hlFolder and "  ●" or ""), value = "hl"},
-			{label = T("tBmAdd"), value = "bmadd"},
-			{label = string.format(T("tBmOpen"), #bookmarks), value = "bmopen"},
-			{label = T("tBmClear"), value = "bmclear"},
-			{label = T("tScript"), value = "script"},
-			{label = T("tScriptAll"), value = "scriptall"},
-			{label = T("tGrep"), value = "grep"},
-			{label = T("tRefs"), value = "refs"},
-			{label = T("tSSnap"), value = "ssnap"},
-			{label = T("tSDiff"), value = "sdiff"},
-			{label = T("tAssets"), value = "assets"},
+		local function hookCount() local n = 0 for _ in pairs(hooks) do n = n + 1 end return n end
+		local function item(key, fn) return {l = function() return T(key) end, f = fn} end
+		-- เมนูจัดเป็นหมวด (กดหมวดก่อน) หรือค้นด้วยคำในช่องค้นหาข้อความเมนู / menu grouped by category, or searched by the search-box text
+		local MENU = {
+			{key = "catScript", items = {
+				item("tScript", doScriptView), item("tScriptAll", doScriptAll), item("tGrep", doGrep), item("tRefs", doRemoteRefs),
+				item("tReq", doRequireMap), item("tInspEnv", doInspectEnv), item("tSSnap", doScriptSnap), item("tSDiff", doScriptDiff),
+				{l = function() return (autoOn() and "● " or "") .. T("tAuto") end, f = doAutoToggle},
+			}},
+			{key = "catRemote", items = {
+				item("tConn", doConnections), item("tInspConn", doInspectConns), item("tCb", doCallbacks),
+				{l = function() return string.format(T("tHooks"), hookCount()) end, f = doHooksManage}, item("tHookCalls", doHookCalls),
+			}},
+			{key = "catMemory", items = {
+				item("tGc", doGcSearch), item("tScanNew", doScanNew), item("tScanNext", doScanNext),
+				{l = function() return string.format(T("tScanShow"), scanState and #scanState.cands or 0) end, f = doScanShow},
+				item("tInspMeta", doInspectMeta), item("tHidden", doHidden), item("tNil", doNilInstances),
+				item("tAttr", doAttrTags), item("tStats", doStats), item("tAssets", doAssets),
+			}},
+			{key = "catWatch", items = {
+				{l = function() return ((selected and kidWatch[selected]) and "● " or "") .. T("tKids") end, f = doKids},
+				{l = function() return (spawnConns and "● " or "") .. T("tSpawn") end, f = doSpawnToggle},
+				item("tTimeline", doTimeline), item("tFreeze", doFreeze),
+			}},
+			{key = "catCompare", items = {
+				item("tCompare", doCompare), item("tSnap", doSnapshot),
+				{l = function() return string.format(T("tDiff"), snap and snap.t or T("tDiffNone")) end, f = doDiff},
+				{l = function() return string.format(T("tHl"), searchResults and #searchResults or 0) .. (hlFolder and "  ●" or "") end, f = doHighlight},
+			}},
+			{key = "catExport", items = {item("tExpUI", doExportUI), item("tExpHtml", doExportHtml)}},
+			{key = "catGeneral", items = {
+				item("tHistBack", function() histTo(hpos - 1) end), item("tHistFwd", function() histTo(hpos + 1) end), item("tHistList", doHistList),
+				item("tCopyFmt", doCopyPathFmt), item("tFilter", doFilterPick),
+				item("tBmAdd", doBmAdd), {l = function() return string.format(T("tBmOpen"), #bookmarks) end, f = doBmOpen}, item("tBmClear", doBmClear),
+				item("tPresetSave", doPresetSave), item("tPresetOpen", doPresetOpen),
+				{l = function() return string.format(T("tErrLog"), #errBuf) end, f = doErrLog},
+			}},
 		}
-		local actions = {cmp = doCompare, snap = doSnapshot, diff = doDiff, kids = doKids, hl = doHighlight, bmadd = doBmAdd, bmopen = doBmOpen, bmclear = doBmClear, script = doScriptView, scriptall = doScriptAll,
-			grep = doGrep, refs = doRemoteRefs, ssnap = doScriptSnap, sdiff = doScriptDiff, assets = doAssets}
-		openPicker(T("toolsTitle"), opts, nil, function(opt)
-			local fn = actions[opt.value]
-			if fn then fn() end
+		local cats = {}
+		for i, c in ipairs(MENU) do cats[#cats + 1] = {label = T(c.key) .. "  (" .. #c.items .. ")", value = i} end
+		cats[#cats + 1] = {label = T("menuSearch"), value = 0}
+		openPicker(T("toolsTitle"), cats, nil, function(opt)
+			local items = {}
+			if opt.value == 0 then
+				local q = (searchBox.Text or ""):lower()
+				for _, c in ipairs(MENU) do
+					for _, it in ipairs(c.items) do
+						local lb = it.l()
+						if q == "" or lb:lower():find(q, 1, true) then items[#items + 1] = {label = lb, value = it} end
+					end
+				end
+			else
+				for _, it in ipairs(MENU[opt.value].items) do items[#items + 1] = {label = it.l(), value = it} end
+			end
+			if #items == 0 then toast(T("menuNone")) return end
+			openPicker(opt.value == 0 and T("menuSearch") or T(MENU[opt.value].key), items, nil, function(o) o.value.f() end)
 		end)
 	end
 
