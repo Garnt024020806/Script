@@ -1,8 +1,80 @@
 --[[
-  The Forge | Mine Rock + Sell Ore + Auto Parry/Boss/Comet/Potion/Forge   (v0.7.3)
+  The Forge | Mine Rock + Sell Ore + Auto Parry/Boss/Comet/Potion/Forge   (v0.7.18)
   ขุดหิน + ขายแร่ / mine rocks + sell ore
 
-  >>> แก้อะไรไปในเวอร์ชันนี้ (v0.7.2 -> v0.7.3) <<<
+  >>> แก้อะไรไปในเวอร์ชันนี้ (v0.7.17 -> v0.7.18) - 2026-12-22 <<<
+  1) Auto Boss: Asura's Incarnate (Island 4) บินไปจุดสร้างห้อง Workspace.Proximity.CreateParty (Gate.bossDoor) ก่อน CreateParty (หลักฐาน game_tree.txt:25022, 30168-30188) แทนการวาร์ปแล้วสร้างห้องทันที
+  2) ปลด warp lock ก่อนบิน เพราะ addonTweenTo คืน false ทันทีถ้า isWarping()==true (roomLock ตั้งไว้ก่อนวาร์ป) แล้ว lock ใหม่ก่อน enterRoom ตามเดิม
+  3) ไม่เจอจุดสร้างห้อง/บินไปไม่ถึงจริง = fail แล้วพักบอสตามกติกาเดิม; ปิด Auto Boss / หยุด farm / ตายระหว่างบิน = ยกเลิกโดยไม่นับรอบล้ม; ไม่แตะ Skeleton King, ไม่เพิ่ม CFG field, ไม่ hardcode พิกัด; อัปเดตข้อความ TH-EN
+
+  >>> เวอร์ชันก่อนหน้า (v0.7.16 -> v0.7.17) - 2026-12-22 <<<
+  1) Auto Boss: ให้ Asura ใช้กติกา cooldown เดียวกับ Skeleton King (ยึด Skeleton King เป็นตัวหลัก) — เจอ "already fought" หรือ remote ตอบ cooldown ก็ตั้ง cooldownUntil แล้วพักจนถึงรอบถัดไป
+  2) onCooldownNow/รอบตีหลังสู้ใช้ cooldownUntil ร่วมกันทุกบอส ตัดทางลัดที่ Asura คืน "fail" และใช้แค่การพักเมื่อรอบล้มเหลวออก รวมถึงลบข้อความ bossAsuraCooldown ที่ไม่ใช้แล้ว (TH+EN)
+  3) ไม่แตะเงื่อนไขอื่น: Asura ยังข้ามเสาโล่ ยังใช้ Tier แยก ยังไป Asura's Temple ด้วย Waypoint เดิม และยังไม่สั่ง summon ใดๆ จนกว่าจะได้ trace remote จริง พร้อมปรับคำอธิบายการ์ด cooldown TH-EN
+
+  >>> เวอร์ชันก่อนหน้า (v0.7.15 -> v0.7.16) - 2026-12-22 <<<
+  1) Event > Presents: แก้เก็บช้าเกิน — เพิ่ม "ความถี่ตรวจหน้ากิจกรรม (วิ, 1-60)" ค่าเริ่มต้น 2 วิ แยกจาก Claim interval 30 วิที่ของเดิมใช้ร่วมกัน
+  2) worker ตัวเดิมรองรับระยะตรวจรายงาน (taskDef.interval) ตั้งให้ Present เท่านั้น งานอื่นยังใช้ Claim interval เดิม ไม่เพิ่ม remote และไม่ยิงถี่ขึ้นเอง
+  3) ลูปตรวจรวมยังหน่วง 0.5 วิเหมือนเดิม (ช้าสุดราว 2.5 วิหลังปุ่มพร้อม) ปรับค่าได้จาก UI พร้อมข้อความ TH-EN
+
+  >>> เวอร์ชันก่อนหน้า (v0.7.14 -> v0.7.15) - 2026-12-22 <<<
+  1) Event > Presents: เพิ่ม "รอให้เก็บพร้อมกัน (1-3)" ให้ Auto Collect Present กด Open เฉพาะเมื่อเกมแสดงปุ่มพร้อมรับครบตามจำนวนที่ตั้ง
+  2) ค่าเริ่มต้น 1 คือพฤติกรรมเดิม (มีอันเดียวก็กด) ใช้ worker/Claim interval/ปุ่มเดิม ไม่เพิ่ม timer ไม่ต้อง Start Farm และไม่แตะ Santa Gift
+  3) ตั้ง 3 แล้วพร้อมไม่ครบจะรอรอบถัดไปโดยไม่กดบางส่วน ต้องเปิดหน้ากิจกรรมค้างไว้ และหยุดกดทันทีเมื่อปิด toggle พร้อม TH-EN
+
+  >>> เวอร์ชันก่อนหน้า (v0.7.13 -> v0.7.14) - 2026-12-22 <<<
+  1) Event > Presents: ย้าย Auto Claim Seasonal เดิมมาเป็น Auto Collect Present (Event UI) ใช้ config/setter/worker เดิม ไม่สร้างระบบซ้ำกับ Santa Gift
+  2) กด Open1-3 เฉพาะเมื่อ Visible/Active/Interactable และหยุดกดฉบับถัดไปทันทีเมื่อปิด toggle หรือหยุดสคริปต์
+  3) ใช้รอบตรวจ Claim interval เดิม รอปุ่มพร้อมตามเวลาของเกม ไม่เดาจำนวนนาทีหรือ remote ใหม่ พร้อม TH-EN
+
+  >>> เวอร์ชันก่อนหน้า (v0.7.12 -> v0.7.13) - 2026-12-22 <<<
+  1) แก้ No rock found ค้างหลังสแกนว่าง: ใช้ math.min คง lastScan เดิม ไม่เลื่อนเวลาใหม่ทุก 0.3 วิจนสแกนรอบถัดไปไม่ถึงกำหนด
+  2) คงการรีสแกนประมาณ 1.5 วิเมื่อไม่มีเป้าหมาย โดยไม่สแกนทุก loop และไม่เปลี่ยน path/ตัวกรองโซน/HP/หินที่ถูกข้าม
+
+  >>> เวอร์ชันก่อนหน้า (v0.7.11 -> v0.7.12) - 2026-12-22 <<<
+  1) Auto Boss: เพิ่มตัวเลือก Asura's Incarnate (Island 4) ใช้ Waypoint ไป Asura's Temple แล้ว CreateParty(name) -> SetTier -> Activate พร้อมระบบตีเดิม
+  2) แยก Tier ของ Asura ค่าเริ่มต้น 3 ออกจาก Skeleton King; ไม่ใช้ Boss Gate/เสาโล่/cooldown ของ Skeleton กับ Asura และเปลี่ยนเป้าหมายได้เมื่อปิด Auto Boss และรอบเดิมจบแล้ว
+  3) รับผล remote ของ Asura เฉพาะ true หยุดขั้นตอนถัดไปเมื่อปิด feature/error และใช้ worker/การพักเมื่อรอบล้มเหลวเดิม พร้อม TH-EN
+
+  >>> เวอร์ชันก่อนหน้า (v0.7.10 -> v0.7.11) - 2026-12-22 <<<
+  1) Misc > Teleport: เพิ่มปุ่ม Waypoint แบบ Manual ไป Asura's Temple และ Town Hall ผ่าน WaypointService.RF.RequestTeleport(name)
+  2) หยุด Farm/ปล่อย hover ก่อนส่งคำขอ ใช้ remote helper เดิมพร้อม timeout/TH-EN กันคำขอซ้อน และรับผลสำเร็จเฉพาะ true โดยไม่เพิ่ม loop
+
+  >>> เวอร์ชันก่อนหน้า (v0.7.9 -> v0.7.10) - 2026-12-22 <<<
+  1) Guild: เพิ่มปุ่ม Leave Guild Island แบบ Manual ผ่าน GuildService.RF.LeaveIsland โดยไม่ส่ง argument และไม่ลาออกจากกิลด์
+  2) ใช้สถานะ/timeout/ตัวกันคำขอซ้อนร่วมกับ TravelToIsland พร้อม TH-EN และแสดงผลตาม Ok โดยไม่เพิ่ม loop
+
+  >>> เวอร์ชันก่อนหน้า (v0.7.8 -> v0.7.9) - 2026-12-22 <<<
+  1) Guild: เพิ่มปุ่มรีเฟรช GetBossState แบบ Manual แสดงสถานะ/Tier/Health/สมาชิก/เวลา/รางวัล และค่าที่ยังไม่ยืนยันตามค่าดิบ พร้อม TH-EN
+  2) Auto Claim Mail: อ่าน GetMailbox โดยตรง รับเฉพาะ Claimable=true, Claimed=false, Expired=false และนับสำเร็จเฉพาะ Ok=true ไม่ต้องเปิด Mailbox UI
+  3) ปิด toggle Mail แล้วไม่รับฉบับถัดไป; รองรับข้อมูลที่คืนตรงและรูปแบบ list ใน trace โดยไม่สั่ง Summon หรือ MarkRead อัตโนมัติ
+
+  >>> เวอร์ชันก่อนหน้า (v0.7.7 -> v0.7.8) <<<
+  1) เพิ่มเมนู Guild ถัดจาก Event พร้อมปุ่ม Teleport to Guild Island แบบ Manual ผ่าน GuildService.RF.TravelToIsland โดยไม่ส่ง argument
+  2) ใช้ UI/ภาษา TH-EN/remote helper เดิม แสดงสถานะตาม Ok และกันกดซ้ำระหว่างรอ โดยไม่แตะ Auto Guild เดิม
+
+  >>> เวอร์ชันก่อนหน้า (v0.7.6 -> v0.7.7) <<<
+  1) เพิ่มหน้าโหลด Dark Red พร้อม G และเปอร์เซ็นต์ตามขั้นตอน init จริง; แสดงหน้าหลักเมื่อครบ 100% และแจ้ง error โดยไม่แสดงว่าสำเร็จ
+  2) คืนเฟรมตาม budget 8ms ระหว่างสร้าง UI/อ่าน index/เรียน rarity และไม่สแกนแร่เต็มซ้ำระหว่างโหลด
+  3) รอ startup เสร็จก่อนเริ่ม worker อิสระ; cleanup หน้าโหลด/หน้าต่างที่ยังสร้างไม่ครบเมื่อ error หรือรันใหม่
+  4) เปลี่ยนโลโก้บน header และปุ่มลอยเป็นอักษร G โดยคง drag/hide/show เดิม
+
+  >>> เวอร์ชันก่อนหน้า (v0.7.5 -> v0.7.6) <<<
+  1) Movement กลางเขียน CFrame ก่อนกล้องอัปเดต และเทียบ desync กับตำแหน่งที่เขียนเฟรมก่อน ไม่ใช่ตำแหน่งล่วงหน้า
+  2) Frostbound tween ผ่าน CFrameValue แทน Root ตรงๆ: ปล่อย hover เดิม, คง rotation, เขียนตำแหน่ง/ล้าง velocity ทุกเฟรม และค้างปลายทางจนไปต่อหรือหยุด
+  3) เมื่อ movement อื่น/regen รับช่วงหรือเกมย้ายตัวจริง จะปล่อย tween ของ Frostbound ไม่เขียนตำแหน่งแข่งกัน; cleanup binding/value ตอนยกเลิก
+  4) Regen ตั้งเป้าหมายให้ render ขยับทุกเฟรมแทนการกระโดดทุก 0.1 วิ โดยคง HP 30/90 และการกลับระดับเดิม
+
+  >>> เวอร์ชันก่อนหน้า (v0.7.4 -> v0.7.5) <<<
+  1) Frostbound: Tracker ขึ้น Go through the big doors ให้บินไปประตู Stage 2 ตาม path ที่ยืนยันก่อน แล้วค่อยไปปกป้อง Christmas Tree
+  2) ใช้ flyTo/modelPart เดิม; ประตูยังไม่โหลดหรือบินไม่ถึงจะไม่ข้ามไปต้นไม้ และเพิ่มสถานะ TH/EN
+
+  >>> เวอร์ชันก่อนหน้า (v0.7.3 -> v0.7.4) <<<
+  1) เพิ่มเมนู Event / อีเวนต์ ถัดจาก Raid & Dungeon โดยคง Dark Red เดิม
+  2) ย้าย Auto Collect Present (Santa Gift) และ timeout จาก Monster ไป Event > Presents
+  3) ย้าย Frostbound พร้อมสถานะ/Retry/ความยาก/จำนวนคน/ระยะ Sleigh จาก Raid & Dungeon ไป Event > Frostbound โดยใช้ addon/config/callback เดิม
+
+  >>> เวอร์ชันก่อนหน้า (v0.7.2 -> v0.7.3) <<<
   1) แก้ UI ยังเทา/ขาวจาก config เก่าที่โหลด Aether/Light ทับ Dark Red: ย้ายธีมเก่าไป Dark Red ครั้งเดียว และเซฟ uiThemeMigrated
   2) หลังย้ายแล้วเลือกธีมอื่นได้และจำค่าตามเดิม โดยไม่ล้าง config ของฟีเจอร์อื่น
 
@@ -318,7 +390,107 @@
 -- กันรันซ้ำ / stop old copy
 local genv = (getgenv and getgenv()) or _G
 if genv.__ForgeMS then pcall(genv.__ForgeMS.stop) end
+if genv.__ForgeLoading then pcall(genv.__ForgeLoading.cancel) end
+local Boot = (function()
+    local boot = { loading = true, cancelled = false, percent = 0, instances = {} }
+    local gui, title, percentLabel, fill
+    local sliceAt = os.clock()
+    local function new(class, props, parent)
+        local object = Instance.new(class)
+        for key, value in pairs(props) do object[key] = value end
+        if parent then object.Parent = parent end
+        return object
+    end
+    local function attach()
+        local function tryParent(parent)
+            if parent and not gui.Parent then pcall(function() gui.Parent = parent end) end
+        end
+        if type(gethui) == "function" then local ok, parent = pcall(gethui); if ok then tryParent(parent) end end
+        local ok, core = pcall(game.GetService, game, "CoreGui")
+        if ok then tryParent(core) end
+        local players = game:GetService("Players")
+        local player = players.LocalPlayer
+        if player then tryParent(player:FindFirstChildOfClass("PlayerGui")) end
+    end
+    local function createPopup()
+        gui = new("ScreenGui", { Name = "ForgeScriptLoading", ResetOnSpawn = false, DisplayOrder = 1000000, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
+        local card = new("Frame", { Size = UDim2.new(0.65, 0, 0, 180), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(18, 7, 9), BorderSizePixel = 0, ClipsDescendants = true }, gui)
+        new("UISizeConstraint", { MinSize = Vector2.new(232, 180), MaxSize = Vector2.new(420, 180) }, card)
+        new("UICorner", { CornerRadius = UDim.new(0, 14) }, card)
+        new("UIStroke", { Color = Color3.fromRGB(64, 26, 30), Thickness = 1 }, card)
+        new("TextLabel", { Size = UDim2.fromOffset(56, 56), Position = UDim2.new(0.5, 0, 0, 12), AnchorPoint = Vector2.new(0.5, 0), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, Text = "G", TextSize = 48, TextColor3 = Color3.fromRGB(214, 48, 64) }, card)
+        title = new("TextLabel", { Size = UDim2.new(1, -32, 0, 32), Position = UDim2.fromOffset(16, 76), BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, Text = "", TextSize = 16, TextWrapped = true, TextColor3 = Color3.fromRGB(247, 235, 236) }, card)
+        percentLabel = new("TextLabel", { Size = UDim2.new(1, -32, 0, 28), Position = UDim2.fromOffset(16, 112), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, Text = tostring(boot.percent) .. "%", TextSize = 24, TextColor3 = Color3.fromRGB(247, 235, 236) }, card)
+        local track = new("Frame", { Size = UDim2.new(1, -48, 0, 8), Position = UDim2.fromOffset(24, 156), BackgroundColor3 = Color3.fromRGB(36, 16, 19), BorderSizePixel = 0 }, card)
+        new("UICorner", { CornerRadius = UDim.new(0, 4) }, track)
+        fill = new("Frame", { Size = UDim2.fromScale(boot.percent / 100, 1), BackgroundColor3 = Color3.fromRGB(214, 48, 64), BorderSizePixel = 0 }, track)
+        new("UICorner", { CornerRadius = UDim.new(0, 4) }, fill)
+        boot.gui = gui
+        attach()
+    end
+    function boot.checkpoint()
+        if boot.cancelled then error("Loading cancelled", 0) end
+        if not boot.loading then return end
+        -- คืนเฟรมตามเวลาที่ใช้จริง ไม่เพิ่มเวลารอปลอม
+        if os.clock() - sliceAt >= 0.008 then
+            task.wait()
+            sliceAt = os.clock()
+            if boot.cancelled then error("Loading cancelled", 0) end
+        end
+    end
+    function boot.advance(value)
+        boot.checkpoint()
+        if not boot.loading then return end
+        value = math.clamp(math.floor(value), 0, 99)
+        if value <= boot.percent then return end
+        boot.percent = value
+        percentLabel.Text = tostring(value) .. "%"
+        fill.Size = UDim2.fromScale(value / 100, 1)
+        attach()
+        task.wait()
+        sliceAt = os.clock()
+        boot.checkpoint()
+    end
+    function boot.setTitle(text) title.Text = text end
+    function boot.waitReady()
+        while boot.loading and not boot.cancelled do task.wait() end
+        return not boot.cancelled
+    end
+    function boot.cancel(skipRuntime)
+        if not boot.loading and not gui and not boot.window then return end
+        boot.cancelled, boot.loading = true, false
+        local stop, window = boot.stopRuntime, boot.window
+        boot.stopRuntime, boot.window = nil, nil
+        if not skipRuntime and stop then pcall(stop) end
+        if window and window.Unload then pcall(function() window:Unload() end) end
+        for _, instance in ipairs(boot.instances) do pcall(function() instance:Destroy() end) end
+        boot.instances = {}
+        if gui then gui:Destroy(); gui = nil; boot.gui = nil end
+    end
+    function boot.fail(err)
+        if boot.cancelled then return end
+        boot.cancel()
+        createPopup()
+        title.Text = boot.failureTitle or tostring(err)
+        warn("[ForgeMS][Load] " .. tostring(err))
+    end
+    function boot.finish()
+        if boot.cancelled then return end
+        boot.percent, boot.loading = 100, false
+        percentLabel.Text = "100%"
+        fill.Size = UDim2.fromScale(1, 1)
+        if boot.interfaceGui then boot.interfaceGui.Enabled = true end
+        boot.window, boot.stopRuntime = nil, nil
+        boot.instances = {}
+        task.wait()
+        if gui then gui:Destroy(); gui = nil; boot.gui = nil end
+    end
+    createPopup()
+    return boot
+end)()
+genv.__ForgeLoading = Boot
 
+local function initializeScript()
 ------------------------------------------------------------
 -- 0) รอเกมโหลดครบก่อนรันสคริปต์ (กัน error ตอน UI/remote/ตัวละครยังไม่พร้อม)
 --    ทุกขั้นมี timeout กันค้างถ้าบางอย่างไม่มา แก้ค่าเวลาได้ที่ LOAD_WAIT
@@ -348,15 +520,18 @@ do
     local PlayersSvc = game:GetService("Players")
     while not PlayersSvc.LocalPlayer do task.wait(0.1) end
     local localPlr = PlayersSvc.LocalPlayer
+    Boot.advance(5)
 
     -- 2) PlayerGui
     waitUntil(function() return localPlr:FindFirstChildOfClass("PlayerGui") ~= nil end, LOAD_WAIT.gui)
+    Boot.advance(10)
 
     -- 3) ตัวละคร + HumanoidRootPart + Humanoid
     waitUntil(function()
         local ch = localPlr.Character
         return ch and ch:FindFirstChild("HumanoidRootPart") and ch:FindFirstChildOfClass("Humanoid")
     end, LOAD_WAIT.character)
+    Boot.advance(15)
 
     -- 4) Knit โผล่ใน ReplicatedStorage (รองรับทั้งมี/ไม่มี Shared)
     waitUntil(function()
@@ -365,6 +540,7 @@ do
         local pk = (shared and shared:FindFirstChild("Packages")) or rs:FindFirstChild("Packages")
         return pk and pk:FindFirstChild("Knit") ~= nil
     end, LOAD_WAIT.knit)
+    Boot.advance(20)
 
     -- 5) asset ที่ค้างคิวโหลดหมด และนิ่งต่อเนื่อง LOAD_WAIT.settle วินาที
     local okCP, CP = pcall(game.GetService, game, "ContentProvider")
@@ -380,6 +556,7 @@ do
         end, LOAD_WAIT.assets)
     end
 
+    Boot.advance(25)
     print(("[ForgeMS] game ready (%.1fs) -> starting script"):format(os.clock() - t0))
 end
 
@@ -442,6 +619,7 @@ local CFG = {
     autoSantaGift = false,       -- Auto เก็บ Santa Gift (workspace.Debris.SantaGifts)
     santaGiftTimeout = 15,       -- ชนแล้วไม่หายภายในกี่วิ แล้วข้ามชิ้นนั้น (5-120)
     autoBoss     = false,
+    bossName     = "Skeleton King",
     bossTier     = 1,
     bossCooldown = 600,
     autoPotion   = false,
@@ -487,10 +665,15 @@ local CFG = {
     autoClaimAltar = false,
     autoClaimGroup = false,
     autoClaimSeasonal = false,
+    autoClaimSeasonalMinReady = 1, -- รอให้ปุ่ม Open พร้อมกันกี่อันค่อยกด (1-3)
+    autoClaimSeasonalPoll = 2,     -- ตรวจหน้ากิจกรรมทุกกี่วิ (1-60)
     autoClaimReturning = false,
     autoExMastery = false,
     autoExCraft = false,
     autoExGuild = false,
+    guildTravelTimeout = 8,
+    guildBossTimeout = 8,
+    waypointTimeout = 8,
     autoExEventChest = false,
     autoExAccessory = false,
     autoExEnhance = false,
@@ -561,7 +744,7 @@ local TEXT = {
         start = "เริ่มขุด", stop = "หยุด",
         sellOn = "ขายออโต้: เปิด", sellOff = "ขายออโต้: ปิด",
         lang = "ภาษา: ไทย", speed = "ความเร็ว ",
-        idle = "พร้อมแล้ว",
+        idle = "พร้อมแล้ว", loadingScript = "กำลังโหลดสคริปต์", scriptLoadFailed = "โหลดสคริปต์ไม่สำเร็จ",
         mining = "กำลังขุด: ",
         noTool = "ไม่เจอพิกแอกซ์ในมือ ถือไว้ก่อน",
         noRock = "ไม่เจอหิน รอสแกนใหม่...",
@@ -576,8 +759,33 @@ local TEXT = {
         valMine = "ขุดหิน", valMob = "ตีมอน",
         tabHome = "หน้าหลัก", tabMining = "ขุดแร่", tabForge = "หลอม", tabForgeGear = "หลอม & อุปกรณ์", tabCombat = "ต่อสู้", tabSelling = "ขายแร่", tabSetting = "ตั้งค่า", tabMisc = "อื่นๆ",
         tabRaid = "เรด & ดันเจี้ยน", tabDungeon = "ดันเจี้ยน",
+        tabEvent = "อีเวนต์", tabPresents = "Presents", grpPresents = "ของขวัญ",
+        tabTeleport = "Teleport", waypointTitle = "Waypoint Teleport",
+        waypointDesc = "กดปุ่มเพื่อวาร์ป หยุด Farm และปล่อย hover ก่อนส่งคำขอ หากต้องการ Farm ต่อให้กด Start Farm อีกครั้ง",
+        waypointAsura = "ไป Asura's Temple (Manual)", waypointTownHall = "ไป Town Hall (Manual)",
+        waypointIdle = "เลือกจุดหมายแล้วกดปุ่ม", waypointRequesting = "กำลังส่งคำขอวาร์ป...",
+        waypointAccepted = "เซิร์ฟเวอร์รับคำขอวาร์ปแล้ว", waypointFailed = "วาร์ปด้วย Waypoint ไม่สำเร็จ",
+        waypointMissing = "ไม่พบ remote RequestTeleport",
+        tabGuild = "กิลด์", cardGuildTravel = "ไปเกาะกิลด์ (Manual)",
+        cardGuildTravelDesc = "กดปุ่มเพื่อไปหรือออกจากเกาะกิลด์ ไม่ต้อง Start Farm และไม่ลาออกจากกิลด์",
+        cardGuildLeave = "ออกจากเกาะกิลด์ (Manual)", guildLeaveRequesting = "กำลังส่งคำขอออกจากเกาะกิลด์...",
+        guildLeaving = "กำลังออกจากเกาะกิลด์...", guildLeaveFailed = "ออกจากเกาะกิลด์ไม่สำเร็จ",
+        guildLeaveMissing = "ไม่พบ remote ออกจากเกาะกิลด์",
+        guildTravelIdle = "พร้อมเดินทางไปเกาะกิลด์", guildTravelRequesting = "กำลังส่งคำขอไปเกาะกิลด์...",
+        guildTraveling = "กำลังเดินทางไปเกาะกิลด์...", guildTravelFailed = "ไปเกาะกิลด์ไม่สำเร็จ",
+        guildTravelMissing = "ไม่พบ remote ไปเกาะกิลด์",
+        guildBossTitle = "สถานะ Guild Boss", guildBossRefresh = "รีเฟรชสถานะ Guild Boss",
+        guildBossDesc = "อ่าน GetBossState เมื่อกดปุ่มเท่านั้น เวลาและรางวัลเป็นข้อมูล ณ ตอนรีเฟรช ไม่สั่งเรียกบอส",
+        guildBossIdle = "กดรีเฟรชเพื่ออ่านสถานะบอส", guildBossLoading = "กำลังอ่านสถานะ Guild Boss...",
+        guildBossFailed = "อ่านสถานะ Guild Boss ไม่สำเร็จ", guildBossMissing = "ไม่พบ remote GetBossState",
+        guildBossYes = "ใช่", guildBossNo = "ไม่", guildBossUnknown = "—", guildBossSeconds = "%d วิ",
+        guildBossSummary = "สถานะ: %s | Tier: %s\nHealth: %s | สมาชิกที่อยู่: %s\nเลเวลกิลด์: %s | GuildXP: %s\nCanSummon: %s | ชนะแล้ว: %s | รับหีบแล้ว: %s\nCountdown: %s | Reset: %s | Retry: %s\nPartyHealth (ค่าดิบ): %s\nRandomOres: Count %s, Amount %s",
+        guildBossRewards = "รางวัล", guildBossBonus = "โบนัส", guildBossRewardLine = "%s x%s",
+        guildBossChance = " (Chance: %s ตามค่าดิบ)",
         tabFrostbound = "Frostbound", cardFrostbound = "Auto Frostbound Workshop", cardFrostboundRetry = "Retry อัตโนมัติหลังบอสตาย",
         cardFrostboundRetryDesc = "ถ้าบอสใน Frostbound ตายหรือรอบจบ ให้เริ่มรอบใหม่ให้อัตโนมัติ",
+        frostboundStatusDoors = "Auto Frostbound [3/4]: กำลังบินไปประตูใหญ่",
+        frostboundStatusDoorWait = "Auto Frostbound [3/4]: รอประตูใหญ่โหลด...",
         cardNoclip = "Noclip (ทะลุกำแพง)", cardNoclipDesc = "ปิดการชนของตัวละคร เดินทะลุพื้น/กำแพงได้ เปิดค้างไว้จนกว่าจะปิดสวิตช์",
         tabRock = "Farm Rock", tabMonster = "มอนสเตอร์",
         tabRockDesc = "ขุดหินตามโซน/แร่ที่เลือก + ขายออโต้",
@@ -647,16 +855,21 @@ local TEXT = {
         cardForgeMold = "Auto Mold", cardForgeMoldDesc = "คลิกทุบแม่พิมพ์ (Debris.Mold) อัตโนมัติ",
         cardForgeHammer = "Auto Hammer", cardForgeHammerDesc = "ตีดาบ/กดโน้ต Hammer (HammerMinigame & SwordGlow) อัตโนมัติ",
         cardForgeAccept = "Auto Accept", cardForgeAcceptDesc = "กดปุ่ม Accept หลัง Forge เสร็จอัตโนมัติ",
-        cardBoss = "Auto boss (ปุ่ม B)", cardBossDesc = "บินไป Boss Gate สร้างปาร์ตี้ ขุดเสาโล่ แล้วตีบอส หยุดรอเมื่อมี Comet",
-        cardBossTier = "Boss tier (1-4)", cardBossTierDesc = "1 normal · 2 epic · 3 legendary · 4 mythic",
-        cardBossCd = "Boss cooldown wait (s)", cardBossCdDesc = "รอบเกิดบอสตามเวลาจริง (วินาที) 600-3600 (ค่าเริ่มต้น 600 = ทุก 10 นาที) โดน cooldown ในรอบ 00:00-00:10 จะรอถึง 00:11",
+        cardBoss = "Auto boss (ปุ่ม B)", cardBossDesc = "ต้องกด Start Farm: Skeleton King ใช้ Boss Gate และเสาโล่; Asura's Incarnate (Island 4) ใช้ Waypoint ไป Asura's Temple แล้วบินไปจุดสร้างห้อง Workspace.Proximity.CreateParty ก่อนสร้างห้องและตีบอส หยุดรอเมื่อมี Comet",
+        cardBossTarget = "บอสที่จะทำ", cardBossTargetDesc = "ปิด Auto Boss และรอรอบเดิมจบก่อนเปลี่ยนเป้าหมาย ค่า Tier แยกกันตามบอส",
+        bossTargetSkeleton = "Skeleton King", bossTargetAsura = "Asura's Incarnate (Island 4)",
+        bossTargetBusy = "ปิด Auto Boss และรอรอบปัจจุบันจบก่อนเปลี่ยนบอส",
+        bossAsuraTravel = "Auto Boss: กำลังไป Asura's Temple", bossAsuraTravelFailed = "Auto Boss: ไป Asura's Temple ไม่สำเร็จ",
+        bossAsuraFly = "Auto Boss: บินไปจุดสร้างห้อง", bossAsuraGateMissing = "Auto Boss: ไม่เจอจุดสร้างห้อง", bossAsuraFlyFailed = "Auto Boss: บินไปจุดสร้างห้องไม่สำเร็จ",
+        cardBossTier = "Boss tier (1-4)", cardBossTierDesc = "ค่า Tier ของบอสที่เลือก: Skeleton King เริ่ม 1, Asura เริ่ม 3",
+        cardBossCd = "Boss cooldown wait (s)", cardBossCdDesc = "ตั้งรอบ cooldown ใช้กติกาเดียวกันทั้ง Skeleton King และ Asura 600-3600 วิ",
         grpCombat = "ต่อสู้: Parry / Comet",
         grpBoss = "บอสออโต้",
         grpPotion = "โพชั่นออโต้",
         grpForge = "ฟอร์จออโต้",
         grpClaim = "Auto claim รางวัล",
         cardClaimCodex = "Auto claim Codex", cardClaimCodexDesc = "เรียก CodexService.RF.ClaimAll เพื่อรับรางวัลสมุดสะสมที่ยังไม่รับ ทำงานทันทีที่เปิด toggle",
-        cardClaimMail = "Auto claim Mail", cardClaimMailDesc = "อ่าน guid เมลจาก Mailbox.Window.Frame.InfoSection.List แล้วเรียก MailService.RF.Claim(guid) ทีละฉบับ",
+        cardClaimMail = "Auto claim Mail", cardClaimMailDesc = "อ่าน GetMailbox แล้ว Claim ทีละฉบับเฉพาะเมลที่รับได้ ยังไม่รับ และไม่หมดอายุ ไม่ต้องเปิดหน้าต่าง Mailbox",
         cardClaimLevel = "Auto claim Level Rewards", cardClaimLevelDesc = "เรียก LevelRewardsService.RF.ClaimAll เพื่อรับรางวัลเลเวล",
         cardClaimMedal = "Auto claim Medal Quest", cardClaimMedalDesc = "เรียก MedalQuestService.RF.Check แล้ว Claim เพื่อรับรางวัลเหรียญ",
         cardClaimQuestBoard = "Auto claim Quest Board", cardClaimQuestBoardDesc = "เรียก QuestBoardService.RF.ClaimQuest และ ClaimChest เพื่อรับรางวัลกระดานเควส",
@@ -685,7 +898,9 @@ local TEXT = {
         cardClaimDaily = "Auto claim Daily Login", cardClaimDailyDesc = "เรียก DailyLoginService.RF.Claim เพื่อรับรางวัลล็อกอินรายวัน",
         cardClaimAltar = "Auto claim Twilight Altar", cardClaimAltarDesc = "เรียก TwilightAltarService.RF.Offer แล้ว ClaimDaily เพื่อรับรางวัลแท่นบูชา",
         cardClaimGroup = "Auto claim Group Reward", cardClaimGroupDesc = "เรียก GroupRewardService.RF.Check แล้ว Claim เพื่อรับรางวัลกลุ่ม",
-        cardClaimSeasonal = "Auto claim Seasonal Event", cardClaimSeasonalDesc = "กดปุ่มรับรางวัลอีเวนต์ PlayerGui.EventPageV2.Window.Frame.Content.Frostforge.Pages.Hearth.Open1-3",
+        cardClaimSeasonal = "Auto Collect Present (Event UI)", cardClaimSeasonalDesc = "กด Open1-3 เมื่อเกมแสดงปุ่มพร้อมรับ ตรวจตามความถี่ที่ตั้งไว้ด้านล่าง ไม่ต้อง Start Farm และไม่บินเก็บ Santa Gift",
+        cardClaimSeasonalMinReady = "รอให้เก็บพร้อมกัน (1-3)", cardClaimSeasonalMinReadyDesc = "กดเฉพาะเมื่อปุ่มพร้อมรับครบตามจำนวนที่ตั้ง (1=มีอันเดียวก็กด, 3=รอครบ 3 พร้อมกัน) ถ้ายังไม่ครบจะรอตรวจถัดไป และต้องเปิดหน้ากิจกรรมค้างไว้",
+        cardClaimSeasonalPoll = "ความถี่ตรวจหน้ากิจกรรม (วิ, 1-60)", cardClaimSeasonalPollDesc = "ตั้งแยกสำหรับ Present เท่านั้น ค่าเริ่มต้น 2 วิ (เดิมใช้ Claim interval 30 วิจึงเก็บช้า) ไม่เปลี่ยนรอบของ Mail/Codex/อื่น ๆ",
         cardClaimReturning = "Auto claim Returning Event", cardClaimReturningDesc = "เรียก ReturningEventService.RF.ClaimQuest และ ClaimTier เพื่อรับรางวัลอีเวนต์กลับมา",
         grpExtras = "Auto เพิ่มเติม (ฟรี/ปลอดภัย)",
         cardExMastery = "Auto Mastery (Claim + UseDouble)", cardExMasteryDesc = "เรียก MasteryService.RF.Claim และ UseDouble เพื่อรับรางวัลและใช้โบนัส Mastery",
@@ -730,7 +945,7 @@ local TEXT = {
         start = "Start mining", stop = "Stop",
         sellOn = "Auto sell: ON", sellOff = "Auto sell: OFF",
         lang = "Language: EN", speed = "Speed ",
-        idle = "Ready",
+        idle = "Ready", loadingScript = "Loading script", scriptLoadFailed = "Script loading failed",
         mining = "Mining: ",
         noTool = "No pickaxe in hand, equip it first",
         noRock = "No rock found, rescanning...",
@@ -745,8 +960,33 @@ local TEXT = {
         valMine = "Mine rocks", valMob = "Hit mobs",
         tabHome = "Home", tabMining = "Mine", tabForge = "Forge", tabForgeGear = "Forge & Gear", tabCombat = "Combat", tabSelling = "Sell", tabSetting = "Setting", tabMisc = "Misc",
         tabRaid = "Raid & Dungeon", tabDungeon = "Dungeon",
+        tabEvent = "Event", tabPresents = "Presents", grpPresents = "Presents",
+        tabTeleport = "Teleport", waypointTitle = "Waypoint Teleport",
+        waypointDesc = "Press a button to teleport. Stops Farm and releases hover before requesting. Press Start Farm again to resume farming.",
+        waypointAsura = "Asura's Temple (Manual)", waypointTownHall = "Town Hall (Manual)",
+        waypointIdle = "Choose a destination and press its button", waypointRequesting = "Requesting waypoint teleport...",
+        waypointAccepted = "Teleport request accepted by the server", waypointFailed = "Waypoint teleport failed",
+        waypointMissing = "RequestTeleport remote not found",
+        tabGuild = "Guild", cardGuildTravel = "Teleport to Guild Island (Manual)",
+        cardGuildTravelDesc = "Manually travel to or leave your guild island. Start Farm is not required. Leaving the island does not leave your guild.",
+        cardGuildLeave = "Leave Guild Island (Manual)", guildLeaveRequesting = "Requesting to leave the guild island...",
+        guildLeaving = "Leaving the guild island...", guildLeaveFailed = "Could not leave the guild island",
+        guildLeaveMissing = "LeaveIsland remote not found",
+        guildTravelIdle = "Ready to travel to your guild island", guildTravelRequesting = "Requesting guild island travel...",
+        guildTraveling = "Traveling to your guild island...", guildTravelFailed = "Guild island travel failed",
+        guildTravelMissing = "Guild island travel remote not found",
+        guildBossTitle = "Guild Boss State", guildBossRefresh = "Refresh Guild Boss State",
+        guildBossDesc = "Read GetBossState only when pressed. Times and rewards reflect the last refresh. Does not summon the boss.",
+        guildBossIdle = "Press refresh to read the boss state", guildBossLoading = "Reading Guild Boss state...",
+        guildBossFailed = "Could not read Guild Boss state", guildBossMissing = "GetBossState remote not found",
+        guildBossYes = "Yes", guildBossNo = "No", guildBossUnknown = "—", guildBossSeconds = "%ds",
+        guildBossSummary = "State: %s | Tier: %s\nHealth: %s | Members here: %s\nGuild level: %s | GuildXP: %s\nCanSummon: %s | Defeated: %s | Chest claimed: %s\nCountdown: %s | Reset: %s | Retry: %s\nPartyHealth (raw): %s\nRandomOres: Count %s, Amount %s",
+        guildBossRewards = "Rewards", guildBossBonus = "Bonus", guildBossRewardLine = "%s x%s",
+        guildBossChance = " (Chance: %s, raw)",
         tabFrostbound = "Frostbound", cardFrostbound = "Auto Frostbound Workshop", cardFrostboundRetry = "Auto Retry after boss dies",
         cardFrostboundRetryDesc = "Automatically start a new Frostbound run after the boss dies or the run ends",
+        frostboundStatusDoors = "Auto Frostbound [3/4]: Flying to the big doors",
+        frostboundStatusDoorWait = "Auto Frostbound [3/4]: Waiting for the big doors to load...",
         cardNoclip = "Noclip (walk through walls)", cardNoclipDesc = "Disable your character's collision so you can walk through floors/walls. Stays on until you turn it off",
         tabRock = "Farm Rock", tabMonster = "Monster",
         tabRockDesc = "Mine rocks by selected zone/ore + auto sell",
@@ -817,16 +1057,21 @@ local TEXT = {
         cardForgeMold = "Auto Mold", cardForgeMoldDesc = "Auto-clicks Debris.Mold to break the mold",
         cardForgeHammer = "Auto Hammer", cardForgeHammerDesc = "Auto-hits Hammer notes and Debris SwordGlow",
         cardForgeAccept = "Auto Accept", cardForgeAcceptDesc = "Auto-clicks Accept on the Forge EndScreen",
-        cardBoss = "Auto boss (key B)", cardBossDesc = "Fly to Boss Gate, create a party, break shield pillars, then hit the boss. Waits while a Comet exists",
-        cardBossTier = "Boss tier (1-4)", cardBossTierDesc = "1 normal · 2 epic · 3 legendary · 4 mythic",
-        cardBossCd = "Boss cooldown wait (s)", cardBossCdDesc = "Boss real-time respawn cycle in seconds, 600-3600 (default 600 = every 10 min). Cooldown inside 00:00-00:10 waits until 00:11",
+        cardBoss = "Auto boss (key B)", cardBossDesc = "Requires Start Farm: Skeleton King uses Boss Gate and shield pillars; Asura's Incarnate (Island 4) uses the Asura's Temple waypoint, then flies to the party gate (Workspace.Proximity.CreateParty) before creating a party and fighting. Waits while a Comet exists",
+        cardBossTarget = "Boss target", cardBossTargetDesc = "Turn Auto Boss off and wait for the current cycle to finish before changing targets. Tiers are saved separately for each boss",
+        bossTargetSkeleton = "Skeleton King", bossTargetAsura = "Asura's Incarnate (Island 4)",
+        bossTargetBusy = "Turn Auto Boss off and wait for the current cycle before changing targets",
+        bossAsuraTravel = "Auto Boss: Traveling to Asura's Temple", bossAsuraTravelFailed = "Auto Boss: Could not travel to Asura's Temple",
+        bossAsuraFly = "Auto Boss: Flying to party gate", bossAsuraGateMissing = "Auto Boss: Party gate not found", bossAsuraFlyFailed = "Auto Boss: Could not reach the party gate",
+        cardBossTier = "Boss tier (1-4)", cardBossTierDesc = "Tier for the selected boss: Skeleton King defaults to 1; Asura defaults to 3",
+        cardBossCd = "Boss cooldown wait (s)", cardBossCdDesc = "Cooldown period applied the same way to Skeleton King and Asura, 600-3600 seconds",
         grpCombat = "Auto Parry / Auto Comet",
         grpBoss = "Auto Boss",
         grpPotion = "Auto Potion",
         grpForge = "Auto Forge",
         grpClaim = "Auto Claim Rewards",
         cardClaimCodex = "Auto claim Codex", cardClaimCodexDesc = "Calls CodexService.RF.ClaimAll to claim Codex rewards. Runs at once when the toggle turns on",
-        cardClaimMail = "Auto claim Mail", cardClaimMailDesc = "Reads mail guids from Mailbox.Window.Frame.InfoSection.List and calls MailService.RF.Claim(guid) for each mail",
+        cardClaimMail = "Auto claim Mail", cardClaimMailDesc = "Reads GetMailbox and claims only claimable, unclaimed, unexpired mails. Does not require the Mailbox window to be open",
         cardClaimLevel = "Auto claim Level Rewards", cardClaimLevelDesc = "Calls LevelRewardsService.RF.ClaimAll to claim level rewards",
         cardClaimMedal = "Auto claim Medal Quest", cardClaimMedalDesc = "Calls MedalQuestService.RF.Check then Claim to claim medal rewards",
         cardClaimQuestBoard = "Auto claim Quest Board", cardClaimQuestBoardDesc = "Calls QuestBoardService.RF.ClaimQuest and ClaimChest to claim quest board rewards",
@@ -855,7 +1100,9 @@ local TEXT = {
         cardClaimDaily = "Auto claim Daily Login", cardClaimDailyDesc = "Calls DailyLoginService.RF.Claim to claim the daily login reward",
         cardClaimAltar = "Auto claim Twilight Altar", cardClaimAltarDesc = "Calls TwilightAltarService.RF.Offer then ClaimDaily to claim altar rewards",
         cardClaimGroup = "Auto claim Group Reward", cardClaimGroupDesc = "Calls GroupRewardService.RF.Check then Claim to claim group rewards",
-        cardClaimSeasonal = "Auto claim Seasonal Event", cardClaimSeasonalDesc = "Clicks the event reward buttons PlayerGui.EventPageV2.Window.Frame.Content.Frostforge.Pages.Hearth.Open1-3",
+        cardClaimSeasonal = "Auto Collect Present (Event UI)", cardClaimSeasonalDesc = "Clicks Open1-3 only when the game shows them ready. Uses the poll rate below. No Start Farm required; does not fly to Santa Gifts",
+        cardClaimSeasonalMinReady = "Wait for gifts ready (1-3)", cardClaimSeasonalMinReadyDesc = "Clicks only when that many gift buttons are ready together (1=claim on the first, 3=wait for all three). While the count is short it waits for the next check, and the event page must stay open",
+        cardClaimSeasonalPoll = "Event page check rate (s, 1-60)", cardClaimSeasonalPollDesc = "Present only, default 2s (the shared 30s Claim interval made it feel slow). Other claims such as Mail/Codex keep their own interval",
         cardClaimReturning = "Auto claim Returning Event", cardClaimReturningDesc = "Calls ReturningEventService.RF.ClaimQuest and ClaimTier to claim returning event rewards",
         grpExtras = "Auto Extras (free/safe)",
         cardExMastery = "Auto Mastery (Claim + UseDouble)", cardExMasteryDesc = "Calls MasteryService.RF.Claim and UseDouble to claim rewards and use the Mastery bonus",
@@ -903,6 +1150,7 @@ local function L(key) return TEXT[CFG.lang][key] end
 ------------------------------------------------------------
 local alive        = true
 local regenActive  = false
+local regenGoal    = nil
 local REGEN_TRIGGER = 30
 local REGEN_TARGET  = 90
 local REGEN_Y       = 80
@@ -915,10 +1163,11 @@ end
 local rockCache    = {}
 local lastScan     = 0
 local hoverCF      = nil
+local hoverAppliedPos = nil
 local critFn       = nil
 local attackFaceUntil = 0 -- attackMonster เป็นเจ้าของการหันระหว่างตีมอน
 local combatActive = false -- true ระหว่าง combatAttack (addon ใช้วิธีตีแบบ Auto Farm) -> critFn ทำงานได้แม้ addonBusy
-local hoverConn    = nil
+local HOVER_RENDER_STEP = "ForgeMineSellMovement"
 local charConn     = nil
 local hideConn     = nil
 local oreWatchConn = nil
@@ -1230,7 +1479,9 @@ end
 
 local function releaseHover()
     hoverCF = nil
+    hoverAppliedPos = nil
     critFn = nil
+    regenGoal = nil
     setNoclip(false)
     local h = getHumanoid()
     if h then h.PlatformStand = false end
@@ -1239,7 +1490,10 @@ end
 local function startHover()
     local root = hrp()
     if not root then return end
-    if not hoverCF then hoverCF = root.CFrame end
+    if not hoverCF then
+        hoverCF = root.CFrame
+        hoverAppliedPos = root.Position
+    end
     setNoclip(true)
     local h = getHumanoid()
     if h then h.PlatformStand = true end
@@ -1299,9 +1553,9 @@ end
 
 local nextNoclipAt = 0
 local hoverDesyncAt = nil
--- ใช้ RenderStepped (หลัง physics ก่อนวาด): เขียน CFrame ทีหลังสุด เกม/physics จึงดึงตัวละครกลับไม่ได้
+-- ขยับก่อนกล้องอัปเดต เพื่อให้กล้องกับตัวละครใช้ CFrame ของเฟรมเดียวกัน
 -- ห้าม anchor root: เกมบางส่วนไม่ขยับตัวละครที่ถูก anchor (hoverCF ไปถึงเป้าแต่ตัวจริงค้าง = วิญญาณไปก่อน)
-hoverConn = RunService.RenderStepped:Connect(function(dt)
+RunService:BindToRenderStep(HOVER_RENDER_STEP, Enum.RenderPriority.Camera.Value - 1, function(dt)
     local root = hrp()
     if hoverCF and root then
         -- ไม่มีการขุดและไม่มี addon ทำงาน = ปล่อยตัวละครลงพื้น ไม่ค้างลอย
@@ -1319,13 +1573,15 @@ hoverConn = RunService.RenderStepped:Connect(function(dt)
         end
         -- เกมวาร์ปจริง (ย้ายไกลมาก/หลุดแผนที่) เท่านั้นถึงปล่อย hover
         local rp = root.Position
-        if (rp - hoverCF.Position).Magnitude > 150 or rp.Y < -150 then
+        -- Heartbeat อาจขยับค่าล่วงหน้าแล้ว ต้องเทียบกับ CFrame ที่เขียนเฟรมก่อน
+        local reference = hoverAppliedPos or hoverCF.Position
+        if (rp - reference).Magnitude > 150 or rp.Y < -150 then
             releaseHover()
             return
         end
         -- ตัวละครจริงไม่ตาม hoverCF (เช่นเกม/physics ดึงกลับ): ยึดตำแหน่งจริงของตัวเป็นหลัก
         -- กัน hoverCF วิ่งไปถึงเป้าแล้วเริ่มขุดทั้งที่ตัวยังอยู่จุดเดิม
-        if (rp - hoverCF.Position).Magnitude > 6 then
+        if (rp - reference).Magnitude > 6 then
             hoverDesyncAt = hoverDesyncAt or os.clock()
             if os.clock() - hoverDesyncAt > 0.5 then
                 hoverCF = CFrame.new(rp) * hoverCF.Rotation
@@ -1335,7 +1591,9 @@ hoverConn = RunService.RenderStepped:Connect(function(dt)
             hoverDesyncAt = nil
         end
         -- critFn ขับเคลื่อนเองเฉพาะเมื่อไม่มี moveTo/addonTweenTo ทำงานอยู่ (กันแย่งเป้าดึงกลับจุดเดิม)
-        if critFn and tweenLock == 0 and (combatActive or not addonBusy()) then
+        if regenActive and regenGoal then
+            stepToward(regenGoal, dt)
+        elseif critFn and tweenLock == 0 and (combatActive or not addonBusy()) then
             local ok, goal, look, pitchDeg = pcall(critFn)
             if ok and goal and look then
                 stepToward(tweenWaypoint(hoverCF.Position, goal), dt)
@@ -1366,6 +1624,7 @@ hoverConn = RunService.RenderStepped:Connect(function(dt)
             end
         end
         root.CFrame = hoverCF
+        hoverAppliedPos = hoverCF.Position
         if (hoverCF.Position - lastHoverPos).Magnitude > 0.2 then
             lastHoverPos = hoverCF.Position
             markProgress() -- ตัวละครกำลังบินอยู่ = ไม่ค้าง
@@ -1379,6 +1638,8 @@ end)
 
 charConn = lp.CharacterAdded:Connect(function()
     hoverCF = nil
+    hoverAppliedPos = nil
+    regenGoal = nil
     hoverDesyncAt = nil
     tweenLock = 0
 end)
@@ -1465,6 +1726,22 @@ local function addonTweenTo(targetOrFn, stopDist, timeout, shouldContinue)
     return ok and res or false
 end
 
+Boot.stopRuntime = function()
+    if Addons.ms then Addons.ms.stop(); return end
+    alive = false
+    RunService:UnbindFromRenderStep(HOVER_RENDER_STEP)
+    for _, connection in pairs({ charConn, hideConn, oreWatchConn, indexWatchConn }) do
+        if connection then connection:Disconnect() end
+    end
+    releaseHover()
+    for _, addon in pairs(Addons) do
+        if type(addon) == "table" then
+            local stop = addon.destroy or addon.stop
+            if type(stop) == "function" then pcall(stop) end
+        end
+    end
+end
+Boot.advance(30)
 ------------------------------------------------------------
 -- 5) หาหิน / find rocks
 ------------------------------------------------------------
@@ -1785,6 +2062,7 @@ local function learnOreRarities(force)
     if not dataOre then return end
     oreRarityLearned = true
     for _, d in ipairs(dataOre:GetDescendants()) do
+        Boot.checkpoint()
         if d:IsA("ModuleScript") then
             local ok, mod = pcall(require, d)
             if ok and type(mod) == "table" then
@@ -2021,6 +2299,7 @@ local function loadWorldIndexItems(prefix, targetSet)
         local gname = g.Name
         if gname:sub(1, #prefix) == prefix then
             for _, b in ipairs(g:GetDescendants()) do
+                Boot.checkpoint()
                 if b:IsA("TextButton") then
                     local nm = cleanOreName(b.Name)
                     if nm == "" or nm == "Button" or nm == "TextButton" or nm == "Frame" or nm:match("^%d+$") then
@@ -2144,7 +2423,9 @@ local function scanRocks()
     end
 end
 
+local bootOresCollected = false
 local function collectOres()
+    if Boot.loading and bootOresCollected then return end
     autoLoadIndex()
     learnOreRarities()
     -- รายชื่อแร่ทั้งหมดจาก ReplicatedStorage.Shared.Data.Ore (สำรองถ้าอ่านหน้า Index ไม่ได้)
@@ -2167,6 +2448,7 @@ local function collectOres()
                 for _, rock in ipairs(spawnLoc:GetChildren()) do
                     if rock:IsA("Model") or rock:IsA("BasePart") then
                         readRockOres(rock)
+                        Boot.checkpoint()
                     end
                 end
             end
@@ -2174,7 +2456,8 @@ local function collectOres()
     end
     lastScan = 0 -- บังคับสแกนใหม่ทันทีเมื่อเปิด/รีเฟรชรายการแร่
     scanRocks()
-    for _, rock in ipairs(rockCache) do readRockOres(rock) end
+    for _, rock in ipairs(rockCache) do readRockOres(rock); Boot.checkpoint() end
+    bootOresCollected = true
 end
 
 local function findRock()
@@ -4122,7 +4405,7 @@ local function startMining()
                     setStatus(L(anySkipped and "noRockSkipped" or "noRock"))
                     markProgress() -- รอหินรีเกิดคือรอปกติ ไม่ใช่ค้าง
                     -- รีสแกนถี่ขึ้นตอนไม่มีหิน แต่ไม่ rebuild rockCache ทุก 0.3 วิ (เดิม lastScan=0 = สแกนเต็มทุก loop)
-                    lastScan = os.clock() - math.max(0, (CFG.scanInterval or 5) - 1.5)
+                    lastScan = math.min(lastScan, os.clock() - math.max(0, (CFG.scanInterval or 5) - 1.5))
                     task.wait(0.3)
                 else
                     local done = mineRock(rock, tool)
@@ -4147,6 +4430,7 @@ local function stopMining()
     if refreshUI then refreshUI() end
 end
 
+Boot.advance(35)
 ------------------------------------------------------------
 -- 8) เมนู / menu
 ------------------------------------------------------------
@@ -4359,6 +4643,9 @@ function Addons.readSection(name, oldFile)
 end
 
 loadConfig()
+Boot.setTitle(L("loadingScript"))
+Boot.failureTitle = L("scriptLoadFailed")
+Boot.advance(40)
 
 local uiRefs = {
     modeDrops = {},
@@ -4429,6 +4716,8 @@ local ForgeUI = (function()
             inst[k] = v
         end
         if parent then inst.Parent = parent end
+        if Boot.loading then Boot.instances[#Boot.instances + 1] = inst end
+        Boot.checkpoint()
         return inst
     end
 
@@ -5180,6 +5469,20 @@ local ForgeUI = (function()
 
         local gui = Instance.new("ScreenGui")
         gui.Name = "ForgeMineSellUI"
+        gui.Enabled = not Boot.loading
+        Boot.interfaceGui, Boot.window = gui, Win
+        function Win:Unload()
+            if unloaded then return end
+            unloaded = true
+            for _, cb in ipairs(unloadedCbs) do pcall(cb) end
+            for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+            for _, tab in ipairs(tabs) do
+                for _, section in ipairs(tab.sectionList) do
+                    for _, item in ipairs(section.items) do pcall(function() item:Destroy() end) end
+                end
+            end
+            pcall(function() gui:Destroy() end)
+        end
         gui.ResetOnSpawn = false
         gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
         gui.DisplayOrder = 999999
@@ -5201,6 +5504,7 @@ local ForgeUI = (function()
             pcall(function() gui.Parent = LocalPlayer:WaitForChild("PlayerGui", 5) end)
         end
 
+        Boot.advance(50)
         local root = new("Frame", {
             Size = UDim2.fromScale(1, 1),
             BackgroundTransparency = 1,
@@ -5231,9 +5535,11 @@ local ForgeUI = (function()
             Active = true,
             ZIndex = 2,
         }, base)
+        local logo = new("TextLabel", { Size = UDim2.fromOffset(32, 32), Position = UDim2.new(0, 20, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), BackgroundColor3 = THEME.accent, BorderSizePixel = 0, Font = F_BOLD, Text = "G", TextSize = 24, TextColor3 = THEME.accentText }, header)
+        addCorner(logo, 10)
         local titleLabel = new("TextLabel", {
-            Size = UDim2.new(1, -332, 0, 24),
-            Position = UDim2.fromOffset(20, 12),
+            Size = UDim2.new(1, -376, 0, 24),
+            Position = UDim2.fromOffset(64, 12),
             BackgroundTransparency = 1,
             Font = F_BOLD,
             Text = Settings.Title or "",
@@ -5244,8 +5550,8 @@ local ForgeUI = (function()
             TextTruncate = Enum.TextTruncate.AtEnd,
         }, header)
         local subtitleLabel = new("TextLabel", {
-            Size = UDim2.new(1, -332, 0, 18),
-            Position = UDim2.fromOffset(20, 36),
+            Size = UDim2.new(1, -376, 0, 18),
+            Position = UDim2.fromOffset(64, 36),
             BackgroundTransparency = 1,
             Font = F_BODY,
             Text = Settings.Subtitle or "",
@@ -5660,15 +5966,10 @@ local ForgeUI = (function()
             AutoButtonColor = false,
             ZIndex = 10,
         }, floating)
-        for i = 0, 2 do
-            new("Frame", {
-                Size = UDim2.fromOffset(18, 2),
-                Position = UDim2.new(0.5, -9, 0.5, -6 + i * 6),
-                BackgroundColor3 = THEME.accentText,
-                BorderSizePixel = 0,
-                ZIndex = 11,
-            }, floating)
-        end
+        floatBtn.Text = "G"
+        floatBtn.Font = F_BOLD
+        floatBtn.TextSize = TOUCH and 28 or 24
+        floatBtn.TextColor3 = THEME.accentText
         local floatDragging, floatMoved, floatDragStart, floatBasePos = false, false, nil, nil
         local floatDraggedOnce = false
         floatBtn.InputBegan:Connect(function(input)
@@ -6082,14 +6383,6 @@ local ForgeUI = (function()
         function Win:onUnloaded(cb)
             if type(cb) == "function" then unloadedCbs[#unloadedCbs + 1] = cb end
         end
-        function Win:Unload()
-            if unloaded then return end
-            unloaded = true
-            for _, cb in ipairs(unloadedCbs) do pcall(cb) end
-            for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
-            pcall(function() gui:Destroy() end)
-        end
-
         local function applySizes()
             local cam = workspace.CurrentCamera
             local vp = (cam and cam.ViewportSize) or Vector2.new(1920, 1080)
@@ -6116,9 +6409,10 @@ local ForgeUI = (function()
             contentHost.Size = UDim2.fromOffset(math.max(1, w - sidebarW - 32), math.max(1, h - contentTop - 16))
             local searchW = w < 560 and 120 or 184
             searchFrame.Size = UDim2.fromOffset(searchW, 44)
-            titleLabel.Size = UDim2.new(1, -(searchW + 152), 0, 24)
-            titleLabel.Position = UDim2.fromOffset(20, w < 560 and 20 or 12)
-            subtitleLabel.Size = UDim2.new(1, -(searchW + 152), 0, 18)
+            titleLabel.Size = UDim2.new(1, -(searchW + 196), 0, 24)
+            titleLabel.Position = UDim2.fromOffset(64, 12)
+            titleLabel.Visible = w >= 560
+            subtitleLabel.Size = UDim2.new(1, -(searchW + 196), 0, 18)
             subtitleLabel.Visible = subtitleLabel.Text ~= "" and w >= 560
             floating.Visible = (not visible) or mobile
             if not floatDraggedOnce then
@@ -6782,6 +7076,7 @@ win = ForgeUI:Window({
     Keybind = Enum.KeyCode.RightControl,
     AcrylicBlur = true,
 })
+Boot.advance(55)
 mainFrame = {
     Unload = function()
         if unloading then return end
@@ -6817,11 +7112,198 @@ local tabMining = tabGroup:Tab({ Name = L("tabMining"), Key = "tabMining", Image
 local tabForge = tabGroup:Tab({ Name = L("tabForge"), Key = "tabForge", Image = "rbxassetid://83367138989408" }); mainTabs[#mainTabs + 1] = tabForge
 local tabMonster = tabGroup:Tab({ Name = L("tabMonster"), Key = "tabMonster", Image = "rbxassetid://96078708260290" }); mainTabs[#mainTabs + 1] = tabMonster
 local tabRaid = tabGroup:Tab({ Name = L("tabRaid"), Key = "tabRaid", Image = "rbxassetid://96078708260290" }); mainTabs[#mainTabs + 1] = tabRaid
-uiRefs.tabFrostbound = tabRaid
+local tabEvent = tabGroup:Tab({ Name = L("tabEvent"), Key = "tabEvent", Image = "rbxassetid://133344323912973" }); mainTabs[#mainTabs + 1] = tabEvent
+uiRefs.tabFrostbound = tabEvent
+do
+    local tabGuild = tabGroup:Tab({ Name = L("tabGuild"), Key = "tabGuild", Image = "rbxassetid://133344323912973" })
+    mainTabs[#mainTabs + 1] = tabGuild
+    local guildL = tabGuild:Section({ Side = "Left" })
+    local guildDesc = guildL:Label({ Text = L("cardGuildTravelDesc") })
+    addLoc(guildDesc, "Label", "cardGuildTravelDesc")
+    local guildStatus = guildL:Label({ Text = L("guildTravelIdle") })
+    local guildStatusLoc = { obj = guildStatus, kind = "Label", key = "guildTravelIdle" }
+    uiRefs.loc[#uiRefs.loc + 1] = guildStatusLoc
+    local guildTravelBusy = false
+    local function setGuildStatus(key)
+        guildStatusLoc.key = key
+        guildStatus:UpdateName(L(key))
+    end
+    local guildTravelBtn = guildL:Button({
+        Name = L("cardGuildTravel"),
+        Primary = true,
+        Callback = function()
+            if guildTravelBusy or not alive or unloading then return end
+            local remote = getRemote("GuildService", "TravelToIsland")
+            if not remote then
+                setGuildStatus("guildTravelMissing")
+                return
+            end
+            guildTravelBusy = true
+            setGuildStatus("guildTravelRequesting")
+            local ok, res = invokeWithTimeout(remote, CFG.guildTravelTimeout)
+            guildTravelBusy = false
+            if not alive or unloading then return end
+            local reply = type(res) == "table" and (res.Ok ~= nil and res or res[1])
+            if ok and type(reply) == "table" and reply.Ok == true then
+                setGuildStatus("guildTraveling")
+            else
+                setGuildStatus("guildTravelFailed")
+            end
+        end,
+    })
+    addLoc(guildTravelBtn, "Button", "cardGuildTravel")
+    local guildLeaveBtn = guildL:Button({
+        Name = L("cardGuildLeave"),
+        Callback = function()
+            if guildTravelBusy or not alive or unloading then return end
+            local remote = getRemote("GuildService", "LeaveIsland")
+            if not remote then
+                setGuildStatus("guildLeaveMissing")
+                return
+            end
+            guildTravelBusy = true
+            setGuildStatus("guildLeaveRequesting")
+            local ok, res = invokeWithTimeout(remote, CFG.guildTravelTimeout)
+            guildTravelBusy = false
+            if not alive or unloading then return end
+            local reply = type(res) == "table" and (res.Ok ~= nil and res or res[1])
+            if ok and type(reply) == "table" and reply.Ok == true then
+                setGuildStatus("guildLeaving")
+            else
+                setGuildStatus("guildLeaveFailed")
+            end
+        end,
+    })
+    addLoc(guildLeaveBtn, "Button", "cardGuildLeave")
+
+    local bossL = tabGuild:Section({ Side = "Right" })
+    local bossHeader = bossL:Header({ Name = L("guildBossTitle") })
+    addLoc(bossHeader, "Header", "guildBossTitle")
+    local bossDesc = bossL:Label({ Text = L("guildBossDesc") })
+    addLoc(bossDesc, "Label", "guildBossDesc")
+    local bossLabel = bossL:Label({ Text = L("guildBossIdle") })
+    local bossState, bossStatusKey, bossBusy = nil, "guildBossIdle", false
+    local function renderGuildBoss()
+        if not alive or unloading then return end
+        if bossStatusKey then
+            bossLabel:UpdateName(L(bossStatusKey))
+            return
+        end
+        local function value(v)
+            return v ~= nil and tostring(v) or L("guildBossUnknown")
+        end
+        local function flag(v)
+            if v == true then return L("guildBossYes") end
+            if v == false then return L("guildBossNo") end
+            return L("guildBossUnknown")
+        end
+        local function remaining(endsAt)
+            if type(endsAt) ~= "number" or endsAt <= 0 or type(bossState.Now) ~= "number" then
+                return L("guildBossUnknown")
+            end
+            return L("guildBossSeconds"):format(math.ceil(math.max(0, endsAt - bossState.Now)))
+        end
+        local ores = type(bossState.RandomOres) == "table" and bossState.RandomOres or {}
+        local lines = { L("guildBossSummary"):format(
+            value(bossState.State), value(bossState.TierName or bossState.Tier),
+            value(bossState.Health), value(bossState.MembersHere),
+            value(bossState.GuildLevel), value(bossState.GuildXP),
+            flag(bossState.CanSummon), flag(bossState.Defeated), flag(bossState.ChestClaimed),
+            remaining(bossState.CountdownEndsAt), remaining(bossState.ResetsAt), remaining(bossState.RetryAt),
+            value(bossState.PartyHealth), value(ores.Count), value(ores.Amount)
+        ) }
+        for _, group in ipairs({
+            { key = "guildBossRewards", entries = bossState.Rewards },
+            { key = "guildBossBonus", entries = bossState.Bonus, bonus = true },
+        }) do
+            lines[#lines + 1] = L(group.key)
+            local entries = type(group.entries) == "table" and group.entries or {}
+            if #entries == 0 then lines[#lines + 1] = L("guildBossUnknown") end
+            for _, item in ipairs(entries) do
+                if type(item) == "table" and type(item.Key) == "string" then
+                    local text = L("guildBossRewardLine"):format(item.Key, value(item.Amount))
+                    if group.bonus then text = text .. L("guildBossChance"):format(value(item.Chance)) end
+                    lines[#lines + 1] = text
+                end
+            end
+        end
+        bossLabel:UpdateName(table.concat(lines, "\n"))
+    end
+    uiRefs.guildBossRender = renderGuildBoss
+    local bossRefreshBtn = bossL:Button({
+        Name = L("guildBossRefresh"),
+        Callback = function()
+            if bossBusy or not alive or unloading then return end
+            bossState = nil
+            local remote = getRemote("GuildService", "GetBossState")
+            if not remote then
+                bossStatusKey = "guildBossMissing"
+                renderGuildBoss()
+                return
+            end
+            bossBusy = true
+            bossStatusKey = "guildBossLoading"
+            renderGuildBoss()
+            local ok, res = invokeWithTimeout(remote, CFG.guildBossTimeout)
+            bossBusy = false
+            if not alive or unloading then return end
+            local state = type(res) == "table" and (res.State ~= nil and res or res[1])
+            if ok and type(state) == "table" and type(state.State) == "string" then
+                bossState, bossStatusKey = state, nil
+            else
+                bossStatusKey = "guildBossFailed"
+            end
+            renderGuildBoss()
+        end,
+    })
+    addLoc(bossRefreshBtn, "Button", "guildBossRefresh")
+end
 local tabDungeon = tabRaid -- Raid + Dungeon รวมเป็นแท็บเดียว (แยกด้วย SubTab)
 local tabSell = tabGroup:Tab({ Name = L("tabSelling"), Key = "tabSelling", Image = "rbxassetid://90615959421366" }); mainTabs[#mainTabs + 1] = tabSell
 local tabSetting = tabGroup:Tab({ Name = L("tabSetting"), Key = "tabSetting", Image = "rbxassetid://90615959421366" }); mainTabs[#mainTabs + 1] = tabSetting
 local tabMisc = tabGroup:Tab({ Name = L("tabMisc"), Key = "tabMisc", Image = "rbxassetid://96078708260290" }); mainTabs[#mainTabs + 1] = tabMisc
+do
+    local waypointL = tabMisc:Section({ Side = "Left", SubTab = L("tabTeleport") })
+    local waypointHeader = waypointL:Header({ Name = L("waypointTitle") })
+    addLoc(waypointHeader, "Header", "waypointTitle")
+    local waypointDesc = waypointL:Label({ Text = L("waypointDesc") })
+    addLoc(waypointDesc, "Label", "waypointDesc")
+    local waypointStatus = waypointL:Label({ Text = L("waypointIdle") })
+    local waypointStatusLoc = { obj = waypointStatus, kind = "Label", key = "waypointIdle" }
+    uiRefs.loc[#uiRefs.loc + 1] = waypointStatusLoc
+    local waypointBusy = false
+    local function setWaypointStatus(key)
+        waypointStatusLoc.key = key
+        waypointStatus:UpdateName(L(key))
+    end
+    local function teleportWaypoint(destination)
+        if waypointBusy or not alive or unloading then return end
+        local remote = getRemote("WaypointService", "RequestTeleport")
+        if not remote then
+            setWaypointStatus("waypointMissing")
+            return
+        end
+        waypointBusy = true
+        if CFG.mining then stopMining() else releaseHover() end
+        setWaypointStatus("waypointRequesting")
+        local ok, res = invokeWithTimeout(remote, CFG.waypointTimeout, destination)
+        waypointBusy = false
+        if not alive or unloading then return end
+        local accepted = res == true or (type(res) == "table" and res[1] == true)
+        setWaypointStatus(ok and accepted and "waypointAccepted" or "waypointFailed")
+    end
+    local asuraBtn = waypointL:Button({
+        Name = L("waypointAsura"),
+        Callback = function() teleportWaypoint("Asura's Temple") end,
+    })
+    addLoc(asuraBtn, "Button", "waypointAsura")
+    local townHallBtn = waypointL:Button({
+        Name = L("waypointTownHall"),
+        Callback = function() teleportWaypoint("Town Hall") end,
+    })
+    addLoc(townHallBtn, "Button", "waypointTownHall")
+end
+Boot.advance(60)
 
 -- Right side: mode, start/stop, status, language
 local function buildRightSection(section)
@@ -7084,6 +7566,7 @@ uiRefs.mobLoadoutDrops[#uiRefs.mobLoadoutDrops + 1] = mobLoadoutDrop
 uiRefs.mobDrop = mobDrop
 uiRefs.mobZoneDrop = mobZoneDrop
 
+Boot.advance(65)
 -- Addons tab
 local parryL = tabMonster:Section({ Side = "Left", SubTab = "Parry & Comet" })
 local addL = parryL
@@ -7106,20 +7589,48 @@ local parryDelayInput = makeNumberInput(addL, "cardParryDelay", CFG.parryDelayMs
 end)
 uiRefs.parryDelayMs = parryDelayInput
 
-addDesc(addL, "cardSanta", "cardSantaDesc")
-local santaToggle = makeToggle(addL, "cardSanta", CFG.autoSantaGift, function(value)
-    CFG.autoSantaGift = value
-    if Addons.santa and Addons.santa.setEnabled then pcall(Addons.santa.setEnabled, CFG.autoSantaGift) end
-    saveConfig()
-end)
-uiRefs.autoSantaGift = santaToggle
+do
+    local presentsL = tabEvent:Section({ Side = "Left", SubTab = L("tabPresents") })
+    local presentsHeader = presentsL:Header({ Name = L("grpPresents") })
+    addLoc(presentsHeader, "Header", "grpPresents")
 
-addDesc(addL, "cardSantaTimeout", "cardSantaTimeoutDesc")
-local santaTimeoutInput = makeNumberInput(addL, "cardSantaTimeout", CFG.santaGiftTimeout, 5, 120, function(v)
-    CFG.santaGiftTimeout = v
-    if Addons.santa and Addons.santa.setTimeout then pcall(Addons.santa.setTimeout, CFG.santaGiftTimeout) end
-end)
-uiRefs.santaGiftTimeout = santaTimeoutInput
+    addDesc(presentsL, "cardClaimSeasonal", "cardClaimSeasonalDesc")
+    local seasonalToggle = makeToggle(presentsL, "cardClaimSeasonal", CFG.autoClaimSeasonal, function(value)
+        CFG.autoClaimSeasonal = value
+        if Addons.claim and Addons.claim.setSeasonal then pcall(Addons.claim.setSeasonal, value) end
+        saveConfig()
+    end)
+    uiRefs.autoClaimSeasonal = seasonalToggle
+
+    addDesc(presentsL, "cardClaimSeasonalMinReady", "cardClaimSeasonalMinReadyDesc")
+    local seasonalMinReadyInput = makeNumberInput(presentsL, "cardClaimSeasonalMinReady", CFG.autoClaimSeasonalMinReady, 1, 3, function(v)
+        CFG.autoClaimSeasonalMinReady = v
+        if Addons.claim and Addons.claim.setSeasonalMinReady then pcall(Addons.claim.setSeasonalMinReady, v) end
+    end)
+    uiRefs.autoClaimSeasonalMinReady = seasonalMinReadyInput
+
+    addDesc(presentsL, "cardClaimSeasonalPoll", "cardClaimSeasonalPollDesc")
+    local seasonalPollInput = makeNumberInput(presentsL, "cardClaimSeasonalPoll", CFG.autoClaimSeasonalPoll, 1, 60, function(v)
+        CFG.autoClaimSeasonalPoll = v
+        if Addons.claim and Addons.claim.setSeasonalPoll then pcall(Addons.claim.setSeasonalPoll, v) end
+    end)
+    uiRefs.autoClaimSeasonalPoll = seasonalPollInput
+
+    addDesc(presentsL, "cardSanta", "cardSantaDesc")
+    local santaToggle = makeToggle(presentsL, "cardSanta", CFG.autoSantaGift, function(value)
+        CFG.autoSantaGift = value
+        if Addons.santa and Addons.santa.setEnabled then pcall(Addons.santa.setEnabled, CFG.autoSantaGift) end
+        saveConfig()
+    end)
+    uiRefs.autoSantaGift = santaToggle
+
+    addDesc(presentsL, "cardSantaTimeout", "cardSantaTimeoutDesc")
+    local santaTimeoutInput = makeNumberInput(presentsL, "cardSantaTimeout", CFG.santaGiftTimeout, 5, 120, function(v)
+        CFG.santaGiftTimeout = v
+        if Addons.santa and Addons.santa.setTimeout then pcall(Addons.santa.setTimeout, CFG.santaGiftTimeout) end
+    end)
+    uiRefs.santaGiftTimeout = santaTimeoutInput
+end
 
 addR = gearL
 local hdrForge = addR:Header({ Name = L("grpForge") })
@@ -7257,7 +7768,6 @@ local claimMore = {
     { ui = "autoClaimDaily", card = "cardClaimDaily", desc = "cardClaimDailyDesc", cfg = "autoClaimDaily", setter = "setDaily" },
     { ui = "autoClaimAltar", card = "cardClaimAltar", desc = "cardClaimAltarDesc", cfg = "autoClaimAltar", setter = "setAltar" },
     { ui = "autoClaimGroup", card = "cardClaimGroup", desc = "cardClaimGroupDesc", cfg = "autoClaimGroup", setter = "setGroup" },
-    { ui = "autoClaimSeasonal", card = "cardClaimSeasonal", desc = "cardClaimSeasonalDesc", cfg = "autoClaimSeasonal", setter = "setSeasonal" },
     { ui = "autoClaimReturning", card = "cardClaimReturning", desc = "cardClaimReturningDesc", cfg = "autoClaimReturning", setter = "setReturning" },
 }
 for _, c in ipairs(claimMore) do
@@ -7374,6 +7884,8 @@ local alive = true
 local runGen = 0
 local charGen = 0
 local activeTween = nil
+local moveValue = nil
+local FROSTBOUND_RENDER_STEP = "ForgeFrostboundMovement"
 local currentStatus = "Idle"
 local charConn = nil
 
@@ -7446,6 +7958,11 @@ local function cancelTween()
         activeTween = nil
         pcall(function() t:Cancel() end)
     end
+    RunService:UnbindFromRenderStep(FROSTBOUND_RENDER_STEP)
+    if moveValue then
+        moveValue:Destroy()
+        moveValue = nil
+    end
 end
 
 local function stopNoclip()
@@ -7468,7 +7985,7 @@ end
 
 -- exactPos = true -> บินไปที่พิกัดเป๊ะๆ ไม่บวก flyHeight (ใช้กับจุดยืนรอ Sleigh)
 local function flyTo(targetPos, stopDist, timeoutSec, myGen, shouldContinue, exactPos)
-    if not targetPos then return false end
+    if not targetPos or regenActive then return false end
     local root = getHRP()
     if not root then return false end
 
@@ -7481,6 +7998,10 @@ local function flyTo(targetPos, stopDist, timeoutSec, myGen, shouldContinue, exa
     end
 
     cancelTween()
+    local ms = Addons.ms
+    if ms and ms.cancelTween then pcall(ms.cancelTween) end
+    local move = Instance.new("CFrameValue")
+    move.Value = root.CFrame
     local speed = math.max(10, tonumber(Config.flySpeed) or 75)
     local estTime = math.max(0.15, dist / speed)
     local maxSec = math.max(timeoutSec or 15, estTime + 2)
@@ -7488,49 +8009,61 @@ local function flyTo(targetPos, stopDist, timeoutSec, myGen, shouldContinue, exa
 
     local info = TweenInfo.new(estTime, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
     local okCreate, tw = pcall(function()
-        return TweenService:Create(root, info, { CFrame = CFrame.new(goalPos) })
+        return TweenService:Create(move, info, { Value = CFrame.new(goalPos) * root.CFrame.Rotation })
     end)
     if not okCreate or not tw then
+        move:Destroy()
         logWarn("TweenService:Create failed: " .. tostring(tw))
         return false
     end
 
-    activeTween = tw
+    activeTween, moveValue = tw, move
+    local lastPosition = root.Position
+    RunService:BindToRenderStep(FROSTBOUND_RENDER_STEP, Enum.RenderPriority.Camera.Value - 1, function()
+        if activeTween ~= tw or not isRunning(myGen) or charGen ~= myCharGen or hoverCF or regenActive then return end
+        local curRoot = getHRP()
+        if not curRoot or not curRoot.Parent then return end
+        -- เกมย้ายตัวจริงต้องปล่อยสิทธิ์ ไม่ดึงกลับไปที่ตำแหน่งค้าง
+        if (curRoot.Position - lastPosition).Magnitude > 6 then cancelTween(); return end
+        curRoot.CFrame = move.Value
+        lastPosition = curRoot.Position
+        pcall(function()
+            curRoot.AssemblyLinearVelocity = Vector3.zero
+            curRoot.AssemblyAngularVelocity = Vector3.zero
+        end)
+    end)
     local okPlay, errPlay = pcall(function() tw:Play() end)
     if not okPlay then
-        activeTween = nil
+        cancelTween()
         logWarn("Tween:Play failed: " .. tostring(errPlay))
         return false
     end
 
     local arrived = false
+    local curRoot = root
     while isRunning(myGen) and charGen == myCharGen and os.clock() - t0 < maxSec do
+        if activeTween ~= tw or hoverCF or regenActive then break end
         if shouldContinue and not shouldContinue() then
             break
         end
-        local curRoot = getHRP()
+        curRoot = getHRP()
         if not curRoot then break end
-
-        -- กันแรงโน้มถ่วงดึงตกขณะบิน
-        pcall(function()
-            curRoot.AssemblyLinearVelocity = Vector3.zero
-            curRoot.AssemblyAngularVelocity = Vector3.zero
-        end)
-
         if (curRoot.Position - goalPos).Magnitude <= stopR then
             arrived = true
-            break
-        end
-        if activeTween ~= tw then
             break
         end
         task.wait(0.05)
     end
 
     if activeTween == tw then
-        activeTween = nil
+        if arrived then
+            -- ค้างที่ปลายทางจนไปต่อหรือหยุด ไม่ปล่อยตกแล้วบินกลับซ้ำ
+            pcall(function() tw:Cancel() end)
+            move.Value = curRoot.CFrame
+        else
+            cancelTween()
+        end
     end
-    pcall(function() tw:Cancel() end)
     return arrived
 end
 
@@ -8285,8 +8818,20 @@ end
 -- Step 3: ป้องกัน Christmas Tree จนเวลาหมดและฆ่ามอนหมด
 ----------------------------------------------------------------
 local function stepDefendChristmasTree(myGen)
-    setStatus("Auto Frostbound [3/4]: กำลังบินไปที่ Christmas Tree")
     log("เริ่ม Stage 3: Christmas Tree")
+    if isGoThroughBigDoorsText(getObjectivesText()) then
+        setStatus(L("frostboundStatusDoors"))
+        local ok, door = pcall(function()
+            return Workspace.RaidLevels["1"].Map["Stage 2"].Exterior:GetChildren()[3].Doors.Door
+        end)
+        local doorPart = ok and modelPart(door)
+        if not doorPart then
+            setStatus(L("frostboundStatusDoorWait"))
+            return false
+        end
+        if not flyTo(doorPart.Position, 3, 25, myGen, nil, true) or not isRunning(myGen) then return false end
+    end
+    setStatus("Auto Frostbound [3/4]: กำลังบินไปที่ Christmas Tree")
 
     local treePos = getChristmasTreePos()
     if treePos then
@@ -8632,6 +9177,7 @@ function AutoFrostbound.start()
     local ms = Addons.ms
     if ms and ms.refreshUI then pcall(ms.refreshUI) end
     task.spawn(function()
+        if not Boot.waitReady() then return end
         task.wait(0.05)
         runLoop(myGen)
     end)
@@ -8738,7 +9284,7 @@ Addons.noclip = {
 
 -- Dedicated Auto Frostbound Tab (แยกออกจาก Combat/Raid และอยู่ใน do..end กันเกินลิมิต 200 locals)
 do
-local fbLeft = uiRefs.tabFrostbound:Section({ Side = "Left", SubTab = "Frostbound" })
+local fbLeft = uiRefs.tabFrostbound:Section({ Side = "Left", SubTab = L("tabFrostbound") })
 fbLeft:Header({ Name = "Frostbound Workshop" })
 
 local fbStatusPara = fbLeft:Paragraph({
@@ -8771,7 +9317,7 @@ local frostboundRetryToggle = makeToggle(fbLeft, "cardFrostboundRetry", (Addons.
 end)
 uiRefs.autoFrostboundRetry = frostboundRetryToggle
 
-local fbRight = uiRefs.tabFrostbound:Section({ Side = "Right", SubTab = "Frostbound" })
+local fbRight = uiRefs.tabFrostbound:Section({ Side = "Right", SubTab = L("tabFrostbound") })
 fbRight:Header({ Name = "ตั้งค่าดันเจี้ยน" })
 
 local FROSTBOUND_DIFF_OPTIONS = { "Normal (1)", "Hard (2)" }
@@ -8836,6 +9382,7 @@ if Addons.frostbound then
 end
 
 end
+Boot.advance(70)
 
 addR = tabRaid:Section({ Side = "Left", SubTab = "Raid" })
 local hdrRaid = addR:Header({ Name = L("grpRaid") })
@@ -8917,6 +9464,18 @@ addLoc(raidLeaveBtn, "Button", "cardRaidLeave")
 -- Auto Boss (ย้ายมารวมกับ Raid / Tower of Hell)
 local hdrBoss = addR:Header({ Name = L("grpBoss") })
 addLoc(hdrBoss, "Header", "grpBoss")
+
+addDesc(addR, "cardBossTarget", "cardBossTargetDesc")
+local bossTargetDrop = makeSingle(addR, "cardBossTarget", function(value)
+    local name = value == L("bossTargetAsura") and "Asura's Incarnate" or "Skeleton King"
+    if Addons.boss and Addons.boss.setBossName then
+        local ok, changed = pcall(Addons.boss.setBossName, name)
+        if not ok or changed == false then refreshUI(); return end
+    end
+    CFG.bossName = name
+    saveConfig()
+end)
+uiRefs.bossTarget = bossTargetDrop
 
 addDesc(addR, "cardBoss", "cardBossDesc")
 local bossToggle = makeToggle(addR, "cardBoss", CFG.autoBoss, function(value)
@@ -9228,7 +9787,7 @@ uiRefs.uiOpacity = uiOpacityInput
 
 -- เรียง subtab ของแท็บ Raid & Dungeon (ลำดับ subtab = ลำดับที่ section ถูกสร้างใน sectionList)
 do
-    local raidOrder = { Raid = 1, Frostbound = 2, Abyss = 3, Dungeon = 4, ["Multi-Activity"] = 5 }
+    local raidOrder = { Raid = 1, Abyss = 2, Dungeon = 3, ["Multi-Activity"] = 4 }
     local decorated = {}
     for i, sec in ipairs(tabRaid.sectionList) do
         decorated[i] = { sec = sec, i = i }
@@ -9278,6 +9837,7 @@ refreshUI = function()
     end
     if Addons.boss then
         if Addons.boss.getEnabled then CFG.autoBoss = Addons.boss.getEnabled() and true or false end
+        if Addons.boss.getBossName then CFG.bossName = Addons.boss.getBossName() end
         if Addons.boss.getTier then CFG.bossTier = Addons.boss.getTier() end
         if Addons.boss.getCooldownWait then CFG.bossCooldown = Addons.boss.getCooldownWait() end
     end
@@ -9307,6 +9867,8 @@ refreshUI = function()
         if Addons.claim.getAltar then CFG.autoClaimAltar = Addons.claim.getAltar() and true or false end
         if Addons.claim.getGroup then CFG.autoClaimGroup = Addons.claim.getGroup() and true or false end
         if Addons.claim.getSeasonal then CFG.autoClaimSeasonal = Addons.claim.getSeasonal() and true or false end
+        if Addons.claim.getSeasonalMinReady then CFG.autoClaimSeasonalMinReady = Addons.claim.getSeasonalMinReady() end
+        if Addons.claim.getSeasonalPoll then CFG.autoClaimSeasonalPoll = Addons.claim.getSeasonalPoll() end
         if Addons.claim.getReturning then CFG.autoClaimReturning = Addons.claim.getReturning() and true or false end
         if Addons.claim.getInterval then CFG.claimInterval = Addons.claim.getInterval() end
     end
@@ -9381,6 +9943,7 @@ refreshUI = function()
             e.obj:UpdateName(L(e.key))
         end
     end
+    if uiRefs.guildBossRender then uiRefs.guildBossRender() end
 
     -- toggles and inputs
     syncToggle(uiRefs.autoSell, CFG.autoSell)
@@ -9413,6 +9976,8 @@ refreshUI = function()
     syncToggle(uiRefs.autoClaimAltar, CFG.autoClaimAltar)
     syncToggle(uiRefs.autoClaimGroup, CFG.autoClaimGroup)
     syncToggle(uiRefs.autoClaimSeasonal, CFG.autoClaimSeasonal)
+    syncInput(uiRefs.autoClaimSeasonalMinReady, tostring(CFG.autoClaimSeasonalMinReady))
+    syncInput(uiRefs.autoClaimSeasonalPoll, tostring(CFG.autoClaimSeasonalPoll))
     syncToggle(uiRefs.autoClaimReturning, CFG.autoClaimReturning)
     syncToggle(uiRefs.autoDungeon, CFG.autoDungeon)
     syncInput(uiRefs.dungeonIndex, tostring(CFG.dungeonIndex))
@@ -9493,6 +10058,10 @@ refreshUI = function()
     syncInput(uiRefs.parryDelayMs, tostring(CFG.parryDelayMs))
     syncInput(uiRefs.cometDelayMs, tostring(CFG.cometDelayMs))
     syncInput(uiRefs.santaGiftTimeout, tostring(CFG.santaGiftTimeout))
+    if uiRefs.bossTarget then
+        syncDropdownOptions(uiRefs.bossTarget, { L("bossTargetSkeleton"), L("bossTargetAsura") })
+        uiRefs.bossTarget:UpdateSelection(CFG.bossName == "Asura's Incarnate" and L("bossTargetAsura") or L("bossTargetSkeleton"))
+    end
     syncInput(uiRefs.bossTier, tostring(CFG.bossTier))
     syncInput(uiRefs.bossCooldown, tostring(CFG.bossCooldown))
     if uiRefs.tweenSpeed then uiRefs.tweenSpeed:UpdateValue(CFG.tweenSpeed) end
@@ -9589,6 +10158,7 @@ refreshUI = function()
 end
 
 refreshUI()
+Boot.advance(75)
 
 -- อัปเดตรายชื่อโซน/แร่อัตโนมัติเมื่อเข้าอ่าว (ย้ายเกาะ/มีโซนใหม่) หรือ Index โหลดเสร็จ
 -- ไม่ต้องเปิดลิสต์ก่อน ทำงานทุก 1 วิ และรีเฟรชเฉพาะตอนข้อมูลเปลี่ยน
@@ -9630,7 +10200,9 @@ hideConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
 end)
 end
 
+Boot.advance(45)
 buildGui()
+Boot.advance(80)
 
 ------------------------------------------------------------
 -- Auto sell loop (ขายของในกระเป๋าตามรอบเวลา)
@@ -9691,6 +10263,7 @@ end)
 -- Regen: ถ้าเลือด <= 30% (ยกเว้นตอนขุดหิน) ลอยขึ้น Y=80 จนกว่าเลือด >= 90% แล้วบินลงกลับระดับเดิม
 local regenLastPos = nil
 task.spawn(function()
+    if not Boot.waitReady() then return end
     while alive do
         local pct = hpPercent()
         if regenActive then
@@ -9699,20 +10272,22 @@ task.spawn(function()
                 if hoverCF then
                     local p = hoverCF.Position
                     local goalY = (regenLastPos and regenLastPos.Y) or p.Y
-                    if stepToward(Vector3.new(p.X, goalY, p.Z), 0.1) then
+                    regenGoal = Vector3.new(p.X, goalY, p.Z)
+                    if p.Y == goalY then
                         regenActive = false
+                        regenGoal = nil
                         regenLastPos = nil
                     end
                 else
                     regenActive = false
+                    regenGoal = nil
                     regenLastPos = nil
                 end
             else
                 if not hoverCF then startHover() end
                 if hoverCF then
                     local p = hoverCF.Position
-                    local goal = Vector3.new(p.X, REGEN_Y, p.Z)
-                    stepToward(goal, 0.1)
+                    regenGoal = Vector3.new(p.X, REGEN_Y, p.Z)
                 end
             end
         else
@@ -9722,6 +10297,7 @@ task.spawn(function()
                 regenActive = true
                 if not hoverCF then startHover() end
                 regenLastPos = hoverCF and hoverCF.Position or nil
+                regenGoal = regenLastPos and Vector3.new(regenLastPos.X, REGEN_Y, regenLastPos.Z) or nil
             end
         end
         task.wait(0.1)
@@ -9735,13 +10311,14 @@ Addons.ms = {
     stop = function()
         alive = false
         CFG.mining = false
-        if hoverConn then hoverConn:Disconnect() end
+        RunService:UnbindFromRenderStep(HOVER_RENDER_STEP)
         if charConn then charConn:Disconnect() end
         if hideConn then hideConn:Disconnect() end
         if oreWatchConn then oreWatchConn:Disconnect() end
         if indexWatchConn then indexWatchConn:Disconnect() end
         releaseHover()
         if mainFrame and mainFrame.Unload then pcall(mainFrame.Unload) end
+        Boot.cancel(true)
         if Addons.parry and Addons.parry.stop then pcall(Addons.parry.stop) end
         if Addons.boss and Addons.boss.stop then pcall(Addons.boss.stop) end
         if Addons.comet and Addons.comet.stop then pcall(Addons.comet.stop) end
@@ -9766,7 +10343,7 @@ Addons.ms = {
     end,
     -- true เมื่อกด Start Farm อยู่ในเมนู (addon ทุกตัวจะทำงานเฉพาะตอนนี้เท่านั้น)
     isRunning = function()
-        return alive and CFG.mining == true
+        return not Boot.loading and alive and CFG.mining == true
     end,
     getMode = function()
         return CFG.mode
@@ -10492,6 +11069,7 @@ task.defer(syncUI)
 end)()
 
 -- ============================================================
+Boot.advance(82)
 -- 2) AUTO BOSS
 -- ============================================================
 
@@ -10539,6 +11117,7 @@ local lp = Players.LocalPlayer
 local CFG = {
     enabled = false,       -- เปิด auto boss (ไม่บันทึกข้าม session)
     bossName = "Skeleton King",
+    asuraTier = 3,
     tier = 1,              -- 1 normal, 2 epic, 3 legendary, 4 mythic
     flySpeed = 90,         -- ความเร็วบินไป Boss Gate (studs/วิ)
     cooldownWaitSec = 600, -- รอบเกิดบอสตามเวลาจริง (600 = ทุก 10 นาที)
@@ -10570,6 +11149,8 @@ local function loadConfig()
 end
 
 loadConfig()
+if CFG.bossName ~= "Skeleton King" and CFG.bossName ~= "Asura's Incarnate" then CFG.bossName = "Skeleton King" end
+CFG.asuraTier = math.clamp(math.floor(CFG.asuraTier), 1, 4)
 CFG.tier = math.clamp(math.floor(tonumber(CFG.tier) or 1), 1, 4)
 CFG.flySpeed = math.clamp(tonumber(CFG.flySpeed) or 90, 20, 300)
 CFG.cooldownWaitSec = math.clamp(math.floor(tonumber(CFG.cooldownWaitSec) or 600), 600, 3600)
@@ -10686,6 +11267,14 @@ local function callRemote(remote, ...)
     return invokeWithTimeout(remote, 8, ...)
 end
 
+local function isAsuraBoss()
+    return CFG.bossName == "Asura's Incarnate"
+end
+
+local function partyAccepted(res)
+    return res == true or (type(res) == "table" and res[1] == true)
+end
+
 -- remote สำเร็จแบบไม่ error แต่ผลลัพธ์บอกว่าล้มเหลว (false / {success=false} / {ok=false})
 local function isFailResult(res)
     if res == false then return true end
@@ -10742,6 +11331,23 @@ local function gatePart()
     end
     if gate:IsA("BasePart") then return gate end
     return partOf(gate)
+end
+
+-- จุดสร้างห้องบอส Island 4 (Asura) = Workspace.Proximity.CreateParty (อ้าง dump game_tree.txt:25022,30168-30188)
+local function partyGate()
+    local prox = workspace:FindFirstChild("Proximity")
+    if not prox then return nil end
+    local cp = prox:FindFirstChild("CreateParty")
+    if not cp then return nil end
+    local gate = cp:FindFirstChild("Gate")
+    if gate then
+        local door = gate:FindFirstChild("bossDoor")
+        if door then
+            local p = partOf(door)
+            if p then return p end
+        end
+    end
+    return partOf(cp)
 end
 
 local function isBossModel(m)
@@ -11315,7 +11921,7 @@ local function fightBoss()
             if not root then
                 task.wait(0.2)
             else
-                local shield = nearestShield(root.Position)
+                local shield = not isAsuraBoss() and nearestShield(root.Position) or nil
                 if shield then
                     -- ขุดเสาโล่ก่อน บอสจะหายอมตะ
                     setStatus("ขุดเสาโล่บอส")
@@ -11412,9 +12018,10 @@ end
 
 -- 2-4) สร้างห้อง + รอวาร์ป (คืน "ok" / "cooldown" / "none"/"off")
 local function enterRoom(baseline)
+    local tier = isAsuraBoss() and CFG.asuraTier or CFG.tier
     setStatus("สร้างปาร์ตี้ " .. CFG.bossName)
     local ok, err = callRemote(getKnitRF("PartyService", "CreateParty"), CFG.bossName)
-    if ok and isFailResult(err) then ok, err = false, "returned false" end
+    if ok and (isFailResult(err) or (isAsuraBoss() and not partyAccepted(err))) then ok, err = false, "returned false" end
     if not ok and CFG.debug then print("[AutoBoss] CreateParty: " .. tostring(err)) end
     task.wait(0.5)
     if hasNewCooldown(baseline) then return "cooldown" end
@@ -11425,9 +12032,9 @@ local function enterRoom(baseline)
     end
     if not (alive and CFG.enabled and farmRunning()) then return "off" end
 
-    setStatus("เลือกระดับ " .. CFG.tier)
-    local okTier, errTier = callRemote(getKnitRF("PartyService", "SetTier"), CFG.tier)
-    if okTier and isFailResult(errTier) then okTier, errTier = false, "returned false" end
+    setStatus("เลือกระดับ " .. tier)
+    local okTier, errTier = callRemote(getKnitRF("PartyService", "SetTier"), tier)
+    if okTier and (isFailResult(errTier) or (isAsuraBoss() and not partyAccepted(errTier))) then okTier, errTier = false, "returned false" end
     task.wait(0.4)
     if hasNewCooldown(baseline) then return "cooldown" end
     if not okTier then
@@ -11456,7 +12063,7 @@ local function enterRoom(baseline)
 
     setStatus("ยืนยันสร้างห้อง รอวาร์ป")
     local okAct, errAct = callRemote(getKnitRF("PartyService", "Activate"))
-    if okAct and isFailResult(errAct) then okAct, errAct = false, "returned false" end
+    if okAct and (isFailResult(errAct) or (isAsuraBoss() and not partyAccepted(errAct))) then okAct, errAct = false, "returned false" end
     if not okAct then
         setStatus("Activate ล้มเหลว: " .. tostring(errAct))
         for _, c in ipairs(arenaConns) do pcall(function() c:Disconnect() end) end
@@ -11483,6 +12090,7 @@ local function enterRoom(baseline)
 end
 
 local function cycle()
+    if not (alive and CFG.enabled and farmRunning()) then return end
     if sellRunning then return end
     if cometActive() then return end
     if Addons.potion and Addons.potion.isBusy and Addons.potion.isBusy() then return end
@@ -11501,26 +12109,67 @@ local function cycle()
         return "fail"
     end
 
-    local gate = gatePart()
-    if not gate then
-        setStatus("ไม่เจอ Boss Gate")
-        task.wait(1)
-        return "fail"
+    if isAsuraBoss() then
+        bossCycleActive = true
+        setRoomLock(true)
+        setStatus(Addons.ms.getText("bossAsuraTravel"))
+        local okTravel, reply = callRemote(getKnitRF("WaypointService", "RequestTeleport"), "Asura's Temple")
+        if not (alive and CFG.enabled and farmRunning() and playerAlive()) then
+            setRoomLock(false)
+            bossCycleActive = false
+            return
+        end
+        if not okTravel or not partyAccepted(reply) then
+            setRoomLock(false)
+            bossCycleActive = false
+            setStatus(Addons.ms.getText("bossAsuraTravelFailed"))
+            return "fail"
+        end
+        task.wait(0.5)
+        if not (alive and CFG.enabled and farmRunning() and playerAlive()) then
+            setRoomLock(false)
+            bossCycleActive = false
+            return
+        end
+        -- ต้องปลด warp lock ก่อนบิน: addonTweenTo คืน false ทุกครั้งที่ isWarping()==true (roomLock ตั้งไว้ก่อนวาร์ป) และ bossCycleActive=true กัน addon อื่นแย่ง tween อยู่แล้ว
+        setRoomLock(false)
+        local pgate = partyGate()
+        if not pgate then
+            bossCycleActive = false
+            setStatus(Addons.ms.getText("bossAsuraGateMissing"))
+            return "fail"
+        end
+        setStatus(Addons.ms.getText("bossAsuraFly"))
+        if not flyTo(pgate.Position, 6, 30) then
+            bossCycleActive = false
+            if not (alive and CFG.enabled and farmRunning() and playerAlive()) then return end
+            setStatus(Addons.ms.getText("bossAsuraFlyFailed"))
+            return "fail"
+        end
+    else
+        local gate = gatePart()
+        if not gate then
+            setStatus("ไม่เจอ Boss Gate")
+            task.wait(1)
+            return "fail"
+        end
+        setStatus("บินไปที่ Boss Gate")
+        if not flyTo(gate.Position, 6, 30) then
+            if cometActive() then return end
+            if not (alive and CFG.enabled and farmRunning() and playerAlive()) then return end
+            setStatus("บินไปไม่ถึง")
+            return "fail"
+        end
+        if not (alive and CFG.enabled and farmRunning()) then return end
     end
-
-    -- 1) บินไปที่ Boss Gate
-    setStatus("บินไปที่ Boss Gate")
-    if not flyTo(gate.Position, 6, 30) then
-        if cometActive() then return end -- comet มาแทรก ไม่นับว่าล้ม
-        if not (alive and CFG.enabled and farmRunning() and playerAlive()) then return end -- ปิด/ตาย ไม่นับ
-        setStatus("บินไปไม่ถึง")
-        return "fail"
-    end
-    if not (alive and CFG.enabled and farmRunning()) then return end
     -- ถึงจุดนี้ถือว่าเริ่มรอบบอสแล้ว: ตั้งก่อน yield เพื่อกัน AutoComet แทรกช่วง 0.25 วิ
     bossCycleActive = true
     task.wait(0.25)
-    if not (alive and CFG.enabled and farmRunning()) then bossCycleActive = false; return end
+    if not (alive and CFG.enabled and farmRunning() and playerAlive()) then
+        setRoomLock(false)
+        bossCycleActive = false
+        return
+    end
     local baseline = snapshotCooldown()
 
     -- ระหว่างสร้างห้อง/รอวาร์ป ห้าม tween/hover (กัน CFrame lock ทับการวาร์ป)
@@ -11528,7 +12177,11 @@ local function cycle()
     local ok, res = pcall(enterRoom, baseline)
     setRoomLock(false)
     if not ok then bossCycleActive = false; error(res) end
-    if res == "cooldown" then bossCycleActive = false; onCooldown(); return "ok" end
+    if res == "cooldown" then
+        bossCycleActive = false
+        onCooldown()
+        return "ok"
+    end
     if res ~= "ok" then bossCycleActive = false; return (res == "none") and "fail" or nil end
 
     -- 5-6) ตีบอส / ขุดเสาโล่
@@ -11629,12 +12282,29 @@ Addons.boss = {
     shouldRun = function()
         return CFG.enabled and farmRunning() and not onCooldownNow() and not onFailPause()
     end,
+    getBossName = function()
+        return CFG.bossName
+    end,
+    setBossName = function(v)
+        if v ~= "Skeleton King" and v ~= "Asura's Incarnate" then return false end
+        if v == CFG.bossName then return true end
+        if CFG.enabled or bossCycleActive or roomLock then
+            setStatus(Addons.ms.getText("bossTargetBusy"))
+            syncUI()
+            return false
+        end
+        CFG.bossName = v
+        resetFail()
+        saveConfig()
+        syncUI()
+        return true
+    end,
     getTier = function()
-        return CFG.tier
+        return isAsuraBoss() and CFG.asuraTier or CFG.tier
     end,
     setTier = function(v)
-        local n = math.floor(tonumber(v) or CFG.tier)
-        CFG.tier = math.clamp(n, 1, 4)
+        local n = math.floor(tonumber(v) or (isAsuraBoss() and CFG.asuraTier or CFG.tier))
+        if isAsuraBoss() then CFG.asuraTier = math.clamp(n, 1, 4) else CFG.tier = math.clamp(n, 1, 4) end
         saveConfig()
         syncUI()
     end,
@@ -11663,6 +12333,7 @@ end)
 end)()
 
 -- ============================================================
+Boot.advance(84)
 -- 3) AUTO COMET
 -- ============================================================
 
@@ -12124,6 +12795,7 @@ task.defer(syncUI)
 end)()
 
 -- ============================================================
+Boot.advance(86)
 -- 3b) AUTO SANTA GIFTS
 -- ============================================================
 
@@ -12486,6 +13158,7 @@ task.defer(syncUI)
 end)()
 
 -- ============================================================
+Boot.advance(88)
 -- 4) AUTO POTION
 -- ============================================================
 
@@ -12964,6 +13637,7 @@ task.defer(syncUI)
 
 end)()
 
+Boot.advance(90)
 -- 5) AUTO FORGE (100% Masterwork)
 -- ============================================================
 
@@ -13896,6 +14570,7 @@ local moldDone = false
 local moldLastClick = 0
 
 task.spawn(function()
+    if not Boot.waitReady() then return end
     while alive do
         task.wait(0.2)
         if not (alive and CFG.doMold and playerAlive()) then
@@ -13930,7 +14605,7 @@ task.spawn(function()
 end)
 
 local function debrisPulse()
-    if not alive then return end
+    if Boot.loading or not alive then return end
     local now = os.clock()
     local debris = workspace:FindFirstChild("Debris")
     if not debris then return end
@@ -14115,6 +14790,7 @@ forgeRenderConn = RunService.RenderStepped:Connect(function()
 end)
 
 task.spawn(function()
+    if not Boot.waitReady() then return end
     local nextTryAt = 0
     while alive do
         local now = os.clock()
@@ -14274,6 +14950,7 @@ task.defer(syncUI)
 end)()
 
 -- ============================================================
+Boot.advance(92)
 -- 6) AUTO CLAIM REWARDS (Codex / Mail / LevelRewards / MedalQuest / QuestBoard)
 -- ============================================================
 
@@ -14288,8 +14965,11 @@ local CFG = {
     altar = false,
     group = false,
     seasonal = false,
+    seasonalMinReady = 1,
+    seasonalPollSec = 2,
     returning = false,
     intervalSec = 30,
+    mailDelaySec = 0.2,
     debug = false,
 }
 
@@ -14311,6 +14991,9 @@ end
 
 loadConfig()
 CFG.intervalSec = math.clamp(math.floor(tonumber(CFG.intervalSec) or 30), 5, 600)
+CFG.mailDelaySec = math.clamp(CFG.mailDelaySec, 0.1, 5)
+CFG.seasonalMinReady = math.clamp(math.floor(tonumber(CFG.seasonalMinReady) or 1), 1, 3)
+CFG.seasonalPollSec = math.clamp(math.floor(tonumber(CFG.seasonalPollSec) or 2), 1, 60)
 
 local alive = true
 
@@ -14395,37 +15078,28 @@ local function runCodex()
     return ok, ("Codex " .. msg)
 end
 
--- รายชื่อเมลในกล่อง: TextButton ใต้ PlayerGui.Mailbox.Window.Frame.InfoSection.List (ชื่อ = guid เช่น gq_2972_G_..._Damage)
-local function mailListButtons()
-    local pg = lp:FindFirstChildOfClass("PlayerGui")
-    local list = pg and pg:FindFirstChild("Mailbox")
-    list = list and list:FindFirstChild("Window")
-    list = list and list:FindFirstChild("Frame")
-    list = list and list:FindFirstChild("InfoSection")
-    list = list and list:FindFirstChild("List")
-    if not list then return nil end
-    local out = {}
-    for _, c in ipairs(list:GetChildren()) do
-        if c:IsA("TextButton") then out[#out + 1] = c end
-    end
-    return out
-end
-
 local function runMail()
-    local btns = mailListButtons()
-    if not btns then
-        return false, "Mailbox.Window.Frame.InfoSection.List not found (open Mailbox first?)"
+    if not alive or not CFG.mail then return false, "Mail: stopped" end
+    local ok, res = invoke("MailService", "GetMailbox")
+    if not ok then return false, ("Mail GetMailbox error: %s"):format(tostring(res)) end
+    local mailbox = type(res) == "table" and (type(res.Mails) == "table" and res or res[1])
+    if type(mailbox) ~= "table" or type(mailbox.Mails) ~= "table" then
+        return false, "Mail GetMailbox returned invalid data"
     end
-    if #btns == 0 then return true, "Mail: 0 in list" end
-    local claimed, last = 0, nil
-    for _, btn in ipairs(btns) do
-        if not alive then break end
-        local ok, msg = claimCall("MailService", "Claim", btn.Name)
-        if ok then claimed = claimed + 1 end
-        last = msg
-        task.wait(0.2) -- เว้นจังหวะกันยิง remote รัว
+    local claimed, attempted, last = 0, 0, nil
+    for _, mail in ipairs(mailbox.Mails) do
+        if not alive or not CFG.mail then break end
+        if type(mail) == "table" and type(mail.Id) == "string" and mail.Id ~= ""
+            and mail.Claimable == true and mail.Claimed == false and mail.Expired == false then
+            attempted = attempted + 1
+            local okClaim, reply = invoke("MailService", "Claim", mail.Id)
+            local okN, _, msg = claimReply(reply)
+            if okClaim and okN and okN > 0 then claimed = claimed + 1 end
+            last = msg or tostring(reply)
+            task.wait(CFG.mailDelaySec)
+        end
     end
-    return claimed > 0, ("Mail claimed %d/%d last=%s"):format(claimed, #btns, tostring(last))
+    return attempted == 0 or claimed > 0, ("Mail claimed %d/%d last=%s"):format(claimed, attempted, tostring(last))
 end
 
 local function runLevel()
@@ -14497,15 +15171,24 @@ local function eventOpenButtons()
 end
 
 local function runSeasonal()
+    if not alive or not CFG.seasonal then return false, "Seasonal Hearth: stopped" end
     local btns = eventOpenButtons()
     if not btns then
         return false, "EventPageV2.Window.Frame.Content.Frostforge.Pages.Hearth not found (open event page first?)"
     end
+    local need = CFG.seasonalMinReady
+    local ready = 0
+    for _, b in ipairs(btns) do
+        if b.Visible and b.Active and b.Interactable then ready = ready + 1 end
+    end
+    if ready < need then return false, ("Seasonal Hearth waiting ready %d/%d"):format(ready, need) end
     local clicked = 0
     for _, b in ipairs(btns) do
-        if not alive then break end
-        if clickUi(b) then clicked = clicked + 1 end
-        task.wait(0.25)
+        if not alive or not CFG.seasonal then break end
+        if b.Visible and b.Active and b.Interactable then
+            if clickUi(b) then clicked = clicked + 1 end
+            task.wait(0.25)
+        end
     end
     return clicked > 0, ("Seasonal Hearth clicked Open %d/%d"):format(clicked, #btns)
 end
@@ -14526,11 +15209,12 @@ local TASKS = {
     { key = "daily", label = "DailyLogin", enabled = function() return CFG.daily end, run = runDaily },
     { key = "altar", label = "TwilightAltar", enabled = function() return CFG.altar end, run = runAltar },
     { key = "group", label = "GroupReward", enabled = function() return CFG.group end, run = runGroup },
-    { key = "seasonal", label = "SeasonalEvent", enabled = function() return CFG.seasonal end, run = runSeasonal },
+    { key = "seasonal", label = "SeasonalEvent", enabled = function() return CFG.seasonal end, run = runSeasonal, interval = function() return CFG.seasonalPollSec end },
     { key = "returning", label = "ReturningEvent", enabled = function() return CFG.returning end, run = runReturning },
 }
 
 task.spawn(function()
+    if not Boot.waitReady() then return end
     local nextAt, wasOn = {}, {}
     while alive do
         local now = os.clock()
@@ -14545,7 +15229,8 @@ task.spawn(function()
                     nextAt[taskDef.key] = now -- ทำงานทันทีเมื่อเพิ่งเปิด toggle
                 end
                 if now >= (nextAt[taskDef.key] or 0) then
-                    nextAt[taskDef.key] = now + CFG.intervalSec
+                    local pollSec = (taskDef.interval and taskDef.interval()) or CFG.intervalSec
+                    nextAt[taskDef.key] = now + pollSec
                     local ok, success, msg = pcall(taskDef.run)
                     if CFG.debug then
                         if ok then
@@ -14583,6 +15268,18 @@ Addons.claim = {
     setGroup = function(v) CFG.group = v and true or false; saveConfig(); syncUI() end,
     getSeasonal = function() return CFG.seasonal end,
     setSeasonal = function(v) CFG.seasonal = v and true or false; saveConfig(); syncUI() end,
+    getSeasonalMinReady = function() return CFG.seasonalMinReady end,
+    setSeasonalMinReady = function(v)
+        CFG.seasonalMinReady = math.clamp(math.floor(tonumber(v) or CFG.seasonalMinReady), 1, 3)
+        saveConfig()
+        syncUI()
+    end,
+    getSeasonalPoll = function() return CFG.seasonalPollSec end,
+    setSeasonalPoll = function(v)
+        CFG.seasonalPollSec = math.clamp(math.floor(tonumber(v) or CFG.seasonalPollSec), 1, 60)
+        saveConfig()
+        syncUI()
+    end,
     getReturning = function() return CFG.returning end,
     setReturning = function(v) CFG.returning = v and true or false; saveConfig(); syncUI() end,
     getInterval = function() return CFG.intervalSec end,
@@ -14611,6 +15308,7 @@ task.defer(syncUI)
 end)()
 
 -- ============================================================
+Boot.advance(94)
 -- 7) AUTO DUNGEON (DungeonService / MatchmakingService / UI / ProximityPrompt)
 -- ============================================================
 
@@ -14883,6 +15581,7 @@ local function otherAddonBusy()
 end
 
 task.spawn(function()
+    if not Boot.waitReady() then return end
     local wasOn = false
     local nextAt = 0
     local nextExitAt = 0
@@ -15014,6 +15713,7 @@ task.defer(syncUI)
 end)()
 
 -- ============================================================
+Boot.advance(95)
 -- 8) AUTO RAID / ABYSS (RaidLevels + AbyssArenas + RaidService/AbyssService)
 -- ============================================================
 --[[
@@ -15904,6 +16604,7 @@ end
 -- main loop
 ------------------------------------------------------------
 task.spawn(function()
+    if not Boot.waitReady() then return end
     local wasOn = false
     local nextAt = 0
     local lastHookTry = 0
@@ -16113,6 +16814,7 @@ task.defer(syncUI)
 end)()
 
 -- ============================================================
+Boot.advance(96)
 -- 9) AUTO EXTRAS (Mastery / Craft / Guild / EventChest / Accessory / Enhance / Restart warn)
 -- ============================================================
 
@@ -16379,6 +17081,7 @@ local TASKS = {
 }
 
 task.spawn(function()
+    if not Boot.waitReady() then return end
     local nextAt, wasOn = {}, {}
     while alive do
         local now = os.clock()
@@ -16467,6 +17170,7 @@ task.defer(syncUI)
 end)()
 
 -- ============================================================
+Boot.advance(97)
 -- 10) MULTI-ACTIVITY (สลับ Abyss <-> Dungeon ตามเวลา)
 -- ============================================================
 ;(function()
@@ -16544,6 +17248,7 @@ local function applyPhase(phase)
 end
 
 task.spawn(function()
+    if not Boot.waitReady() then return end
     local phase, phaseEndsAt, wasOn = nil, 0, false
     while alive do
         if not CFG.enabled then
@@ -16594,6 +17299,7 @@ task.defer(syncUI)
 end)()
 
 -- ============================================================
+Boot.advance(98)
 -- 11) AUTO REROLL RACE (RaceService.RF.Reroll + Sell.RaceUI)
 -- ============================================================
 ;(function()
@@ -16837,6 +17543,7 @@ local function rerollOnce()
 end
 
 task.spawn(function()
+    if not Boot.waitReady() then return end
     while alive do
         if not CFG.enabled then
             busy = false
@@ -16918,8 +17625,11 @@ task.defer(syncUI)
 
 end)()
 
+Boot.advance(99)
 -- ใช้ค่าสวิตช์ที่เซฟไว้ใน config หลัก (แยกอิสระจาก Start Farm)
 task.defer(function()
+    if Boot.cancelled then return end
+    local ok, err = pcall(function()
     if Addons.dungeon and Addons.dungeon.setEnabled then pcall(Addons.dungeon.setEnabled, CFG.autoDungeon == true) end
     if Addons.raid then
         if Addons.raid.setRaidEnabled then pcall(Addons.raid.setRaidEnabled, CFG.autoRaid == true) end
@@ -16944,4 +17654,10 @@ task.defer(function()
         if Addons.race.setEnabled then pcall(Addons.race.setEnabled, CFG.autoRerollRace == true) end
     end
     if Addons.noclip and Addons.noclip.setEnabled then pcall(Addons.noclip.setEnabled, CFG.noclip == true) end
+    if Addons.ms and Addons.ms.refreshUI then Addons.ms.refreshUI() end
+    end)
+    if ok then Boot.finish() else Boot.fail(err) end
 end)
+end
+local ok, err = xpcall(initializeScript, debug.traceback)
+if not ok then Boot.fail(err) end
