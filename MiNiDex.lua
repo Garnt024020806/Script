@@ -82,7 +82,7 @@ if genv.X2ZU_PICKER_CLEANUP then pcall(genv.X2ZU_PICKER_CLEANUP) end
 if genv.X2ZU_DEX_CLEANUP then pcall(genv.X2ZU_DEX_CLEANUP) end
 
 ---------------- ค่าคงที่ ----------------
-local VERSION = "1.6"
+local VERSION = "1.6.6"
 local MINI_URL = "https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/roblox/Mini-API-Dump.json"
 local CACHE_DIR = "X2ZU_Dex"
 local CACHE_FILE = "X2ZU_Dex/props_v1.json"
@@ -113,6 +113,14 @@ local TXT = {
 		expDone = "คัดลอกต้นไม้แล้ว", expCopy = "คัดลอก", expClose = "ปิด",
 		expSaved = "บันทึกไฟล์แล้ว: %s", expNoFs = "เขียนไฟล์ไม่ได้ ใช้คลิปบอร์ดแทน",
 		expLua = "สคริปต์ Lua", expAllFlat = "ทุกอย่าง (รวมเป็นไฟล์ตรงๆ 3 ไฟล์)", expAll = "ทุกอย่าง (โฟลเดอร์ตามต้นไม้ในเกม)", expAllDone = "ส่งออกแล้ว %d/%d ไฟล์ ใน %d โฟลเดอร์ (แยกตาม service)", expFoldersDone = "สร้างโฟลเดอร์แล้ว %d อัน", expTruncated = "(บาง service เกินลิมิต ตัดไปบางส่วน)", expBusy = "กำลังส่งออก %d (แตะเพื่อยกเลิก)", expFail = "ส่งออกไม่ได้",
+		expAllProps = "ทุกอย่าง (Folder + Properties)",
+		expAllPropsDone = "ส่งออกแล้ว %d โฟลเดอร์ และ %d ไฟล์ Properties",
+		expFoldersNoFs = "executor นี้ต้องรองรับ makefolder และ writefile เพื่อส่งออก Folder + Properties",
+		expFilesNoFs = "executor นี้ไม่รองรับ writefile",
+		expPropertiesNoFs = "(สร้างได้เฉพาะโฟลเดอร์ ไม่มี writefile)",
+		expFsFail = "ส่งออกหยุดที่ %s: %s",
+		expLimited = "(ข้อมูล Properties บางส่วนไม่ครบ)",
+		expRound = "บันทึกรอบนี้: %s",
 		undo = "คืน", undone = "กู้คืนแล้ว", nothingUndo = "ไม่มีอะไรให้กู้",
 		selectedN = "%d ชิ้น", confirmDelN = "ลบ %d ชิ้นที่เลือก?",
 		attrs = "แอตทริบิวต์", addAttr = "เพิ่ม Attr", attrName = "ชื่อ", attrValue = "ค่า", save = "บันทึก",
@@ -178,6 +186,7 @@ local TXT = {
 		catGame = "🎮 เกม / ตัวละคร",
 		tSpeed = "⚡ ความเร็ว Export", speedTitle = "ความเร็ว Export",
 		speedFast = "เร็ว (งานต่อเฟรมเยอะ FPS ตกบ้าง)", speedMed = "ปานกลาง (สมดุล)", speedSlow = "ช้า (FPS ลื่นสุด)",
+		speedTurbo = "เทอร์โบ (เร็วสุด FPS ตกมาก จออาจกระตุก)",
 		speedSet = "ความเร็ว Export: %s",
 	},
 	EN = {
@@ -199,6 +208,14 @@ local TXT = {
 		expDone = "Tree copied", expCopy = "Copy", expClose = "Close",
 		expSaved = "Saved file: %s", expNoFs = "Can't write file, used clipboard",
 		expLua = "Lua script", expAllFlat = "Everything (3 plain files)", expAll = "Everything (folders mirroring the game)", expAllDone = "Exported %d/%d files in %d folders (one per service)", expFoldersDone = "Created %d folders", expTruncated = "(some services hit the limit, truncated)", expBusy = "Exporting %d (tap to cancel)", expFail = "Export failed",
+		expAllProps = "Everything (folders + properties)",
+		expAllPropsDone = "Exported %d folders and %d property files",
+		expFoldersNoFs = "This executor needs makefolder and writefile to export folders + properties",
+		expFilesNoFs = "This executor does not support writefile",
+		expPropertiesNoFs = "(folders only; writefile unavailable)",
+		expFsFail = "Export stopped at %s: %s",
+		expLimited = "(some property data is incomplete)",
+		expRound = "Saved this export to: %s",
 		undo = "Undo", undone = "Restored", nothingUndo = "Nothing to undo",
 		selectedN = "%d items", confirmDelN = "Delete %d selected items?",
 		attrs = "Attributes", addAttr = "Add Attr", attrName = "Name", attrValue = "Value", save = "Save",
@@ -264,6 +281,7 @@ local TXT = {
 		catGame = "🎮 Game / Player",
 		tSpeed = "⚡ Export speed", speedTitle = "Export speed",
 		speedFast = "Fast (more work per frame)", speedMed = "Medium (balanced)", speedSlow = "Slow (smoothest FPS)",
+		speedTurbo = "Turbo (fastest, heavy FPS drop, may stutter)",
 		speedSet = "Export speed: %s",
 	},
 }
@@ -1367,11 +1385,13 @@ local pathOf, modal, closeModal, openModal, EXPORT_DIR, actions, placeDockNow, i
 -- ความเร็ว Export (ตั้งค่าได้): ใช้ทั้งจากปุ่ม Export และเมนู Tools / export speed setting, shared by the Export button and the Tools menu
 local function speedLabel()
 	local s = genv.X2ZU_SET.speed
+	if s == "turbo" then return T("speedTurbo") end
 	return s == "fast" and T("speedFast") or (s == "slow" and T("speedSlow") or T("speedMed"))
 end
 local function doSpeedPick()
 	local cur = genv.X2ZU_SET.speed or "med"
 	openPicker(T("speedTitle"), {
+		{label = T("speedTurbo"), value = "turbo"},
 		{label = T("speedFast"), value = "fast"},
 		{label = T("speedMed"), value = "med"},
 		{label = T("speedSlow"), value = "slow"},
@@ -1844,7 +1864,7 @@ local function tweenToSelected()
 	local startPos = root.Position
 	local goal = t:GetPivot().Position + Vector3.new(0, sizeOf(t).Y / 2 + 3, 0) -- ยืนเหนือชิ้นที่เลือก 3 studs (เหมือนปุ่มวาร์ป)
 	local duration = math.clamp((goal - startPos).Magnitude / TWEEN_SPEED, 0.4, 10)
-	local hum = LP.Character:FindFirstChildOfClass("Humanoid")
+	local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
 	if hum then hum.PlatformStand = true end
 	toast(T("tweening"))
 	local elapsed = 0
@@ -2024,90 +2044,163 @@ propsAttrBtn.Activated:Connect(addAttr)
 -- วนทีละนิดแล้ว task.wait() เพื่อไม่ให้จอค้าง
 -- ความเร็ว export (ตั้งค่าได้จาก Tools > ความเร็ว Export): งบเวลา (ms) ที่ทำงานต่อเนื่องก่อน yield หนึ่งเฟรม
 -- export speed setting: how many ms of work to do before yielding one frame (fast = more work per frame, lower FPS; slow = smoother)
-local SPEED_BUDGET = {fast = 12, med = 6, slow = 3}
+local SPEED_BUDGET = {turbo = 40, fast = 12, med = 6, slow = 3}
 local function speedBudget()
 	local s = genv.X2ZU_SET.speed
 	return SPEED_BUDGET[s] or SPEED_BUDGET.med
 end
-local function makeYielder()
-	local last = os.clock()
-	local budget = speedBudget()
-	return function()
-		local now = os.clock()
-		if now - last >= budget then
-			last = now
+-- จับ os.clock/task.wait ไว้เป็น upvalue: call ผ่าน local ถูกกว่า indexed lookup หลายแสนครั้งต่อ export
+-- hoist hot globals: a local call is cheaper than repeated global/index lookup across hundreds of thousands of reads
+local clockFn = os.clock
+local EXPORT_CANCELLED = {}
+local function makeYielder(cancelable)
+	local last = clockFn()
+	local budget = speedBudget() / 1000
+	return function(force)
+		if cancelable and genv.X2ZU_CANCEL then error(EXPORT_CANCELLED, 0) end
+		local now = clockFn()
+		if force or now - last >= budget then
 			task.wait()
+			last = clockFn()
 		end
+		if cancelable and genv.X2ZU_CANCEL then error(EXPORT_CANCELLED, 0) end
 	end
 end
-local function buildTextTree(mode, progress, roots)
-	local withProps = (mode == "props")
-	local out, nodes = {}, 0
-	local maxNodes = 200000
-	local maxLines = 1000000
-	local truncated = false
-	local yield = makeYielder()
-	local function walk(inst, depth)
-		if nodes >= maxNodes or #out >= maxLines then truncated = true return end
-		nodes = nodes + 1
-		if nodes % 200 == 0 then
-			if progress then progress(nodes) end
-		end
-		yield()
-		local indent = string.rep("  ", depth)
-		local name = (inst == game) and "game" or inst.Name
-		if withProps then
-			out[#out + 1] = indent .. name .. " [" .. inst.ClassName .. "]"
-			for _, p in ipairs(collectProps(inst)) do
-				if #out >= maxLines then truncated = true break end
-				local ok, v = pcall(function() return inst[p[1]] end)
-				if ok then
-					local okF, txt = pcall(fmt, v)
-					if okF then out[#out + 1] = indent .. "  ." .. p[1] .. " = " .. txt end
-				end
-			end
-		else
-			out[#out + 1] = indent .. name
-		end
-		local okK, kids = pcall(function() return inst:GetChildren() end)
-		if okK then
-			for _, k in ipairs(kids) do
-				if nodes >= maxNodes or #out >= maxLines then truncated = true break end
-				walk(k, depth + 1)
-			end
-		end
+-- อ่าน property ทีละชื่อโดยไม่สร้าง closure ต่อชื่อ (script ใหญ่ = นับแสน closure ที่ทิ้งเปล่า)
+-- reads a property without allocating a closure per property (a big game means hundreds of thousands of throwaway closures)
+local function readProp(inst, name)
+	return inst[name]
+end
+local function exportNumber(n)
+	-- จำนวนเต็มในกรอบ double เขียนสั้นและเป๊ะกว่า %.17g (เร็วกว่า + ไฟล์เล็กลง) / integers round-trip exactly and format cheaper than %.17g
+	if n % 1 == 0 and n < 9007199254740992 and n > -9007199254740992 then return string.format("%.1f", n) end
+	return string.format("%.17g", n)
+end
+local function makeExportFormatter()
+	local ids, labels, nextId, limited = {}, {}, 0, false
+	local function id(inst)
+		if not ids[inst] then nextId = nextId + 1 ids[inst] = nextId end
+		return ids[inst]
 	end
-	for _, root in ipairs(roots) do
+	local function constructor(name, values)
+		for i, value in ipairs(values) do values[i] = exportNumber(value) end
+		return name .. "(" .. table.concat(values, ", ") .. ")"
+	end
+	local function format(v)
+		local t = typeof(v)
+		if v == nil then return "nil"
+		elseif t == "number" then return exportNumber(v)
+		elseif t == "boolean" then return tostring(v)
+		elseif t == "string" then return string.format("%q", v)
+		elseif t == "Instance" then
+			if not labels[v] then
+				local ok, path = pcall(v.GetFullName, v)
+				if not ok then limited = true path = v.Name end
+				labels[v] = string.format("%q, %q", v.ClassName, path)
+			end
+			return "InstanceRef(" .. id(v) .. ", " .. labels[v] .. ")"
+		elseif t == "Vector3" then return constructor("Vector3.new", {v.X, v.Y, v.Z})
+		elseif t == "Vector2" then return constructor("Vector2.new", {v.X, v.Y})
+		elseif t == "Color3" then return constructor("Color3.new", {v.R, v.G, v.B})
+		elseif t == "CFrame" then return constructor("CFrame.new", {v:GetComponents()})
+		elseif t == "UDim2" then return constructor("UDim2.new", {v.X.Scale, v.X.Offset, v.Y.Scale, v.Y.Offset})
+		elseif t == "UDim" then return constructor("UDim.new", {v.Scale, v.Offset})
+		elseif t == "Rect" then return constructor("Rect.new", {v.Min.X, v.Min.Y, v.Max.X, v.Max.Y})
+		elseif t == "NumberRange" then return constructor("NumberRange.new", {v.Min, v.Max})
+		elseif t == "BrickColor" then return "BrickColor.new(" .. v.Number .. ")"
+		elseif t == "EnumItem" then return tostring(v)
+		elseif t == "Ray" then return "Ray.new(" .. format(v.Origin) .. ", " .. format(v.Direction) .. ")"
+		elseif t == "NumberSequenceKeypoint" then return constructor("NumberSequenceKeypoint.new", {v.Time, v.Value, v.Envelope})
+		elseif t == "ColorSequenceKeypoint" then return "ColorSequenceKeypoint.new(" .. exportNumber(v.Time) .. ", " .. format(v.Value) .. ")"
+		elseif t == "NumberSequence" or t == "ColorSequence" then
+			local points = {}
+			for _, point in ipairs(v.Keypoints) do points[#points + 1] = format(point) end
+			return t .. ".new({" .. table.concat(points, ", ") .. "})"
+		elseif t == "PhysicalProperties" then
+			return constructor("PhysicalProperties.new", {v.Density, v.Friction, v.Elasticity, v.FrictionWeight, v.ElasticityWeight})
+		elseif t == "Font" then return "Font.new(" .. string.format("%q", v.Family) .. ", " .. tostring(v.Weight) .. ", " .. tostring(v.Style) .. ")"
+		elseif t == "DateTime" then return "DateTime.fromUnixTimestampMillis(" .. exportNumber(v.UnixTimestampMillis) .. ")"
+		elseif t == "Axes" or t == "Faces" then
+			local values = {}
+			local names = t == "Axes" and {"X", "Y", "Z"} or {"Top", "Bottom", "Left", "Right", "Front", "Back"}
+			for _, name in ipairs(names) do
+				if v[name] then values[#values + 1] = (t == "Axes" and "Enum.Axis." or "Enum.NormalId.") .. name end
+			end
+			return t .. ".new(" .. table.concat(values, ", ") .. ")"
+		end
+		limited = true
+		return "Unsupported(" .. string.format("%q, %q", t, tostring(v)) .. ")"
+	end
+	return format, id, function() return limited end
+end
+local function buildTextTree(mode, progress, roots)
+	local withProps = mode == "props"
+	local out, nodes, stack = {}, 0, {}
+	local maxNodes, maxLines = 200000, 1000000
+	local truncated, limited = false, false
+	local yield = makeYielder(true)
+	local format, id, formatLimited = makeExportFormatter()
+	local indents = {}
+	for i = #roots, 1, -1 do stack[#stack + 1] = {inst = roots[i], depth = 0} end
+	while #stack > 0 do
+		yield()
 		if nodes >= maxNodes or #out >= maxLines then truncated = true break end
-		walk(root, 0)
+		local node = table.remove(stack)
+		local inst, depth = node.inst, node.depth
+		if inst ~= gui and not inst:IsDescendantOf(gui) then
+			nodes = nodes + 1
+			if nodes % 200 == 0 and progress then progress(nodes) end
+			local indent = indents[depth]
+			if not indent then indent = string.rep("  ", depth) indents[depth] = indent end
+			local name = inst == game and "game" or inst.Name
+			out[#out + 1] = indent .. string.format("%q", name) .. (withProps and (" [" .. inst.ClassName .. "]") or "")
+			if withProps then
+				if not API or not API[inst.ClassName] then limited = true end
+				out[#out + 1] = indent .. "  ExportId = " .. id(inst)
+				for _, p in ipairs(collectProps(inst)) do
+					yield()
+					if #out >= maxLines then truncated = true break end
+					local ok, v = pcall(readProp, inst, p[1])
+					local okF, txt = false, "<unreadable>"
+					if ok then okF, txt = pcall(format, v) end
+					if not okF then limited = true txt = "<unreadable>" end
+					out[#out + 1] = indent .. "  ." .. p[1] .. " = " .. txt
+				end
+				local okA, attrs = pcall(inst.GetAttributes, inst)
+				if okA then
+					local names = {}
+					for key in pairs(attrs) do names[#names + 1] = key end
+					table.sort(names)
+					for _, key in ipairs(names) do
+						yield()
+						if #out >= maxLines then truncated = true break end
+						out[#out + 1] = indent .. "  @" .. key .. " = " .. format(attrs[key])
+					end
+				else limited = true end
+			end
+			if #out >= maxLines then truncated = true break end
+			local okK, kids = pcall(inst.GetChildren, inst)
+			if not okK then error(tostring(kids), 0) end
+			local count = math.max(0, math.min(#kids, maxNodes - nodes - #stack))
+			if count < #kids then truncated = true end
+			for i = count, 1, -1 do
+				yield()
+				stack[#stack + 1] = {inst = kids[i], depth = depth + 1}
+			end
+		end
 	end
 	if truncated then out[#out + 1] = "... (" .. nodes .. ")" end
-	return table.concat(out, "\n")
+	return table.concat(out, "\n"), truncated, limited or formatLimited()
 end
 
 -- แปลงค่าเป็นโค้ด Lua ที่เขียนกลับได้
+local scriptFormat = makeExportFormatter()
 local function lit(v)
 	local t = typeof(v)
-	if t == "number" then
-		if v ~= v or v == math.huge or v == -math.huge then return "0" end
-		return fmtNum(v)
-	elseif t == "boolean" then return tostring(v)
-	elseif t == "string" then return string.format("%q", v)
-	elseif t == "Vector3" then return "Vector3.new(" .. fmtNum(v.X) .. "," .. fmtNum(v.Y) .. "," .. fmtNum(v.Z) .. ")"
-	elseif t == "Vector2" then return "Vector2.new(" .. fmtNum(v.X) .. "," .. fmtNum(v.Y) .. ")"
-	elseif t == "Color3" then return "Color3.new(" .. fmtNum(v.R) .. "," .. fmtNum(v.G) .. "," .. fmtNum(v.B) .. ")"
-	elseif t == "UDim2" then return "UDim2.new(" .. fmtNum(v.X.Scale) .. "," .. fmtNum(v.X.Offset) .. "," .. fmtNum(v.Y.Scale) .. "," .. fmtNum(v.Y.Offset) .. ")"
-	elseif t == "UDim" then return "UDim.new(" .. fmtNum(v.Scale) .. "," .. fmtNum(v.Offset) .. ")"
-	elseif t == "NumberRange" then return "NumberRange.new(" .. fmtNum(v.Min) .. "," .. fmtNum(v.Max) .. ")"
-	elseif t == "Rect" then return "Rect.new(" .. fmtNum(v.Min.X) .. "," .. fmtNum(v.Min.Y) .. "," .. fmtNum(v.Max.X) .. "," .. fmtNum(v.Max.Y) .. ")"
-	elseif t == "EnumItem" then return "Enum." .. v.EnumType.Name .. "." .. v.Name
-	elseif t == "BrickColor" then return "BrickColor.new(" .. string.format("%q", v.Name) .. ")"
-	elseif t == "CFrame" then
-		local x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 = v:GetComponents()
-		return "CFrame.new(" .. fmtNum(x) .. "," .. fmtNum(y) .. "," .. fmtNum(z) .. ","
-			.. fmtNum(r00) .. "," .. fmtNum(r01) .. "," .. fmtNum(r02) .. ","
-			.. fmtNum(r10) .. "," .. fmtNum(r11) .. "," .. fmtNum(r12) .. ","
-			.. fmtNum(r20) .. "," .. fmtNum(r21) .. "," .. fmtNum(r22) .. ")"
+	if t == "number" and (v ~= v or v == math.huge or v == -math.huge) then return "0" end
+	if t == "number" or t == "boolean" or t == "string" or t == "Vector3" or t == "Vector2" or t == "Color3"
+		or t == "UDim2" or t == "UDim" or t == "NumberRange" or t == "Rect" or t == "EnumItem" or t == "BrickColor" or t == "CFrame" then
+		return scriptFormat(v)
 	end
 	return nil
 end
@@ -2163,198 +2256,334 @@ local function safeDate()
 	return (ok and d) or ""
 end
 local function buildScript(progress, roots)
-	local out, nodes = {}, 0
-	local skipped = false
-	local yield = makeYielder()
-	out[#out + 1] = "-- MiNiDex export " .. safeDate()
-	out[#out + 1] = "local dest = game:GetService(\"Workspace\") -- ปลายทางของชิ้นบนสุด"
-	out[#out + 1] = "local function build(t,p)"
-	out[#out + 1] = "\tlocal o=Instance.new(t.c)"
-	out[#out + 1] = "\to.Name=t.n"
-	out[#out + 1] = "\tfor k,v in pairs(t.p)do pcall(function() o[k]=v end)end"
-	out[#out + 1] = "\to.Parent=p"
-	out[#out + 1] = "\tfor _,ch in ipairs(t.k)do build(ch,o)end"
-	out[#out + 1] = "\treturn o"
-	out[#out + 1] = "end"
-	local function node(inst)
-		if nodes >= SCRIPT_MAX_NODES then skipped = true return nil end
-		nodes = nodes + 1
-		if nodes % 200 == 0 then
-			if progress then progress(nodes) end
-		end
+	local out, nodes, skipped, limited = {}, 0, false, false
+	local yield = makeYielder(true)
+	local propCache, propAPI = {}, API
+	out[1] = "-- MiNiDex export " .. safeDate() .. "\nlocal dest = game:GetService(\"Workspace\")\n"
+	out[2] = "local function build(t,p)\n\tlocal o=Instance.new(t.c)\n\to.Name=t.n\n\tfor k,v in pairs(t.p)do pcall(function() o[k]=v end)end\n\to.Parent=p\n\treturn o\nend\nlocal objects = {}\n"
+	for _, root in ipairs(roots) do
 		yield()
-		local parts = {"c=" .. string.format("%q", inst.ClassName), "n=" .. string.format("%q", inst.Name)}
-		local have = {}
-		for _, p in ipairs(collectProps(inst)) do have[p[1]] = p end
-		local hasCF = have.CFrame ~= nil
-		local pp, nProps = {}, 0
-		for _, pname in ipairs(SCRIPT_KEEP) do
-			if nProps >= SCRIPT_MAX_PROPS then break end
-			local p = have[pname]
-			if p and isEditable(p) and not SKIP_PROPS[pname] and not (pname == "Position" and hasCF) then
-				local ok, v = pcall(function() return inst[pname] end)
-				if ok and typeof(v) ~= "Instance" and not isDefault(inst.ClassName, pname, v) then
-					local okL, code = pcall(lit, v)
-					if okL and code then
-						nProps = nProps + 1
-						local key = pname:match("^[%a_][%w_]*$") and pname or ("[" .. string.format("%q", pname) .. "]")
-						pp[#pp + 1] = key .. "=" .. code
+		if nodes >= SCRIPT_MAX_NODES then skipped = true break end
+		if root ~= gui and not root:IsDescendantOf(gui) then
+			local stack = {{inst = root, parent = "dest"}}
+			while #stack > 0 do
+				yield()
+				local frame = stack[#stack]
+				local inst = frame.inst
+				if not frame.kids then
+					nodes = nodes + 1
+					if nodes % 200 == 0 and progress then progress(nodes) end
+					if not API or not API[inst.ClassName] then limited = true end
+					if propAPI ~= API then propCache, propAPI = {}, API end
+					local have = propCache[inst.ClassName]
+					if not have then
+						have = {}
+						for _, p in ipairs(collectProps(inst)) do have[p[1]] = p end
+						propCache[inst.ClassName] = have
 					end
+					local pp, nProps = {}, 0
+					for _, pname in ipairs(SCRIPT_KEEP) do
+						yield()
+						if nProps >= SCRIPT_MAX_PROPS then break end
+						local p = have[pname]
+						if p and isEditable(p) and not SKIP_PROPS[pname] and not (pname == "Position" and have.CFrame) then
+							local ok, v = pcall(readProp, inst, pname)
+							if not ok then limited = true
+							elseif typeof(v) ~= "Instance" and not isDefault(inst.ClassName, pname, v) then
+								local okL, code = pcall(lit, v)
+								if okL and code then
+									nProps = nProps + 1
+									local key = pname:match("^[%a_][%w_]*$") and pname or ("[" .. string.format("%q", pname) .. "]")
+									pp[#pp + 1] = key .. "=" .. code
+								else limited = true end
+							end
+						end
+					end
+					frame.id = nodes
+					out[#out + 1] = "objects[" .. nodes .. "] = build({c=" .. string.format("%q", inst.ClassName) .. ",n=" .. string.format("%q", inst.Name) .. ",p={" .. table.concat(pp, ",") .. "}}, " .. frame.parent .. ")\n"
+					local okK, kids = pcall(inst.GetChildren, inst)
+					if not okK then error(tostring(kids), 0) end
+					frame.kids, frame.next = kids, 1
+				end
+				local child = frame.kids[frame.next]
+				if child and nodes < SCRIPT_MAX_NODES then
+					frame.next = frame.next + 1
+					if child ~= gui and not child:IsDescendantOf(gui) then
+						stack[#stack + 1] = {inst = child, parent = "objects[" .. frame.id .. "]"}
+					end
+				else
+					if child then skipped = true end
+					table.remove(stack)
 				end
 			end
 		end
-		parts[#parts + 1] = "p={" .. table.concat(pp, ",") .. "}"
-		local kids = {}
-		local okK, ch = pcall(function() return inst:GetChildren() end)
-		if okK then
-			for _, c in ipairs(ch) do
-				if nodes >= SCRIPT_MAX_NODES then skipped = true break end
-				local s = node(c)
-				if s then kids[#kids + 1] = s end
-			end
-		end
-		parts[#parts + 1] = "k={" .. table.concat(kids, ",") .. "}"
-		return "{" .. table.concat(parts, ",") .. "}"
 	end
-	-- 1 ชิ้นที่เลือก = 1 บรรทัด build(...) (เดิมห่อด้วย { } เกินมา ทำให้ t.c เป็น nil แล้ว error)
-	-- one build(...) line per selected item (it used to be wrapped in an extra { } so t.c was nil and it errored)
-	for _, root in ipairs(roots) do
-		local n = node(root)
-		if n then out[#out + 1] = "build(" .. n .. ", dest)" end
-	end
-	if skipped then out[#out + 1] = "-- ตัดที่ " .. nodes .. " ชิ้น" end
-	return table.concat(out, "\n")
+	if skipped then out[#out + 1] = "-- truncated at " .. nodes .. " nodes\n" end
+	return table.concat(out), skipped, limited
 end
 
--- เขียนไฟล์ลงโฟลเดอร์ MiniDex ใน workspace ของ executor
 EXPORT_DIR = "MiniDex"
-local function saveExport(mode, text, roots, sub)
+local FOLDER_MAX_NODES = 100000
+local EXPORT_DEVICE_NAMES = {con = true, prn = true, aux = true, nul = true}
+local function sanitizeName(n)
+	n = tostring(n):gsub("[^%w_%-%.]", "_"):sub(1, 40):gsub("%.+$", "")
+	if n == "" then n = "_" end
+	local key = n:lower()
+	local stem = key:match("^[^%.]+") or ""
+	if EXPORT_DEVICE_NAMES[stem] or stem:match("^com[1-9]$") or stem:match("^lpt[1-9]$")
+		or key == "props.txt" or key:match("^props_%d+%.txt$") or key:match("^_props_%d+%.txt$") or key == "_export_status.txt" then
+		n = "_" .. n:sub(1, 39)
+	end
+	return n
+end
+local function newExportDir()
+	return genv.X2ZU_PLACE_DIR(EXPORT_DIR) .. "/Export_" .. HttpService:GenerateGUID(false)
+end
+local function saveExport(mode, text, roots, sub, roundDir)
 	if type(writefile) ~= "function" then return nil end
-	-- แยกโฟลเดอร์ตาม PlaceId: MiniDex/<PlaceId>/ชื่อ_tree.txt (เกมเดียวหลาย place ไม่ปนกัน)
-	-- one folder per PlaceId: MiniDex/<PlaceId>/name_tree.txt (places of the same game do not mix)
-	-- sub (ถ้ามี) = โฟลเดอร์ย่อยต่อ service เช่น MiniDex/<PlaceId>/Workspace/ (ใช้ตอน Export ทุกอย่าง)
-	-- sub (optional) = per-service subfolder such as MiniDex/<PlaceId>/Workspace/ (used by Export everything)
-	local placeBase = genv.X2ZU_PLACE_DIR(EXPORT_DIR)
-	local placeDir = sub and (placeBase .. "/" .. sub) or placeBase
-	if type(makefolder) == "function" then
-		for _, dir in ipairs({EXPORT_DIR, placeBase, placeDir}) do
-			local has = false
-			if type(isfolder) == "function" then
-				local okF, ex = pcall(isfolder, dir)
-				has = okF and ex == true
-			end
-			if not has then pcall(makefolder, dir) end
+	local placeBase = roundDir or genv.X2ZU_PLACE_DIR(EXPORT_DIR)
+	local placeDir = sub and (placeBase .. "/" .. sanitizeName(sub)) or placeBase
+	local yield = makeYielder()
+	local current = ""
+	for part in placeDir:gmatch("[^/]+") do
+		yield()
+		if genv.X2ZU_CANCEL then return nil, EXPORT_CANCELLED end
+		current = current == "" and part or (current .. "/" .. part)
+		local exists = false
+		if type(isfolder) == "function" then
+			local ok, result = pcall(isfolder, current)
+			exists = ok and result == true
+			yield()
+			if genv.X2ZU_CANCEL then return nil, EXPORT_CANCELLED end
+		end
+		if not exists then
+			if type(makefolder) ~= "function" then return nil, {path = current, message = "makefolder unavailable", text = text} end
+			local ok, result = pcall(makefolder, current)
+			if not ok or result == false then return nil, {path = current, message = tostring(result), text = text} end
+			yield()
+			if genv.X2ZU_CANCEL then return nil, EXPORT_CANCELLED end
 		end
 	end
 	local root = roots[1]
-	local base = (root == game) and "game" or tostring(root.Name)
-	base = base:gsub("[^%w_%-%.]", "_")
-	if #roots > 1 then base = base .. "_and" .. (#roots - 1) .. "more" end -- หลายชิ้น: ชื่อไฟล์บอกจำนวน / several items: name shows the count
-	if #base > 40 then base = base:sub(1, 40) end
-	local suffix = (mode == "script") and "_script.lua" or ((mode == "props") and "_props.txt" or "_tree.txt")
-	local path = placeDir .. "/" .. base .. suffix
-	local ok = pcall(writefile, path, text)
-	if not ok then return nil end
+	local base = sanitizeName(root == game and "game" or root.Name)
+	if #roots > 1 then base = base .. "_and" .. (#roots - 1) .. "more" end
+	local suffix = mode == "script" and "_script.lua" or (mode == "props" and "_props.txt" or "_tree.txt")
+	local path = placeDir .. "/" .. (mode == "status" and "_export_status.txt" or (base .. suffix))
+	yield(#text >= 256 * 1024)
+	if genv.X2ZU_CANCEL then return nil, EXPORT_CANCELLED end
+	local ok, result = pcall(writefile, path, text)
+	if not ok or result == false then return nil, {path = path, message = tostring(result), text = text} end
+	yield()
 	return path
 end
-
--- Export โฟลเดอร์ตามต้นไม้จริงของเกม: หนึ่ง instance = หนึ่งโฟลเดอร์ ข้างในมี props.txt / mirror the real game tree: one folder per instance, each holding a props.txt
-local FOLDER_MAX_NODES = 100000
-local function sanitizeName(n)
-	n = tostring(n):gsub("[^%w_%-%.]", "_")
-	if #n > 40 then n = n:sub(1, 40) end
-	if n == "" then n = "_" end
-	return n
-end
-local function exportFolders(roots, progress)
-	if type(makefolder) ~= "function" and type(writefile) ~= "function" then return 0 end
-	local placeBase = genv.X2ZU_PLACE_DIR(EXPORT_DIR)
-	local madeDirs = {}
-	local saved = 0 -- นับโฟลเดอร์ที่สร้าง / counts folders created
-	local function ensureDir(path)
-		if madeDirs[path] then return end
-		if type(makefolder) ~= "function" then return end
-		-- สร้างทีละ segment (executor บางตัว makefolder ซ้อนทีเดียวไม่ได้) / create segment by segment (some executors can't make nested folders at once)
-		local cur = ""
-		for part in path:gmatch("[^/]+") do
-			cur = (cur == "") and part or (cur .. "/" .. part)
-			if not madeDirs[cur] then
-				local made = false
-				if type(isfolder) == "function" then
-					local okF, ex = pcall(isfolder, cur)
-					if okF and ex == true then made = true
-					else made = pcall(makefolder, cur) end
-				else
-					made = pcall(makefolder, cur)
-				end
-				madeDirs[cur] = true
-				if made then saved = saved + 1 end
-			end
-		end
+-- ส่งต่อให้ IIFE ภายนอก (ปุ่ม Export UI / Export HTML) เพราะ local ข้าม function อื่นไม่ได้ + หลีกเลี่ยงชนลิมิต 200 local
+-- bridges the tree builders to the later IIFE that owns the Export UI / Export HTML buttons (a local cannot cross function scopes)
+genv.X2ZU_BUILD_TEXT_TREE = buildTextTree
+genv.X2ZU_SAVE_EXPORT = saveExport
+local function exportFolders(roots, progress, perInstanceProps, roundDir)
+	local stats = {limited = false, nodes = 0}
+	if type(makefolder) ~= "function" then
+		stats.failure = {path = EXPORT_DIR, message = "makefolder unavailable"}
+		return 0, false, 0, stats
 	end
-	local nodes, truncated = 0, false
+	local placeBase = roundDir or newExportDir()
+	stats.path = placeBase
+	local canWrite = type(writefile) == "function"
+	stats.propertiesUnavailable = not canWrite
+	local madeDirs, rootNames = {}, {}
+	local autoMkdir = false
+	local saved, savedProps, nodes, truncated = 0, 0, 0, false
 	local yield = makeYielder()
-	-- props สะสมใน buffer แล้วเขียนเป็นไฟล์เดียวต่อชุด (เดิม writefile ทุก instance = I/O block ทำให้ FPS ตก) / props are buffered and written in chunks (per-instance writefile froze the frame)
-	local PROPS_CHUNK = 3000
-	local svcDir = placeBase
-	local propsBuf, propsPart = {}, 1
-	local function flushProps()
-		if type(writefile) ~= "function" or #propsBuf == 0 then return end
-		if pcall(writefile, svcDir .. "/_props_" .. string.format("%04d", propsPart) .. ".txt", table.concat(propsBuf, "\n")) then propsPart = propsPart + 1 end
-		propsBuf = {}
+	local propsCache, propsAPI = {}, API
+	local format, id, formatLimited = makeExportFormatter()
+	local PROPS_CHUNK, PROPS_BYTES = 100, 256 * 1024
+	local svcDir, propsBuf, propsPart, propsBytes = placeBase, {}, 1, 0
+	local function fail(path, message, text)
+		if not stats.failure then stats.failure = {path = path, message = tostring(message), text = text} end
+		return false
 	end
-	local function walk(inst, dirPath, usedNames)
-		if inst == gui or inst:IsDescendantOf(gui) then return end -- ข้าม UI ของ MiNiDex เอง / skip our own UI
-		if genv.X2ZU_CANCEL then return end -- ยกเลิก = หยุด subtree นี้ / cancelled = stop this subtree
-		if nodes >= FOLDER_MAX_NODES then truncated = true return end
-		nodes = nodes + 1
-		if nodes % 100 == 0 then
-			if progress then progress(nodes) end
-		end
+	local function ensureDir(path)
+		if madeDirs[path] then return true end
+		local parent = path:match("^(.*)/[^/]+$")
+		if parent and not madeDirs[parent] and not ensureDir(parent) then return false end
 		yield()
-		-- ชื่อโฟลเดอร์ไม่ซ้ำกับพี่น้อง / unique folder name among siblings
+		if genv.X2ZU_CANCEL then return false end
+		local exists, checked = false, false
+		if type(isfolder) == "function" and not (parent and madeDirs[parent] == "new") then
+			local ok, result = pcall(isfolder, path)
+			exists, checked = ok and result == true, ok and result == false
+			yield()
+			if genv.X2ZU_CANCEL then return false end
+		end
+		if exists then madeDirs[path] = "existing"
+		else
+			local ok, result = pcall(makefolder, path)
+			if not ok or result == false then return fail(path, result) end
+			madeDirs[path] = (checked or (parent and madeDirs[parent] == "new")) and "new" or "existing"
+		end
+		saved = saved + 1
+		yield()
+		return not genv.X2ZU_CANCEL
+	end
+	local function write(path, text, isolate)
+		if path:sub(1, #placeBase + 1) ~= placeBase .. "/" then return fail(path, "path outside snapshot", text) end
+		yield(isolate)
+		if genv.X2ZU_CANCEL then return false end
+		local ok, result = pcall(writefile, path, text)
+		if not ok or result == false then return fail(path, result, text) end
+		yield()
+		return not genv.X2ZU_CANCEL
+	end
+	local function writeText(dir, text, aggregate)
+		local part = 1
+		for offset = 1, #text, PROPS_BYTES do
+			local name = aggregate and ("_props_" .. string.format("%04d", propsPart) .. ".txt")
+				or (part == 1 and "props.txt" or ("props_" .. string.format("%04d", part) .. ".txt"))
+			local path = dir .. "/" .. name
+			if not write(path, text:sub(offset, offset + PROPS_BYTES - 1), aggregate or #text > PROPS_BYTES) then
+				if stats.failure then stats.failure.text = text:sub(offset) end
+				return false
+			end
+			savedProps = savedProps + 1
+			if aggregate then propsPart = propsPart + 1 end
+			part = part + 1
+		end
+		return true
+	end
+	local function flushProps()
+		if #propsBuf == 0 then return true end
+		if not writeText(svcDir, table.concat(propsBuf, "\n"), true) then return false end
+		propsBuf, propsBytes = {}, 0
+		return true
+	end
+	local function visit(frame)
+		local inst, usedNames = frame.inst, frame.names
 		local base = sanitizeName(inst.Name)
-		local fname, i = base, 2
-		while usedNames[fname] do fname = base .. "_" .. i i = i + 1 end
-		usedNames[fname] = true
-		local folder = dirPath .. "/" .. fname
-		ensureDir(folder)
-		local lines = {"[" .. inst.ClassName .. "] " .. inst.Name}
-		for _, p in ipairs(collectProps(inst)) do
-			local ok, v = pcall(function() return inst[p[1]] end)
-			if ok then
-				local okF, txt = pcall(fmt, v)
-				if okF then lines[#lines + 1] = p[1] .. " = " .. txt end
+		local key = base:lower()
+		local fname, i = base, usedNames[key] or 2
+		while usedNames[fname:lower()] do
+			fname = base .. "_" .. i
+			i = i + 1
+			yield()
+			if genv.X2ZU_CANCEL then return false end
+		end
+		usedNames[key], usedNames[fname:lower()] = i, 2
+		local folder = frame.dir .. "/" .. fname
+		-- เมื่อ writefile สร้างโฟลเดอร์เองได้ การเขียน props.txt ข้างล่างจะสร้างโฟลเดอร์ไปด้วย = ไม่ต้องเสีย makefolder + isfolder ต่อชิ้นงาน
+		-- with implicit mkdir the properties write below creates this directory, so the per-instance makefolder/isfolder crossings are skipped
+		local lazyDir = autoMkdir and perInstanceProps
+		if not lazyDir and not ensureDir(folder) then return false end
+		if frame.root then svcDir = folder end
+		if canWrite then
+			if not API or not API[inst.ClassName] then stats.limited = true end
+			local lines = {"[" .. inst.ClassName .. "] " .. string.format("%q", inst.Name), "ExportId = " .. id(inst), "Properties API = " .. (API and (API[inst.ClassName] and "FULL" or "UNKNOWN_CLASS") or "FALLBACK")}
+			if propsAPI ~= API then propsCache, propsAPI = {}, API end
+			local props = propsCache[inst.ClassName]
+			if not props then props = collectProps(inst) propsCache[inst.ClassName] = props end
+			for _, p in ipairs(props) do
+				yield()
+				if genv.X2ZU_CANCEL then return false end
+				local ok, v = pcall(readProp, inst, p[1])
+				local okF, text = false, "<unreadable>"
+				if ok then okF, text = pcall(format, v) end
+				if not okF then stats.limited = true text = "<unreadable>" end
+				lines[#lines + 1] = p[1] .. " = " .. text
+			end
+			local okA, attrs = pcall(inst.GetAttributes, inst)
+			if okA then
+				local names = {}
+				for name in pairs(attrs) do names[#names + 1] = name end
+				table.sort(names)
+				for _, name in ipairs(names) do
+					yield()
+					if genv.X2ZU_CANCEL then return false end
+					local okF, text = pcall(format, attrs[name])
+					if not okF then stats.limited = true text = "<unreadable>" end
+					lines[#lines + 1] = "@" .. name .. " = " .. text
+				end
+			else stats.limited = true lines[#lines + 1] = "Attributes = <unreadable>" end
+			local text = table.concat(lines, "\n")
+			if perInstanceProps then
+				if not writeText(folder, text, false) then
+					if not (lazyDir and not genv.X2ZU_CANCEL and not stats.failure) then return false end
+					-- executor ไม่สร้างโฟลเดอร์ให้ path นี้จริง: กลับไปใช้ makefolder แล้วเขียนซ้ำก่อนยอมแพ้ / implicit mkdir lied about this path, fall back and retry once
+					stats.failure, madeDirs[folder], autoMkdir = nil, nil, false
+					if not ensureDir(folder) then return false end
+					if not writeText(folder, text, false) then return false end
+				end
+				if lazyDir then saved = saved + 1 end
+			else
+				if propsBytes + #text + 2 > PROPS_BYTES and not flushProps() then return false end
+				propsBuf[#propsBuf + 1], propsBuf[#propsBuf + 2] = text, ""
+				propsBytes = propsBytes + #text + 2
+				if (#propsBuf >= PROPS_CHUNK * 2 or propsBytes >= PROPS_BYTES) and not flushProps() then return false end
 			end
 		end
-		local okA, attrs = pcall(function() return inst:GetAttributes() end)
-		if okA and type(attrs) == "table" then
-			local an = {}
-			for k in pairs(attrs) do an[#an + 1] = k end
-			table.sort(an)
-			for _, k in ipairs(an) do
-				local okF, txt = pcall(fmt, attrs[k])
-				lines[#lines + 1] = "@" .. k .. " = " .. (okF and txt or tostring(attrs[k]))
+		local okK, kids = pcall(inst.GetChildren, inst)
+		if not okK then return fail(folder, kids) end
+		frame.folder, frame.kids, frame.next, frame.childNames = folder, kids, 1, {}
+		return true
+	end
+	if canWrite and not genv.X2ZU_CANCEL then
+		-- ทดสอบครั้งเดียวต่อรอบ: ถ้า writefile สร้างโฟลเดอร์ให้เองได้ ก็ไม่ต้องเรียก makefolder ต่อชิ้นงาน (ลด syscall ครึ่งหนึ่งของโหมด folder+props)
+		-- probe once per round: when writefile creates missing parents, the per-instance makefolder crossing is pure overhead
+		yield(true)
+		if genv.X2ZU_CANCEL then return saved, false, savedProps, stats end
+		local ok, result = pcall(writefile, placeBase .. "/_export_status.txt", "Status = IN_PROGRESS\n")
+		autoMkdir = ok and result ~= false
+		if autoMkdir and type(isfolder) == "function" then
+			local okD, exists = pcall(isfolder, placeBase)
+			if okD and exists == false then autoMkdir = false end -- เขียนสำเร็จแต่โฟลเดอร์ไม่มีจริง = เชื่อไม่ได้ / a silent no-op write must not disable makefolder
+		end
+		if autoMkdir then madeDirs[placeBase], saved = "new", saved + 1 end
+		yield()
+	end
+	if not autoMkdir and not genv.X2ZU_CANCEL then
+		if not ensureDir(placeBase) then return saved, false, savedProps, stats end
+		if canWrite and not write(placeBase .. "/_export_status.txt", "Status = IN_PROGRESS\n") then return saved, false, savedProps, stats end
+	end
+	for _, root in ipairs(roots) do
+		if genv.X2ZU_CANCEL or stats.failure then break end
+		nodes, propsBuf, propsPart, propsBytes = 0, {}, 1, 0
+		local stack = {{inst = root, dir = placeBase, names = rootNames, root = true}}
+		while #stack > 0 do
+			yield()
+			if genv.X2ZU_CANCEL or stats.failure then break end
+			local frame = stack[#stack]
+			if not frame.kids then
+				if frame.inst == gui or frame.inst:IsDescendantOf(gui) then table.remove(stack)
+				else
+					nodes, stats.nodes = nodes + 1, stats.nodes + 1
+					if nodes % 100 == 0 and progress then progress(nodes) end
+					if not visit(frame) then break end
+				end
+			else
+				local child = frame.kids[frame.next]
+				if child and nodes < FOLDER_MAX_NODES then
+					frame.next = frame.next + 1
+					stack[#stack + 1] = {inst = child, dir = frame.folder, names = frame.childNames}
+				else
+					if child then truncated = true end
+					table.remove(stack)
+				end
 			end
 		end
-		propsBuf[#propsBuf + 1] = table.concat(lines, "\n")
-		propsBuf[#propsBuf + 1] = ""
-		if #propsBuf >= PROPS_CHUNK * 2 then flushProps() end
-		local okK, kids = pcall(function() return inst:GetChildren() end)
-		if okK then
-			local childNames = {}
-			for _, k in ipairs(kids) do walk(k, folder, childNames) end
-		end
+		if not genv.X2ZU_CANCEL and not stats.failure and not flushProps() then break end
 	end
-	for _, r in ipairs(roots) do
-		if genv.X2ZU_CANCEL then break end
-		nodes = 0 -- งบ node แยกต่อ service กันไม่ให้ Workspace กินงบของ service อื่น / fresh node budget per service, so Workspace can't starve the others
-		svcDir = placeBase .. "/" .. sanitizeName(r.Name)
-		propsBuf, propsPart = {}, 1
-		walk(r, placeBase, {})
-		flushProps()
+	stats.limited = stats.limited or formatLimited()
+	if canWrite and not genv.X2ZU_CANCEL and not stats.failure then
+		local status = truncated and "TRUNCATED" or (stats.limited and "LIMITED" or "COMPLETE")
+		write(placeBase .. "/_export_status.txt", "Status = " .. status .. "\nNodes = " .. stats.nodes .. "\nProperty files = " .. savedProps .. "\n")
 	end
-	return saved, truncated
+	return saved, truncated, savedProps, stats
+end
+local function exportNotice(truncated, limited)
+	return (truncated and (" " .. T("expTruncated")) or "") .. (limited and (" " .. T("expLimited")) or "")
+end
+local function reportExportFailure(failure)
+	genv.X2ZU_EXPORT_FAILURE = failure
+	warn("MiNiDex export: " .. failure.path .. ": " .. failure.message)
+	toast(string.format(T("expFsFail"), failure.path, failure.message))
 end
 
 -- แถบความคืบหน้า
@@ -2381,10 +2610,12 @@ local function exportPicker()
 		{label = T("expLua"), value = "script"},
 		{label = T("expAllFlat"), value = "allflat"},
 		{label = T("expAll"), value = "all"},
+		{label = T("expAllProps"), value = "allprops"},
 		{label = T("tSpeed") .. ": " .. speedLabel(), value = "speed"},
 	}, nil, function(opt)
 		if opt.value == "speed" then doSpeedPick()
 		elseif opt.value == "all" then showExportAll(false)
+		elseif opt.value == "allprops" then showExportAll(false, true)
 		elseif opt.value == "allflat" then showExportAll(true)
 		else showExport(opt.value) end
 	end)
@@ -2392,76 +2623,85 @@ end
 
 -- Export ทุกอย่าง: ทั้ง game (ไม่สนว่าเลือกอะไรอยู่) ครบ names + props + script ทีเดียว เก็บลง MiniDex/<PlaceId>/
 -- Export everything: whole game (ignores selection), all 3 formats in one go, saved to MiniDex/<PlaceId>/
-showExportAll = function(flat)
+showExportAll = function(flat, perInstanceProps)
 	if exporting then return end
+	if perInstanceProps and (type(makefolder) ~= "function" or type(writefile) ~= "function") then toast(T("expFoldersNoFs")) return end
+	if flat and type(writefile) ~= "function" then toast(T("expFilesNoFs")) return end
 	exporting = true
 	genv.X2ZU_CANCEL = false
 	progFrame.Visible = true
 	progFill.Size = UDim2.new(0, 0, 1, 0)
 	progLabel.Text = string.format(T("expBusy"), 0)
 	tween(progFill, 0.6, {Size = UDim2.new(0.9, 0, 1, 0)})
-	local function progress(n)
-		if genv.X2ZU_CANCEL then error("export cancelled") end
-		progLabel.Text = string.format(T("expBusy"), n)
-	end
-	-- flat = false: สร้างโฟลเดอร์ตามต้นไม้จริงของเกม (หนึ่ง instance = หนึ่งโฟลเดอร์) / folder mode: mirror the real game tree (one folder per instance)
-	-- flat = true: ทั้งเกมรวมเป็น 3 ไฟล์ตรงๆ (names/props/script) ในโฟลเดอร์ place / whole game as 3 plain files in the place folder
-	if not flat then
-		local services = {}
-		pcall(function()
-			for _, svc in ipairs(game:GetChildren()) do
-				if #svc:GetChildren() > 0 then services[#services + 1] = svc end -- service ที่ว่างเปล่าข้าม / empty services skipped
-			end
-		end)
-		task.spawn(function()
-			-- exportFolders เช็ค cancel เอง เลยใช้ progress แบบไม่งอก error / exportFolders handles cancel, so use a non-throwing progress
-			local ok, saved, truncated = pcall(exportFolders, services, function(n) progLabel.Text = string.format(T("expBusy"), n) end)
-			exporting = false
-			progFrame.Visible = false
-			if not ok then
-				warn("MiNiDex export folders: " .. tostring(saved))
-				toast(T("expFail"))
-			elseif genv.X2ZU_CANCEL then
-				toast(string.format(T("expCancelled"), saved))
-			elseif saved == 0 then
-				if type(writefile) ~= "function" and type(makefolder) ~= "function" then toast(T("expNoFs"))
-				else toast(T("expFail")) end
-			else
-				toast(string.format(T("expFoldersDone"), saved) .. (truncated and (" " .. T("expTruncated")) or ""))
-			end
-		end)
-		return
-	end
-	local services = {game}
+	local roundDir = newExportDir()
+	local function progress(n) progLabel.Text = string.format(T("expBusy"), n) end
 	task.spawn(function()
-		local saved, total, folders = 0, 0, 0
-		local est = 0
-		pcall(function() for _, r in ipairs(services) do est = est + #r:GetDescendants() end end)
-		toast(string.format(T("expEst"), est))
-		for _, svc in ipairs(services) do
-			if genv.X2ZU_CANCEL then break end
-			local roots = {svc}
-			local any = false
-			for _, mode in ipairs({"names", "props", "script"}) do
-				total = total + 1
-				local ok, text = pcall(function()
-					if mode == "script" then return buildScript(progress, roots) end
-					return buildTextTree(mode, progress, roots)
-				end)
-				if ok and type(text) == "string" and text ~= "" then
-					if saveExport(mode, text, roots) then saved = saved + 1 any = true end
+		local function finish() exporting = false progFrame.Visible = false end
+		if not flat then
+			local services = {}
+			local okRoots, children = pcall(game.GetChildren, game)
+			if not okRoots then finish() reportExportFailure({path = roundDir, message = tostring(children)}) return end
+			local yield = makeYielder()
+			for _, svc in ipairs(children) do
+				yield()
+				if genv.X2ZU_CANCEL then finish() toast(string.format(T("expCancelled"), 0)) return end
+				if perInstanceProps then services[#services + 1] = svc
 				else
-					warn("MiNiDex export all (game/" .. mode .. "): " .. tostring(text))
+					local okK, kids = pcall(svc.GetChildren, svc)
+					if not okK then finish() reportExportFailure({path = roundDir .. "/" .. sanitizeName(svc.Name), message = tostring(kids)}) return end
+					if #kids > 0 then services[#services + 1] = svc end
 				end
-				task.wait() -- ไม่ให้เกมค้าง / keep the game responsive
 			end
-			if any then folders = folders + 1 end
+			local ok, saved, truncated, savedProps, stats = pcall(exportFolders, services, progress, perInstanceProps, roundDir)
+			finish()
+			if not ok then reportExportFailure({path = roundDir, message = tostring(saved)})
+			elseif stats.failure then reportExportFailure(stats.failure)
+			elseif genv.X2ZU_CANCEL then toast(string.format(T("expCancelled"), saved))
+			else
+				local message = perInstanceProps and string.format(T("expAllPropsDone"), saved, savedProps) or string.format(T("expFoldersDone"), saved)
+				toast(message .. exportNotice(truncated, stats.limited) .. (stats.propertiesUnavailable and (" " .. T("expPropertiesNoFs")) or ""))
+				print(string.format(T("expRound"), stats.path))
+			end
+			return
 		end
-		exporting = false
-		progFrame.Visible = false
-		if genv.X2ZU_CANCEL then toast(string.format(T("expCancelled"), saved))
-		elseif saved == 0 and type(writefile) ~= "function" then toast(T("expNoFs"))
-		else toast(saved > 0 and string.format(T("expAllDone"), saved, total, folders) or T("expFail")) end
+		local saved, total, truncated, limited, failure = 0, 0, false, false, nil
+		local roots = {game}
+		local statusPath, statusError = saveExport("status", "Status = IN_PROGRESS\n", roots, nil, roundDir)
+		if not statusPath then
+			finish()
+			if genv.X2ZU_CANCEL then toast(string.format(T("expCancelled"), 0)) else reportExportFailure(statusError) end
+			return
+		end
+		for _, mode in ipairs({"names", "props", "script"}) do
+			if genv.X2ZU_CANCEL then break end
+			total = total + 1
+			local ok, text, wasTruncated, wasLimited = pcall(function()
+				if mode == "script" then return buildScript(progress, roots) end
+				return buildTextTree(mode, progress, roots)
+			end)
+			if not ok then
+				if text == EXPORT_CANCELLED then genv.X2ZU_CANCEL = true
+				else failure = {path = roundDir .. "/" .. mode, message = tostring(text)} end
+				break
+			end
+			if genv.X2ZU_CANCEL then break end
+			truncated, limited = truncated or wasTruncated, limited or wasLimited
+			local path, err = saveExport(mode, text, roots, nil, roundDir)
+			if not path then if not genv.X2ZU_CANCEL then failure = err end break end
+			saved = saved + 1
+		end
+		if not genv.X2ZU_CANCEL and not failure then
+			local status = truncated and "TRUNCATED" or (limited and "LIMITED" or "COMPLETE")
+			local path, err = saveExport("status", "Status = " .. status .. "\nFiles = " .. saved .. "\n", roots, nil, roundDir)
+			if not path and not genv.X2ZU_CANCEL then failure = err end
+		end
+		finish()
+		if failure then reportExportFailure(failure)
+		elseif genv.X2ZU_CANCEL then toast(string.format(T("expCancelled"), saved))
+		else
+			toast(string.format(T("expAllDone"), saved, total, saved > 0 and 1 or 0) .. exportNotice(truncated, limited))
+			print(string.format(T("expRound"), roundDir))
+		end
 	end)
 end
 
@@ -2492,31 +2732,41 @@ showExport = function(mode)
 	progFill.Size = UDim2.new(0, 0, 1, 0)
 	progLabel.Text = string.format(T("expBusy"), 0)
 	tween(progFill, 0.6, {Size = UDim2.new(0.9, 0, 1, 0)})
-	local function progress(n)
-		if genv.X2ZU_CANCEL then error("export cancelled") end
-		progLabel.Text = string.format(T("expBusy"), n)
-	end
-	local roots = exportRoots() -- จดรายการตอนกด กันเลือกเปลี่ยนระหว่าง export / snapshot now, selection may change while exporting
+	local function progress(n) progLabel.Text = string.format(T("expBusy"), n) end
+	local roots = exportRoots()
+	local roundDir = newExportDir()
 	task.spawn(function()
-		local ok, text, err = pcall(function()
+		local function finish() exporting = false progFrame.Visible = false end
+		if type(writefile) == "function" then
+			local path, err = saveExport("status", "Status = IN_PROGRESS\n", roots, nil, roundDir)
+			if not path then
+				finish()
+				if genv.X2ZU_CANCEL then toast(string.format(T("expCancelled"), 0)) else reportExportFailure(err) end
+				return
+			end
+		end
+		local ok, text, truncated, limited = pcall(function()
 			if mode == "script" then return buildScript(progress, roots) end
 			return buildTextTree(mode, progress, roots)
 		end)
-		exporting = false
-		progFrame.Visible = false
-		if not ok then warn("MiNiDex export: " .. tostring(text)) end
-		if not ok or type(text) ~= "string" or text == "" then
-			toast(T("expFail"))
-			return
-		end
-		local path = saveExport(mode, text, roots)
+		if genv.X2ZU_CANCEL or (not ok and text == EXPORT_CANCELLED) then finish() toast(string.format(T("expCancelled"), 0)) return end
+		if not ok then finish() reportExportFailure({path = roundDir .. "/" .. mode, message = tostring(text)}) return end
+		local path, err = saveExport(mode, text, roots, nil, roundDir)
+		if genv.X2ZU_CANCEL then finish() toast(string.format(T("expCancelled"), 0)) return end
+		if err then finish() reportExportFailure(err) return end
 		if path then
-			toast(string.format(T("expSaved"), path))
-		elseif copyText(text) then
-			toast(T("expNoFs"))
-		else
-			toast(T("noClip"))
+			local status = truncated and "TRUNCATED" or (limited and "LIMITED" or "COMPLETE")
+			local statusPath, statusError = saveExport("status", "Status = " .. status .. "\n", roots, nil, roundDir)
+			if not statusPath then
+				finish()
+				if genv.X2ZU_CANCEL then toast(string.format(T("expCancelled"), 1)) else reportExportFailure(statusError) end
+				return
+			end
 		end
+		finish()
+		if path then toast(string.format(T("expSaved"), path) .. exportNotice(truncated, limited))
+		elseif copyText(text) then toast(T("expNoFs") .. exportNotice(truncated, limited))
+		else toast(T("noClip")) end
 		local preview = (#text > 20000) and (text:sub(1, 20000) .. "\n...") or text
 		local w = math.min(340, dockW - 24)
 		local h = math.max(220, math.min(430, dock.AbsoluteSize.Y - 70))
@@ -4211,6 +4461,10 @@ end)()
 			toast(string.format(T("expBusy"), n))
 		end
 	end
+	-- ตัวสร้าง tree/save อยู่คนละ IIFE กับส่วน export หลัก → รับผ่าน genv (เดิมอ้างอิง global ที่ไม่มีค่า = ปุ่มล้มเหลวเสมอ)
+	-- the export core lives in another IIFE; previously these calls resolved to nil globals so Export UI / Export HTML always failed
+	local buildTextTree = genv.X2ZU_BUILD_TEXT_TREE
+	local saveExport = genv.X2ZU_SAVE_EXPORT
 	-- UI อย่างเดียว: PlayerGui + StarterGui ลงโฟลเดอร์ UI / UI only: PlayerGui + StarterGui into a UI folder
 	local function doExportUI()
 		async(function()
