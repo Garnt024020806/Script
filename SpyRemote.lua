@@ -6,12 +6,12 @@ if getgenv().SimpleSpyExecuted and type(getgenv().SimpleSpyShutdown) == "functio
 end
 
 local realconfigs = {
-    logcheckcaller = false,
+    logcheckcaller = true,
     autoblock = false,
     funcEnabled = true,
-    advancedinfo = false,
+    advancedinfo = true,
     --logreturnvalues = false,
-    supersecretdevtoggle = false,
+    supersecretdevtoggle = true,
     outputMaxNodes = 1024,
     outputMaxDepth = 16,
     outputMaxBytes = 65536,
