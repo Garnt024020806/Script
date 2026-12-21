@@ -10,6 +10,7 @@
   - มือถือ: จอเตี้ยจะเปลี่ยนเป็นโหมดแท็บ (Explorer / Properties) ปัดสลับได้
   - ปุ่ม DEX ลอยข้างแผง กดเพื่อซ่อน/แสดง
   - Properties โหลดรายชื่อจาก Roblox API dump ครั้งแรกครั้งเดียวแล้วเก็บแคชใน workspace
+  - v1.1 (Tools > เกม/ตัวละคร): Remote Spy / รายชื่อ remote / Click TP / Waypoint / แก้ค่าตัวละคร + noclip + fly / ผู้เล่น / แก้ค่าทีละชุด / preview asset / แก้ settings
   หมายเหตุ: ลบ / แก้ค่า / Clone มีผลเฉพาะฝั่ง client (เซิร์ฟเวอร์ไม่รู้)
 ]]
 
@@ -81,7 +82,7 @@ if genv.X2ZU_PICKER_CLEANUP then pcall(genv.X2ZU_PICKER_CLEANUP) end
 if genv.X2ZU_DEX_CLEANUP then pcall(genv.X2ZU_DEX_CLEANUP) end
 
 ---------------- ค่าคงที่ ----------------
-local VERSION = "1.0"
+local VERSION = "1.6"
 local MINI_URL = "https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/roblox/Mini-API-Dump.json"
 local CACHE_DIR = "X2ZU_Dex"
 local CACHE_FILE = "X2ZU_Dex/props_v1.json"
@@ -111,7 +112,7 @@ local TXT = {
 		export = "ส่งออก", expNames = "ต้นไม้ (ชื่อ)", expProps = "ต้นไม้ + Properties",
 		expDone = "คัดลอกต้นไม้แล้ว", expCopy = "คัดลอก", expClose = "ปิด",
 		expSaved = "บันทึกไฟล์แล้ว: %s", expNoFs = "เขียนไฟล์ไม่ได้ ใช้คลิปบอร์ดแทน",
-		expLua = "สคริปต์ Lua", expAllFlat = "ทุกอย่าง (รวมเป็นไฟล์ตรงๆ 3 ไฟล์)", expAll = "ทุกอย่าง (แยกโฟลเดอร์ตามเกม)", expAllDone = "ส่งออกแล้ว %d/%d ไฟล์ ใน %d โฟลเดอร์ (แยกตาม service)", expBusy = "กำลังส่งออก %d (แตะเพื่อยกเลิก)", expFail = "ส่งออกไม่ได้",
+		expLua = "สคริปต์ Lua", expAllFlat = "ทุกอย่าง (รวมเป็นไฟล์ตรงๆ 3 ไฟล์)", expAll = "ทุกอย่าง (โฟลเดอร์ตามต้นไม้ในเกม)", expAllDone = "ส่งออกแล้ว %d/%d ไฟล์ ใน %d โฟลเดอร์ (แยกตาม service)", expFoldersDone = "สร้างโฟลเดอร์แล้ว %d อัน", expTruncated = "(บาง service เกินลิมิต ตัดไปบางส่วน)", expBusy = "กำลังส่งออก %d (แตะเพื่อยกเลิก)", expFail = "ส่งออกไม่ได้",
 		undo = "คืน", undone = "กู้คืนแล้ว", nothingUndo = "ไม่มีอะไรให้กู้",
 		selectedN = "%d ชิ้น", confirmDelN = "ลบ %d ชิ้นที่เลือก?",
 		attrs = "แอตทริบิวต์", addAttr = "เพิ่ม Attr", attrName = "ชื่อ", attrValue = "ค่า", save = "บันทึก",
@@ -158,12 +159,26 @@ local TXT = {
 		tFuncSearch = "🔍 หา function จากค่าที่มันใช้ (ใช้คำในช่องค้นหา)", tScriptFuncs = "🧩 ทุก function ของ script ที่เลือก", tThreads = "🧵 Thread ที่ script รันค้างอยู่ (getreg)", tGlobals = "🌐 _G / shared", tMods = "📚 ModuleScript ที่โหลดแล้ว (เจาะดูค่า)", tGConn = "⏱ Function ที่รันทุกเฟรม/ทุกอินพุต (Heartbeat ฯลฯ)",
 		noConsts = "executor นี้ไม่มี getconstants", funcNone = "ไม่เจอ function ที่ตรง", funcTitle = "function ที่ใช้ \"%s\" (%d)", sfTitle = "function ของ %s (%d)", noReg = "executor นี้ไม่มี getreg", thrTitle = "Thread ที่รันค้างอยู่",
 		gconnTitle = "Function ที่ผูกกับ event หลัก (%d)", noMods = "executor นี้ไม่มี getloadedmodules หรือไม่มี module ที่โหลดแล้ว", modsTitle = "ModuleScript ที่โหลดแล้ว (%d)",
-		diffBtn = "Diff", snapTaken = "ถ่ายสถานะ table แล้ว กด Diff อีกครั้งเพื่อเทียบ", noDiffChange = "ไม่มีอะไรเปลี่ยน", batchDone = "ใส่ค่าให้ %d ชิ้น", expEst = "ประมาณ %d instance", expCancelled = "ยกเลิกแล้ว (สำเร็จก่อนหน้านี้ %d ไฟล์)", scriptBusy = "กำลังดึง script %d/%d", scriptDone = "ดึงเสร็จ: สำเร็จ %d / ล้มเหลว %d (ดู scripts/_report.txt)",
+		diffBtn = "Diff", snapTaken = "ถ่ายสถานะ table แล้ว กด Diff อีกครั้งเพื่อเทียบ", noDiffChange = "ไม่มีอะไรเปลี่ยน", batchDone = "ใส่ค่าให้ %d ชิ้น", expEst = "ประมาณ %d instance", expCancelled = "ยกเลิกแล้ว (สร้างไปแล้ว %d รายการ)", scriptBusy = "กำลังดึง script %d/%d", scriptDone = "ดึงเสร็จ: สำเร็จ %d / ล้มเหลว %d (ดู scripts/_report.txt)",
 		needTwo = "เลือก 2 ชิ้นก่อน (กดค้าง หรือ Ctrl+คลิก)", cmpTitle = "เทียบ 2 ชิ้น", diffTitle = "ต่างจาก Snapshot", snapDone = "ถ่าย Snapshot แล้ว %d ชิ้น",
 		snapBusy = "กำลังถ่าย Snapshot...", noSnap = "ยังไม่มี Snapshot (ถ่ายก่อน)", kidsOn = "เริ่มดู children ของ %s", kidsOff = "เลิกดู children ของ %s",
 		hlOn = "Highlight %d ชิ้น", hlOff = "เลิก Highlight แล้ว", noResults = "ยังไม่มีผลค้นหา (ค้นหาใน Explorer ก่อน)", bmAdded = "เพิ่ม Bookmark แล้ว",
 		bmExists = "มี Bookmark นี้อยู่แล้ว", bmMissing = "หาชิ้นนี้ไม่เจอ (เกมอาจสร้างใหม่หรือลบไปแล้ว)", bmCleared = "ล้าง Bookmark แล้ว", close = "ปิด", tapUi = "UI", noUi = "ไม่เจอ UI ตรงนี้", tweening = "กำลังบินไปหา...", tweenDone = "ถึงแล้ว",
 		propsSearch = "ค้นหา property", multiHint = "กดค้างเพื่อเลือกหลายชิ้น",
+		spyOn = "เปิด Spy แล้ว (ดัก FireServer/InvokeServer ดูที่ Watch log)", spyNone = "เกมนี้ไม่มี remote ให้ spy",
+		remoteTitle = "Remote ทั้งหมด (%d)",
+		clickTpOn = "เปิด Click TP แล้ว (แตะจอ = วาร์ปไปตรงนั้น)", clickTpOff = "ปิด Click TP แล้ว",
+		wpTitle = "Waypoint", wpAdd = "📍 เซฟตำแหน่งตรงนี้", wpClear = "🗑 ล้าง Waypoint ทั้งหมด", wpAdded = "เซฟ Waypoint แล้ว", wpCleared = "ล้าง Waypoint แล้ว",
+		charTitle = "ตัวละคร", noclip = "🧱 Noclip (ทะลุ)", noclipOn = "เปิด Noclip แล้ว", noclipOff = "ปิด Noclip แล้ว",
+		fly = "🕊 บิน", flyOn = "เปิดบินแล้ว (Space/E = ขึ้น)", flyOff = "ปิดบินแล้ว",
+		playersTitle = "ผู้เล่น", noPlayers = "ไม่มีผู้เล่นอื่น",
+		batchTitle = "แก้ %d ชิ้น: %s", batchNeedProp = "ช่องค้นหาต้องเป็น prop:ชื่อ=ค่า ก่อน",
+		configTitle = "Settings (แก้ไฟล์เอง)", configSaved = "เซฟ settings แล้ว (มีผลเมื่อรันใหม่)", configReset = "ล้าง settings แล้ว", reset = "ล้าง",
+		assetPrevTitle = "Preview asset", assetNone = "ไม่มี asset ให้ preview",
+		catGame = "🎮 เกม / ตัวละคร",
+		tSpeed = "⚡ ความเร็ว Export", speedTitle = "ความเร็ว Export",
+		speedFast = "เร็ว (งานต่อเฟรมเยอะ FPS ตกบ้าง)", speedMed = "ปานกลาง (สมดุล)", speedSlow = "ช้า (FPS ลื่นสุด)",
+		speedSet = "ความเร็ว Export: %s",
 	},
 	EN = {
 		pick = "Tap pick", model = "Model",
@@ -183,7 +198,7 @@ local TXT = {
 		export = "Export", expNames = "Tree (names)", expProps = "Tree + properties",
 		expDone = "Tree copied", expCopy = "Copy", expClose = "Close",
 		expSaved = "Saved file: %s", expNoFs = "Can't write file, used clipboard",
-		expLua = "Lua script", expAllFlat = "Everything (3 plain files)", expAll = "Everything (folders like the game)", expAllDone = "Exported %d/%d files in %d folders (one per service)", expBusy = "Exporting %d (tap to cancel)", expFail = "Export failed",
+		expLua = "Lua script", expAllFlat = "Everything (3 plain files)", expAll = "Everything (folders mirroring the game)", expAllDone = "Exported %d/%d files in %d folders (one per service)", expFoldersDone = "Created %d folders", expTruncated = "(some services hit the limit, truncated)", expBusy = "Exporting %d (tap to cancel)", expFail = "Export failed",
 		undo = "Undo", undone = "Restored", nothingUndo = "Nothing to undo",
 		selectedN = "%d items", confirmDelN = "Delete %d selected items?",
 		attrs = "Attributes", addAttr = "Add Attr", attrName = "Name", attrValue = "Value", save = "Save",
@@ -230,12 +245,26 @@ local TXT = {
 		tFuncSearch = "🔍 Find functions by the values they use (search box text)", tScriptFuncs = "🧩 Every function of the selected script", tThreads = "🧵 Threads scripts have parked (getreg)", tGlobals = "🌐 _G / shared", tMods = "📚 Loaded ModuleScripts (drill-down)", tGConn = "⏱ Per-frame / per-input functions (Heartbeat etc.)",
 		noConsts = "This executor has no getconstants", funcNone = "No matching function found", funcTitle = "functions using \"%s\" (%d)", sfTitle = "functions of %s (%d)", noReg = "This executor has no getreg", thrTitle = "Parked threads",
 		gconnTitle = "Functions connected to main events (%d)", noMods = "No getloadedmodules in this executor, or no loaded modules", modsTitle = "Loaded ModuleScripts (%d)",
-		diffBtn = "Diff", snapTaken = "Table snapshot taken, press Diff again to compare", noDiffChange = "Nothing changed", batchDone = "Applied to %d items", expEst = "About %d instances", expCancelled = "Cancelled (%d files were already saved)", scriptBusy = "Dumping script %d/%d", scriptDone = "Done: %d ok / %d failed (see scripts/_report.txt)",
+		diffBtn = "Diff", snapTaken = "Table snapshot taken, press Diff again to compare", noDiffChange = "Nothing changed", batchDone = "Applied to %d items", expEst = "About %d instances", expCancelled = "Cancelled (%d created)", scriptBusy = "Dumping script %d/%d", scriptDone = "Done: %d ok / %d failed (see scripts/_report.txt)",
 		needTwo = "Select 2 items first (long-press or Ctrl+click)", cmpTitle = "Compare 2 items", diffTitle = "Changes since Snapshot", snapDone = "Snapshot taken: %d items",
 		snapBusy = "Taking snapshot...", noSnap = "No snapshot yet (take one first)", kidsOn = "Watching children of %s", kidsOff = "Stopped watching children of %s",
 		hlOn = "Highlighting %d items", hlOff = "Highlight off", noResults = "No search results yet (search in Explorer first)", bmAdded = "Bookmark added",
 		bmExists = "Already bookmarked", bmMissing = "Could not find it (the game may have recreated or removed it)", bmCleared = "Bookmarks cleared", close = "Close", tapUi = "UI", noUi = "No UI there", tweening = "Flying to it...", tweenDone = "Arrived",
 		propsSearch = "Search property", multiHint = "Long-press to select many",
+		spyOn = "Spy ON (logging FireServer/InvokeServer to Watch log)", spyNone = "This game has no remotes to spy on",
+		remoteTitle = "All remotes (%d)",
+		clickTpOn = "Click TP ON (tap the world to warp there)", clickTpOff = "Click TP OFF",
+		wpTitle = "Waypoints", wpAdd = "📍 Save this spot", wpClear = "🗑 Clear all waypoints", wpAdded = "Waypoint saved", wpCleared = "Waypoints cleared",
+		charTitle = "Character", noclip = "🧱 Noclip", noclipOn = "Noclip ON", noclipOff = "Noclip OFF",
+		fly = "🕊 Fly", flyOn = "Fly ON (Space/E = up)", flyOff = "Fly OFF",
+		playersTitle = "Players", noPlayers = "No other players",
+		batchTitle = "Edit %d items: %s", batchNeedProp = "Type prop:Name=Value in search first",
+		configTitle = "Settings (edit the raw file)", configSaved = "Settings saved (next run)", configReset = "Settings cleared", reset = "Reset",
+		assetPrevTitle = "Preview asset", assetNone = "No assets to preview",
+		catGame = "🎮 Game / Player",
+		tSpeed = "⚡ Export speed", speedTitle = "Export speed",
+		speedFast = "Fast (more work per frame)", speedMed = "Medium (balanced)", speedSlow = "Slow (smoothest FPS)",
+		speedSet = "Export speed: %s",
 	},
 }
 local function T(k) return TXT[LANG][k] or k end
@@ -335,6 +364,7 @@ local collapsedCat = {
 	Permissions = true, ["Derived Data"] = true, ["Surface Inputs"] = true, Surface = true,
 	Localization = true, Attributes = true, Performance = true, Camera = true,
 }
+collapsedCat[T("attrs")] = true -- หมวด Attribute ใช้ label แปลภาษา พับ default ต้องตรงทั้งสองภาษา / the Attributes label is localized, so default-collapse must match both languages
 
 ---------------- GUI หลัก ----------------
 local gui = Instance.new("ScreenGui")
@@ -393,10 +423,14 @@ mk("TextLabel", {
 	Position = UDim2.new(0, 59, 0, 0), Size = UDim2.new(0, 26, 1, 0), BackgroundTransparency = 1,
 	Text = "v" .. VERSION, Font = FONT, TextSize = 10, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2,
 }, header)
--- ที่ลากย้ายแผง (มือถือ) : กดค้างแล้วลากได้ทั้งแถบหัว
+-- ที่ลากย้ายแผง (มือถือ) : กดค้างแล้วลากได้ทั้งแถบหัว (ปุ่มขวาแตะได้ตามปกติ) / the whole header bar drags the panel (right-side buttons still work)
 local dragGrip = mk("TextButton", {
+	Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1,
+	Text = "", AutoButtonColor = false, ZIndex = 1,
+}, header)
+local dragIcon = mk("TextLabel", {
 	Position = UDim2.new(0, 0, 0, 0), Size = UDim2.fromOffset(28, HEADER), BackgroundTransparency = 1,
-	Text = "::", Font = FONT_B, TextSize = 15, TextColor3 = C.sub, AutoButtonColor = false, ZIndex = 3,
+	Text = "::", Font = FONT_B, TextSize = 15, TextColor3 = C.sub, ZIndex = 2,
 }, header)
 local headRight = mk("Frame", {
 	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.new(0, 216, 0, 26), BackgroundTransparency = 1,
@@ -431,9 +465,10 @@ local function pill(parent, w, order, key, init, onChange)
 	end
 	paint(false)
 	b.Activated:Connect(function()
+		if not onChange then return end -- ปุ่ม momentary (ไม่มี onChange) ไม่สลับสีค้าง / momentary buttons stay a fixed color
 		on = not on
 		paint(true)
-		if onChange then onChange(on) end
+		onChange(on)
 	end)
 	return b
 end
@@ -1289,29 +1324,33 @@ local function loadAPI()
 	raw = nil
 	if not ok2 or type(dump) ~= "table" or not dump.Classes then return nil end
 	local comp = {}
-	for _, cls in ipairs(dump.Classes) do
-		local list = {}
-		for _, m in ipairs(cls.Members) do
-			if m.MemberType == "Property" then
-				local tags, bad = {}, false
-				for _, t in ipairs(m.Tags or {}) do
-					if type(t) == "string" then
-						tags[t] = true
-						if t == "Deprecated" or t == "Hidden" or t == "NotScriptable" then bad = true end
+	-- ห่อ pcall: ถ้า dump เปลี่ยน format (member ไม่มี ValueType ฯลฯ) จะไม่ตายเงียบ / pcall so a format change can't silently kill the loader
+	local okProc = pcall(function()
+		for _, cls in ipairs(dump.Classes) do
+			local list = {}
+			for _, m in ipairs(cls.Members) do
+				if m.MemberType == "Property" then
+					local tags, bad = {}, false
+					for _, t in ipairs(m.Tags or {}) do
+						if type(t) == "string" then
+							tags[t] = true
+							if t == "Deprecated" or t == "Hidden" or t == "NotScriptable" then bad = true end
+						end
+					end
+					local sec = m.Security
+					local rd = (type(sec) == "table") and sec.Read or sec
+					local wr = (type(sec) == "table") and sec.Write or sec
+					if (not bad) and rd == "None" then
+						local ro = (tags.ReadOnly or wr ~= "None") and 1 or 0
+						list[#list + 1] = {m.Name, m.Category or "Other", m.ValueType.Name, m.ValueType.Category:sub(1, 1), ro}
 					end
 				end
-				local sec = m.Security
-				local rd = (type(sec) == "table") and sec.Read or sec
-				local wr = (type(sec) == "table") and sec.Write or sec
-				if (not bad) and rd == "None" then
-					local ro = (tags.ReadOnly or wr ~= "None") and 1 or 0
-					list[#list + 1] = {m.Name, m.Category or "Other", m.ValueType.Name, m.ValueType.Category:sub(1, 1), ro}
-				end
 			end
+			comp[cls.Name] = {s = cls.Superclass, p = list}
 		end
-		comp[cls.Name] = {s = cls.Superclass, p = list}
-	end
+	end)
 	dump = nil
+	if not okProc or comp.Instance == nil then return nil end
 	if hasFs then
 		pcall(function()
 			if makefolder and not (isfolder and isfolder(CACHE_DIR)) then makefolder(CACHE_DIR) end
@@ -1325,6 +1364,22 @@ end
 -- ตัวแปร local เกิน 200 ในไฟล์เดียวไม่ได้ (Luau) เลยห่อส่วนกลางไว้ในฟังก์ชัน แล้วประกาศตัวที่ใช้ข้างนอกไว้ก่อนตรงนี้
 -- Luau allows max 200 locals per function, so the middle part is wrapped in a function; names used outside are forward-declared here.
 local pathOf, modal, closeModal, openModal, EXPORT_DIR, actions, placeDockNow, isTap
+-- ความเร็ว Export (ตั้งค่าได้): ใช้ทั้งจากปุ่ม Export และเมนู Tools / export speed setting, shared by the Export button and the Tools menu
+local function speedLabel()
+	local s = genv.X2ZU_SET.speed
+	return s == "fast" and T("speedFast") or (s == "slow" and T("speedSlow") or T("speedMed"))
+end
+local function doSpeedPick()
+	local cur = genv.X2ZU_SET.speed or "med"
+	openPicker(T("speedTitle"), {
+		{label = T("speedFast"), value = "fast"},
+		{label = T("speedMed"), value = "med"},
+		{label = T("speedSlow"), value = "slow"},
+	}, cur, function(opt)
+		genv.X2ZU_SET_SAVE("speed", opt.value)
+		toast(string.format(T("speedSet"), speedLabel()))
+	end)
+end
 ;(function()
 local SERVICE_ORDER = {Workspace = 1, Players = 2, Lighting = 3, ReplicatedFirst = 4, ReplicatedStorage = 5, StarterGui = 6, StarterPack = 7, StarterPlayer = 8}
 local function sortedChildren(inst)
@@ -1967,19 +2022,38 @@ propsAttrBtn.Activated:Connect(addAttr)
 -- เริ่มจากชิ้นที่เลือก ถ้าไม่ได้เลือกจะเริ่มจาก game
 ---------------- Export ต้นไม้ / สคริปต์ (เขียนไฟล์ลงโฟลเดอร์ MiniDex) ----------------
 -- วนทีละนิดแล้ว task.wait() เพื่อไม่ให้จอค้าง
+-- ความเร็ว export (ตั้งค่าได้จาก Tools > ความเร็ว Export): งบเวลา (ms) ที่ทำงานต่อเนื่องก่อน yield หนึ่งเฟรม
+-- export speed setting: how many ms of work to do before yielding one frame (fast = more work per frame, lower FPS; slow = smoother)
+local SPEED_BUDGET = {fast = 12, med = 6, slow = 3}
+local function speedBudget()
+	local s = genv.X2ZU_SET.speed
+	return SPEED_BUDGET[s] or SPEED_BUDGET.med
+end
+local function makeYielder()
+	local last = os.clock()
+	local budget = speedBudget()
+	return function()
+		local now = os.clock()
+		if now - last >= budget then
+			last = now
+			task.wait()
+		end
+	end
+end
 local function buildTextTree(mode, progress, roots)
 	local withProps = (mode == "props")
 	local out, nodes = {}, 0
 	local maxNodes = 200000
 	local maxLines = 1000000
 	local truncated = false
+	local yield = makeYielder()
 	local function walk(inst, depth)
 		if nodes >= maxNodes or #out >= maxLines then truncated = true return end
 		nodes = nodes + 1
 		if nodes % 200 == 0 then
 			if progress then progress(nodes) end
-			task.wait()
 		end
+		yield()
 		local indent = string.rep("  ", depth)
 		local name = (inst == game) and "game" or inst.Name
 		if withProps then
@@ -2061,13 +2135,24 @@ local DEF_CACHE = {}
 local function isDefault(class, pname, v)
 	local d = DEF_CACHE[class]
 	if d == nil then
+		-- อ่านค่า default เข้า map แล้ว Destroy ทิ้ง (เดิมเก็บ instance ค้างไว้ = รั่ว) / cache default values, then destroy the temp instance (old code leaked it)
 		local ok, o = pcall(Instance.new, class)
-		d = (ok and o) or false
+		d = false
+		if ok and o then
+			d = {}
+			for _, p in ipairs(collectProps(o)) do
+				if isEditable(p) then
+					local okV, dv = pcall(function() return o[p[1]] end)
+					if okV then d[p[1]] = dv end
+				end
+			end
+			pcall(function() o:Destroy() end)
+		end
 		DEF_CACHE[class] = d
 	end
 	if not d then return false end
-	local ok, dv = pcall(function() return d[pname] end)
-	if not ok then return false end
+	local dv = d[pname]
+	if dv == nil then return false end
 	local okE, eq = pcall(function() return v == dv end)
 	return okE and eq == true
 end
@@ -2080,6 +2165,7 @@ end
 local function buildScript(progress, roots)
 	local out, nodes = {}, 0
 	local skipped = false
+	local yield = makeYielder()
 	out[#out + 1] = "-- MiNiDex export " .. safeDate()
 	out[#out + 1] = "local dest = game:GetService(\"Workspace\") -- ปลายทางของชิ้นบนสุด"
 	out[#out + 1] = "local function build(t,p)"
@@ -2095,8 +2181,8 @@ local function buildScript(progress, roots)
 		nodes = nodes + 1
 		if nodes % 200 == 0 then
 			if progress then progress(nodes) end
-			task.wait()
 		end
+		yield()
 		local parts = {"c=" .. string.format("%q", inst.ClassName), "n=" .. string.format("%q", inst.Name)}
 		local have = {}
 		for _, p in ipairs(collectProps(inst)) do have[p[1]] = p end
@@ -2172,6 +2258,105 @@ local function saveExport(mode, text, roots, sub)
 	return path
 end
 
+-- Export โฟลเดอร์ตามต้นไม้จริงของเกม: หนึ่ง instance = หนึ่งโฟลเดอร์ ข้างในมี props.txt / mirror the real game tree: one folder per instance, each holding a props.txt
+local FOLDER_MAX_NODES = 100000
+local function sanitizeName(n)
+	n = tostring(n):gsub("[^%w_%-%.]", "_")
+	if #n > 40 then n = n:sub(1, 40) end
+	if n == "" then n = "_" end
+	return n
+end
+local function exportFolders(roots, progress)
+	if type(makefolder) ~= "function" and type(writefile) ~= "function" then return 0 end
+	local placeBase = genv.X2ZU_PLACE_DIR(EXPORT_DIR)
+	local madeDirs = {}
+	local saved = 0 -- นับโฟลเดอร์ที่สร้าง / counts folders created
+	local function ensureDir(path)
+		if madeDirs[path] then return end
+		if type(makefolder) ~= "function" then return end
+		-- สร้างทีละ segment (executor บางตัว makefolder ซ้อนทีเดียวไม่ได้) / create segment by segment (some executors can't make nested folders at once)
+		local cur = ""
+		for part in path:gmatch("[^/]+") do
+			cur = (cur == "") and part or (cur .. "/" .. part)
+			if not madeDirs[cur] then
+				local made = false
+				if type(isfolder) == "function" then
+					local okF, ex = pcall(isfolder, cur)
+					if okF and ex == true then made = true
+					else made = pcall(makefolder, cur) end
+				else
+					made = pcall(makefolder, cur)
+				end
+				madeDirs[cur] = true
+				if made then saved = saved + 1 end
+			end
+		end
+	end
+	local nodes, truncated = 0, false
+	local yield = makeYielder()
+	-- props สะสมใน buffer แล้วเขียนเป็นไฟล์เดียวต่อชุด (เดิม writefile ทุก instance = I/O block ทำให้ FPS ตก) / props are buffered and written in chunks (per-instance writefile froze the frame)
+	local PROPS_CHUNK = 3000
+	local svcDir = placeBase
+	local propsBuf, propsPart = {}, 1
+	local function flushProps()
+		if type(writefile) ~= "function" or #propsBuf == 0 then return end
+		if pcall(writefile, svcDir .. "/_props_" .. string.format("%04d", propsPart) .. ".txt", table.concat(propsBuf, "\n")) then propsPart = propsPart + 1 end
+		propsBuf = {}
+	end
+	local function walk(inst, dirPath, usedNames)
+		if inst == gui or inst:IsDescendantOf(gui) then return end -- ข้าม UI ของ MiNiDex เอง / skip our own UI
+		if genv.X2ZU_CANCEL then return end -- ยกเลิก = หยุด subtree นี้ / cancelled = stop this subtree
+		if nodes >= FOLDER_MAX_NODES then truncated = true return end
+		nodes = nodes + 1
+		if nodes % 100 == 0 then
+			if progress then progress(nodes) end
+		end
+		yield()
+		-- ชื่อโฟลเดอร์ไม่ซ้ำกับพี่น้อง / unique folder name among siblings
+		local base = sanitizeName(inst.Name)
+		local fname, i = base, 2
+		while usedNames[fname] do fname = base .. "_" .. i i = i + 1 end
+		usedNames[fname] = true
+		local folder = dirPath .. "/" .. fname
+		ensureDir(folder)
+		local lines = {"[" .. inst.ClassName .. "] " .. inst.Name}
+		for _, p in ipairs(collectProps(inst)) do
+			local ok, v = pcall(function() return inst[p[1]] end)
+			if ok then
+				local okF, txt = pcall(fmt, v)
+				if okF then lines[#lines + 1] = p[1] .. " = " .. txt end
+			end
+		end
+		local okA, attrs = pcall(function() return inst:GetAttributes() end)
+		if okA and type(attrs) == "table" then
+			local an = {}
+			for k in pairs(attrs) do an[#an + 1] = k end
+			table.sort(an)
+			for _, k in ipairs(an) do
+				local okF, txt = pcall(fmt, attrs[k])
+				lines[#lines + 1] = "@" .. k .. " = " .. (okF and txt or tostring(attrs[k]))
+			end
+		end
+		propsBuf[#propsBuf + 1] = table.concat(lines, "\n")
+		propsBuf[#propsBuf + 1] = ""
+		if #propsBuf >= PROPS_CHUNK * 2 then flushProps() end
+		local okK, kids = pcall(function() return inst:GetChildren() end)
+		if okK then
+			local childNames = {}
+			for _, k in ipairs(kids) do walk(k, folder, childNames) end
+		end
+	end
+	for _, r in ipairs(roots) do
+		if genv.X2ZU_CANCEL then break end
+		nodes = 0 -- งบ node แยกต่อ service กันไม่ให้ Workspace กินงบของ service อื่น / fresh node budget per service, so Workspace can't starve the others
+		svcDir = placeBase .. "/" .. sanitizeName(r.Name)
+		propsBuf, propsPart = {}, 1
+		walk(r, placeBase, {})
+		flushProps()
+	end
+	return saved, truncated
+end
+
 -- แถบความคืบหน้า
 local progFrame = mk("Frame", {Position = UDim2.new(0, 8, 1, -ACT - 34), Size = UDim2.new(1, -16, 0, 26), BackgroundColor3 = C.panel,
 	BorderSizePixel = 0, Visible = false, ZIndex = 30}, dock)
@@ -2196,8 +2381,10 @@ local function exportPicker()
 		{label = T("expLua"), value = "script"},
 		{label = T("expAllFlat"), value = "allflat"},
 		{label = T("expAll"), value = "all"},
+		{label = T("tSpeed") .. ": " .. speedLabel(), value = "speed"},
 	}, nil, function(opt)
-		if opt.value == "all" then showExportAll(false)
+		if opt.value == "speed" then doSpeedPick()
+		elseif opt.value == "all" then showExportAll(false)
 		elseif opt.value == "allflat" then showExportAll(true)
 		else showExport(opt.value) end
 	end)
@@ -2217,20 +2404,35 @@ showExportAll = function(flat)
 		if genv.X2ZU_CANCEL then error("export cancelled") end
 		progLabel.Text = string.format(T("expBusy"), n)
 	end
-	-- แยกโฟลเดอร์ตาม service ในเกม: MiniDex/<PlaceId>/Workspace/, ReplicatedStorage/, ... แต่ละโฟลเดอร์มี 3 ไฟล์ (names / props / script)
-	-- one folder per service in the game: MiniDex/<PlaceId>/Workspace/, ReplicatedStorage/, ... each holding 3 files (names / props / script)
-	-- flat = true: ทั้งเกมรวมเป็น 3 ไฟล์ตรงๆ ใน MiniDex/<PlaceId>_<ชื่อ>/ / whole game as 3 plain files in the place folder
-	-- flat = false: แยกโฟลเดอร์ตาม service / one folder per service
-	local services = {}
-	if flat then
-		services[1] = game
-	else
+	-- flat = false: สร้างโฟลเดอร์ตามต้นไม้จริงของเกม (หนึ่ง instance = หนึ่งโฟลเดอร์) / folder mode: mirror the real game tree (one folder per instance)
+	-- flat = true: ทั้งเกมรวมเป็น 3 ไฟล์ตรงๆ (names/props/script) ในโฟลเดอร์ place / whole game as 3 plain files in the place folder
+	if not flat then
+		local services = {}
 		pcall(function()
 			for _, svc in ipairs(game:GetChildren()) do
 				if #svc:GetChildren() > 0 then services[#services + 1] = svc end -- service ที่ว่างเปล่าข้าม / empty services skipped
 			end
 		end)
+		task.spawn(function()
+			-- exportFolders เช็ค cancel เอง เลยใช้ progress แบบไม่งอก error / exportFolders handles cancel, so use a non-throwing progress
+			local ok, saved, truncated = pcall(exportFolders, services, function(n) progLabel.Text = string.format(T("expBusy"), n) end)
+			exporting = false
+			progFrame.Visible = false
+			if not ok then
+				warn("MiNiDex export folders: " .. tostring(saved))
+				toast(T("expFail"))
+			elseif genv.X2ZU_CANCEL then
+				toast(string.format(T("expCancelled"), saved))
+			elseif saved == 0 then
+				if type(writefile) ~= "function" and type(makefolder) ~= "function" then toast(T("expNoFs"))
+				else toast(T("expFail")) end
+			else
+				toast(string.format(T("expFoldersDone"), saved) .. (truncated and (" " .. T("expTruncated")) or ""))
+			end
+		end)
+		return
 	end
+	local services = {game}
 	task.spawn(function()
 		local saved, total, folders = 0, 0, 0
 		local est = 0
@@ -2239,7 +2441,6 @@ showExportAll = function(flat)
 		for _, svc in ipairs(services) do
 			if genv.X2ZU_CANCEL then break end
 			local roots = {svc}
-			local sub = (not flat) and tostring(svc.Name):gsub("[^%w_%-%.]", "_") or nil
 			local any = false
 			for _, mode in ipairs({"names", "props", "script"}) do
 				total = total + 1
@@ -2248,9 +2449,9 @@ showExportAll = function(flat)
 					return buildTextTree(mode, progress, roots)
 				end)
 				if ok and type(text) == "string" and text ~= "" then
-					if saveExport(mode, text, roots, sub) then saved = saved + 1 any = true end
+					if saveExport(mode, text, roots) then saved = saved + 1 any = true end
 				else
-					warn("MiNiDex export all (" .. tostring(sub or "game") .. "/" .. mode .. "): " .. tostring(text))
+					warn("MiNiDex export all (game/" .. mode .. "): " .. tostring(text))
 				end
 				task.wait() -- ไม่ให้เกมค้าง / keep the game responsive
 			end
@@ -2554,12 +2755,12 @@ local function startDrag(i)
 	draggingDock = true
 	dragStartPos = Vector2.new(i.Position.X, i.Position.Y)
 	dragStartDock = Vector2.new(dock.AbsolutePosition.X, dock.AbsolutePosition.Y)
-	tween(dragGrip, 0.12, {TextColor3 = C.accent})
+	tween(dragIcon, 0.12, {TextColor3 = C.accent})
 end
 local function moveDrag(i)
 	if not draggingDock then return end
 	if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
-	dragGrip.TextColor3 = C.accent
+	dragIcon.TextColor3 = C.accent
 	local now = Vector2.new(i.Position.X, i.Position.Y)
 	local d = now - dragStartPos
 	local x, y = clampDock(dragStartDock.X + d.X, dragStartDock.Y + d.Y)
@@ -2570,7 +2771,7 @@ end
 local function endDrag(i)
 	if draggingDock and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
 		draggingDock = false
-		tween(dragGrip, 0.15, {TextColor3 = C.sub})
+		tween(dragIcon, 0.15, {TextColor3 = C.sub})
 	end
 end
 dragGrip.InputBegan:Connect(startDrag)
@@ -2627,7 +2828,7 @@ local function pick(pos)
 	local ray = cam:ScreenPointToRay(pos.X, pos.Y)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = {LP.Character} -- ไม่เลือกตัวเอง
+	params.FilterDescendantsInstances = LP.Character and {LP.Character} or {} -- ไม่เลือกตัวเอง (กัน char nil ตอนตาย/รีสปอน) / exclude self (guarded while dead/respawning)
 	local res = workspace:Raycast(ray.Origin, ray.Direction * 5000, params)
 	if not res or not res.Instance then return end
 	local target = res.Instance
@@ -4001,6 +4202,15 @@ end)()
 	end
 
 	-- ---------- Export ชนิดเฉพาะ + HTML ----------
+	-- toast ความคืบหน้าแบบหน่วง: buildTextTree เรียกทุก 200 node ถ้าไม่หน่วงจะท่วมจอ / throttled progress toast (buildTextTree fires every 200 nodes)
+	local lastProgToast = 0
+	local function progToast(n)
+		local now = os.clock()
+		if now - lastProgToast > 0.6 then
+			lastProgToast = now
+			toast(string.format(T("expBusy"), n))
+		end
+	end
 	-- UI อย่างเดียว: PlayerGui + StarterGui ลงโฟลเดอร์ UI / UI only: PlayerGui + StarterGui into a UI folder
 	local function doExportUI()
 		async(function()
@@ -4014,7 +4224,7 @@ end)()
 			if #roots == 0 then scriptBusy = false toast(T("expFail")) return end
 			local saved = 0
 			for _, mode in ipairs({"names", "props"}) do
-				local ok, text = pcall(buildTextTree, mode, function(n) toast(string.format(T("expBusy"), n)) end, roots)
+				local ok, text = pcall(buildTextTree, mode, progToast, roots)
 				if ok and type(text) == "string" and text ~= "" and saveExport(mode, text, roots, "UI") then saved = saved + 1 end
 				task.wait()
 			end
@@ -4028,7 +4238,7 @@ end)()
 		if type(writefile) ~= "function" then toast(T("expNoFs")) return end
 		async(function()
 			local roots = {game}
-			local ok, text = pcall(buildTextTree, "props", function(n) toast(string.format(T("expBusy"), n)) end, roots)
+			local ok, text = pcall(buildTextTree, "props", progToast, roots)
 			if not ok or type(text) ~= "string" or text == "" then scriptBusy = false toast(T("expFail")) return end
 			-- ฝังข้อความเป็น JS string / embed the text as a JS string
 			local js = text:gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\r", ""):gsub("\n", "\\n"):gsub("</", "<\\/")
@@ -4184,9 +4394,9 @@ end)()
 		return out
 	end
 
-	local function hookFunction(f)
-		if type(hookfunction) ~= "function" then toast(T("noHook")) return end
-		if hooks[f] then toast(T("hookHave")) return end
+	local function hookFunction(f, quiet)
+		if type(hookfunction) ~= "function" then if not quiet then toast(T("noHook")) end return false end
+		if hooks[f] then if not quiet then toast(T("hookHave")) end return false end
 		local name = fnName(f)
 		local old
 		local calls = {} -- call ล่าสุด 30 ครั้ง (ของจริง ไม่ใช่ข้อความ) / last 30 calls, real values
@@ -4219,9 +4429,11 @@ end)()
 		end)
 		if okH and old then
 			hooks[f] = {orig = old, name = name, calls = calls}
-			toast(string.format(T("hookOn"), name))
+			if not quiet then toast(string.format(T("hookOn"), name)) end
+			return true
 		else
-			toast(T("hookFail"))
+			if not quiet then toast(T("hookFail")) end
+			return false
 		end
 	end
 
@@ -4915,6 +5127,344 @@ end)()
 		openInspector(string.format(T("modsTitle"), n), root)
 	end
 
+	-- ---------- Remote Spy: ดัก FireServer/InvokeServer (ทั้งเกม) จดลง Watch log ----------
+	-- hook ตัวเมธอดเอง (แชร์กันทั้งคลาส) เลย hook ครั้งเดียวครอบทุก remote / hooking the method itself (shared per class) covers every remote at once
+	local spyDone = false
+	local function doRemoteSpy()
+		if type(hookfunction) ~= "function" then toast(T("noHook")) return end
+		if spyDone then toast(T("spyOn")) return end
+		local re, rf
+		pcall(function()
+			for _, d in ipairs(game:GetDescendants()) do
+				if not re and d:IsA("RemoteEvent") then re = d end
+				if not rf and d:IsA("RemoteFunction") then rf = d end
+				if re and rf then break end
+			end
+		end)
+		if not re and not rf then toast(T("spyNone")) return end
+		local n = 0
+		if re then if hookFunction(re.FireServer, true) then n = n + 1 end end
+		if rf then if hookFunction(rf.InvokeServer, true) then n = n + 1 end end
+		spyDone = n > 0
+		toast(spyDone and T("spyOn") or T("hookFail"))
+	end
+
+	-- ---------- Remote explorer: รายชื่อ remote ทั้งเกมพร้อม path ----------
+	local function doRemoteList()
+		local list = {}
+		pcall(function()
+			for _, d in ipairs(game:GetDescendants()) do
+				if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") or d.ClassName == "UnreliableRemoteEvent" then list[#list + 1] = d end
+			end
+		end)
+		table.sort(list, function(a, b) return safeName(a):lower() < safeName(b):lower() end)
+		local out = {string.format("-- %d remotes", #list), ""}
+		for i, r in ipairs(list) do out[#out + 1] = string.format("%03d  %s  %s", i, r.ClassName, safeName(r)) end
+		openTextViewer(T("remoteTitle"), table.concat(out, "\n"), "remotes")
+	end
+
+	-- ---------- Click TP: แตะจุดใน 3D แล้ววาร์ปไปตรงนั้น (กดซ้ำ = ปิด) ----------
+	local clickTpConn = nil
+	local function doClickTp()
+		if clickTpConn then
+			clickTpConn:Disconnect() clickTpConn = nil
+			toast(T("clickTpOff"))
+			return
+		end
+		clickTpConn = UIS.InputEnded:Connect(function(i, gp)
+			if gp or not isTap(i) then return end -- แตะโดน UI (แผง/ปุ่มเกม) ข้าม / skip taps consumed by UI
+			local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+			local cam = workspace.CurrentCamera
+			if not root or not cam then return end
+			local ray = cam:ScreenPointToRay(i.Position.X, i.Position.Y)
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = LP.Character and {LP.Character} or {}
+			local res = workspace:Raycast(ray.Origin, ray.Direction * 5000, params)
+			if res and res.Position then
+				root.CFrame = CFrame.new(res.Position + Vector3.new(0, 3, 0))
+				root.AssemblyLinearVelocity = Vector3.zero
+			end
+		end)
+		toast(T("clickTpOn"))
+	end
+
+	-- ---------- Waypoint: เซฟตำแหน่ง / วาร์ปกลับ (เก็บ JSON แยก PlaceId) ----------
+	local waypoints = {}
+	local function wpFile() return ensureDir() .. "/waypoints.json" end
+	local function saveWaypoints()
+		if type(writefile) ~= "function" then return end
+		pcall(writefile, wpFile(), HttpService:JSONEncode(waypoints))
+	end
+	do
+		if type(readfile) == "function" and type(isfile) == "function" then
+			local okF, has = pcall(isfile, wpFile())
+			if okF and has then
+				local ok, data = pcall(function() return HttpService:JSONDecode(readfile(wpFile())) end)
+				if ok and type(data) == "table" then waypoints = data end
+			end
+		end
+	end
+	local function doWaypoints()
+		local opts = {{label = T("wpAdd"), value = "__add"}}
+		for i, w in ipairs(waypoints) do
+			opts[#opts + 1] = {label = w.name .. "  (" .. fmtNum(w.pos.x) .. ", " .. fmtNum(w.pos.y) .. ", " .. fmtNum(w.pos.z) .. ")", value = i}
+		end
+		opts[#opts + 1] = {label = T("wpClear"), value = "__clear"}
+		openPicker(T("wpTitle"), opts, nil, function(opt)
+			if opt.value == "__add" then
+				local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+				if not root then toast(T("noChar")) return end
+				local nm = (searchBox.Text ~= "" and searchBox.Text) or ("WP" .. (#waypoints + 1))
+				waypoints[#waypoints + 1] = {name = nm, pos = {x = root.Position.X, y = root.Position.Y, z = root.Position.Z}}
+				saveWaypoints()
+				toast(T("wpAdded"))
+			elseif opt.value == "__clear" then
+				waypoints = {}
+				saveWaypoints()
+				toast(T("wpCleared"))
+			else
+				local w = waypoints[opt.value]
+				if not w then return end
+				local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+				if not root then toast(T("noChar")) return end
+				root.CFrame = CFrame.new(w.pos.x, w.pos.y, w.pos.z)
+				root.AssemblyLinearVelocity = Vector3.zero
+				toast(T("tpDone"))
+			end
+		end)
+	end
+
+	-- ---------- Character editor: ค่าตัวละคร (client ภาพล้วน) + noclip + fly ----------
+	local noclipConn, flyConn = nil, nil
+	local flyKeys = {}
+	local function humanoid()
+		return LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+	end
+	local function doNoclip()
+		local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+		if noclipConn then
+			noclipConn:Disconnect() noclipConn = nil
+			toast(T("noclipOff"))
+			return
+		end
+		if not root then toast(T("noChar")) return end
+		noclipConn = RunService.Heartbeat:Connect(function()
+			local char = LP.Character
+			if not char then return end
+			for _, d in ipairs(char:GetDescendants()) do
+				if d:IsA("BasePart") then d.CanCollide = false end
+			end
+		end)
+		toast(T("noclipOn"))
+	end
+	local function doFly()
+		local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+		if flyConn then
+			flyConn:Disconnect() flyConn = nil
+			for _, c2 in ipairs(flyKeys) do pcall(function() c2:Disconnect() end) end
+			flyKeys = {}
+			local h = humanoid()
+			if h then h.PlatformStand = false end
+			toast(T("flyOff"))
+			return
+		end
+		if not root then toast(T("noChar")) return end
+		local h = humanoid()
+		if h then h.PlatformStand = true end
+		local up = false
+		flyKeys[#flyKeys + 1] = UIS.InputBegan:Connect(function(i)
+			if i.KeyCode == Enum.KeyCode.Space or i.KeyCode == Enum.KeyCode.E then up = true end
+		end)
+		flyKeys[#flyKeys + 1] = UIS.InputEnded:Connect(function(i)
+			if i.KeyCode == Enum.KeyCode.Space or i.KeyCode == Enum.KeyCode.E then up = false end
+		end)
+		flyConn = RunService.Heartbeat:Connect(function(dt)
+			local r = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+			if not r then return end
+			r.AssemblyLinearVelocity = Vector3.zero
+			local cam = workspace.CurrentCamera
+			local dir = Vector3.zero
+			if cam then
+				local lf = cam.CFrame.LookVector
+				dir = dir + Vector3.new(lf.X, 0, lf.Z)
+			end
+			if up then dir = dir + Vector3.new(0, 1, 0) end
+			if dir.Magnitude > 0 then r.CFrame = r.CFrame + dir.Unit * 60 * dt end
+		end)
+		toast(T("flyOn"))
+	end
+	local function doCharEditor()
+		openModal(math.min(320, dockW - 24), 280, function(c)
+			mk("TextLabel", {Position = UDim2.new(0, 14, 0, 8), Size = UDim2.new(1, -28, 0, 20), BackgroundTransparency = 1, Text = T("charTitle"), Font = FONT_B, TextSize = 13, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 42}, c)
+			local function statRow(y, label, getter, setter)
+				mk("TextLabel", {Position = UDim2.new(0, 14, 0, y), Size = UDim2.new(0.5, 0, 0, 30), BackgroundTransparency = 1, Text = label, Font = FONT, TextSize = 13, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 42}, c)
+				local box = mk("TextBox", {Position = UDim2.new(0.5, 0, 0, y), Size = UDim2.new(0.5, -14, 0, 30), BackgroundColor3 = C.panel, BorderSizePixel = 0, Font = FONT, TextSize = 13, TextColor3 = C.text, ClearTextOnFocus = false, Text = fmtNum(getter()), ZIndex = 42}, c)
+				corner(box, 8)
+				pad(box, 8, 4)
+				box.FocusLost:Connect(function()
+					local n = tonumber(box.Text)
+					if n then pcall(setter, n) end
+				end)
+			end
+			statRow(34, "WalkSpeed", function() local h = humanoid() return h and h.WalkSpeed or 0 end, function(v) local h = humanoid() if h then h.WalkSpeed = v end end)
+			statRow(70, "JumpPower", function() local h = humanoid() return h and h.JumpPower or 0 end, function(v) local h = humanoid() if h then h.JumpPower = v end end)
+			statRow(106, "HipHeight", function() local h = humanoid() return h and h.HipHeight or 0 end, function(v) local h = humanoid() if h then h.HipHeight = v end end)
+			statRow(142, "Gravity", function() return workspace.Gravity end, function(v) workspace.Gravity = v end)
+			local function toggle(y, label, on, fn)
+				local b = mk("TextButton", {Position = UDim2.new(0, 14, 0, y), Size = UDim2.new(1, -28, 0, 38), BackgroundColor3 = on and C.accent or C.hover, Text = label, Font = FONT_B, TextSize = 13, TextColor3 = C.text, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 42}, c)
+				corner(b, 10)
+				b.Activated:Connect(function() closeModal() fn() end)
+			end
+			toggle(184, (noclipConn and "● " or "") .. T("noclip"), noclipConn ~= nil, doNoclip)
+			toggle(228, (flyConn and "● " or "") .. T("fly"), flyConn ~= nil, doFly)
+		end)
+	end
+
+	-- ---------- Player list: เลือกผู้เล่น → วาร์ปไปหา ----------
+	local function doPlayers()
+		local list = {}
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= LP then list[#list + 1] = p end
+		end
+		table.sort(list, function(a, b) return a.Name:lower() < b.Name:lower() end)
+		local opts = {}
+		for i, p in ipairs(list) do opts[i] = {label = p.Name, value = i} end
+		if #opts == 0 then toast(T("noPlayers")) return end
+		openPicker(T("playersTitle"), opts, nil, function(opt)
+			local p = list[opt.value]
+			if not p then return end
+			local root = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+			if not root then toast(T("noChar")) return end
+			local my = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+			if my then
+				my.CFrame = root.CFrame * CFrame.new(3, 0, 0)
+				my.AssemblyLinearVelocity = Vector3.zero
+			end
+			toast(T("tpDone"))
+		end)
+	end
+
+	-- ---------- Batch edit: แก้ค่า property เดียวให้ผลค้นหาทั้งชุด ----------
+	local function doBatchEdit()
+		if not searchResults or #searchResults == 0 then toast(T("noResults")) return end
+		local name = (searchBox.Text or ""):match("^%s*prop:%s*([%w_]+)")
+		if not name then toast(T("batchNeedProp")) return end
+		local inst = searchResults[1].inst
+		local def
+		for _, p in ipairs(collectProps(inst)) do if p[1] == name then def = p break end end
+		if not def then toast(T("editFail")) return end
+		local ok, cur = pcall(function() return inst[name] end)
+		if not ok then toast(T("editFail")) return end
+		openModal(math.min(300, dockW - 24), 200, function(c)
+			mk("TextLabel", {Position = UDim2.new(0, 14, 0, 8), Size = UDim2.new(1, -28, 0, 32), BackgroundTransparency = 1, Text = string.format(T("batchTitle"), #searchResults, name), Font = FONT_B, TextSize = 13, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, ZIndex = 42}, c)
+			local box = mk("TextBox", {Position = UDim2.new(0, 14, 0, 44), Size = UDim2.new(1, -28, 0, 34), BackgroundColor3 = C.panel, BorderSizePixel = 0, Font = FONT, TextSize = 13, TextColor3 = C.text, ClearTextOnFocus = false, Text = fmt(cur), ZIndex = 42}, c)
+			corner(box, 8)
+			pad(box, 8, 8)
+			local apply = mk("TextButton", {Position = UDim2.new(0, 14, 1, -52), Size = UDim2.new(1, -28, 0, 38), BackgroundColor3 = C.accent, Text = T("save"), Font = FONT_B, TextSize = 13, TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 42}, c)
+			corner(apply, 10)
+			apply.Activated:Connect(function()
+				local n = 0
+				for _, r in ipairs(searchResults) do
+					local okC, cur2 = pcall(function() return r.inst[name] end)
+					local okE, nv = pcall(parseValue, box.Text, def[3], okC and cur2 or nil)
+					if okE and nv ~= nil and pcall(function() r.inst[name] = nv end) then n = n + 1 end
+				end
+				closeModal()
+				toast(string.format(T("batchDone"), n))
+			end)
+		end)
+	end
+
+	-- ---------- Asset preview: เล่นเสียง / ดูรูป จาก asset ในเกม ----------
+	local ASSET_PREVIEW = {Sound = {"SoundId"}, ImageLabel = {"Image"}, ImageButton = {"Image"}, Decal = {"Texture"}, Texture = {"Texture"}}
+	local function doAssetPreview()
+		local items = {}
+		pcall(function()
+			for _, d in ipairs(game:GetDescendants()) do
+				local props = ASSET_PREVIEW[d.ClassName]
+				if props then
+					for _, p in ipairs(props) do
+						local ok, v = pcall(function() return d[p] end)
+						if ok and type(v) == "string" and v:find("rbxassetid://") then
+							items[#items + 1] = {name = d.Name .. " (" .. p .. ")", id = v, isSound = d.ClassName == "Sound"}
+						end
+					end
+				end
+			end
+		end)
+		local seen, uniq = {}, {}
+		for _, it in ipairs(items) do
+			if not seen[it.id] then seen[it.id] = true uniq[#uniq + 1] = it end
+		end
+		if #uniq == 0 then toast(T("assetNone")) return end
+		local opts = {}
+		for i, it in ipairs(uniq) do opts[i] = {label = (it.isSound and "🔊 " or "🖼 ") .. it.name .. "  " .. it.id:gsub("rbxassetid://", ""), value = i} end
+		openPicker(T("assetPrevTitle"), opts, nil, function(opt)
+			local it = uniq[opt.value]
+			if it.isSound then
+				local s = Instance.new("Sound")
+				s.SoundId = it.id
+				s.Volume = 0.6
+				-- ใส่ที่ตัวละครเพื่อให้ได้ยิน (ScreenGui ไม่มีตำแหน่ง 3D เสียงไม่ออก) / parent to the character so it's audible (a ScreenGui has no 3D position)
+				local holder = (LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")) or workspace
+				s.Parent = holder
+				s:Play()
+				task.delay(8, function() pcall(function() s:Destroy() end) end)
+			else
+				openModal(math.min(320, dockW - 24), 260, function(c)
+					local img = mk("ImageLabel", {Position = UDim2.new(0, 14, 0, 12), Size = UDim2.new(1, -28, 1, -72), BackgroundColor3 = C.panel, BorderSizePixel = 0, ScaleType = Enum.ScaleType.Fit, Image = it.id, ZIndex = 42}, c)
+					corner(img, 8)
+					local closeB = mk("TextButton", {Position = UDim2.new(0, 14, 1, -48), Size = UDim2.new(1, -28, 0, 36), BackgroundColor3 = C.hover, Text = T("close"), Font = FONT_B, TextSize = 13, TextColor3 = C.text, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 42}, c)
+					corner(closeB, 9)
+					closeB.Activated:Connect(closeModal)
+				end)
+			end
+		end)
+	end
+
+	-- ---------- Config editor: ดู/แก้ settings.txt ดิบ (lang/pick/model/tapui แก้ปุ่มหัวแผงได้ทันที) ----------
+	local function doConfig()
+		local function readRaw()
+			if type(readfile) ~= "function" or type(isfile) ~= "function" then return nil end
+			local okF, has = pcall(isfile, "MiniDex/settings.txt")
+			if okF and has then return readfile("MiniDex/settings.txt") end
+			return nil
+		end
+		openModal(math.min(320, dockW - 24), 250, function(c)
+			mk("TextLabel", {Position = UDim2.new(0, 14, 0, 8), Size = UDim2.new(1, -28, 0, 20), BackgroundTransparency = 1, Text = T("configTitle"), Font = FONT_B, TextSize = 13, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 42}, c)
+			local box = mk("TextBox", {Position = UDim2.new(0, 14, 0, 32), Size = UDim2.new(1, -28, 0, 120), BackgroundColor3 = C.panel, BorderSizePixel = 0, ClearTextOnFocus = false, MultiLine = true, Text = readRaw() or "", PlaceholderText = "lang=TH", PlaceholderColor3 = C.sub, Font = Enum.Font.Code, TextSize = 12, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 42}, c)
+			corner(box, 8)
+			pad(box, 6, 6)
+			local saveB = mk("TextButton", {Position = UDim2.new(0, 14, 1, -48), Size = UDim2.new(0.5, -18, 0, 36), BackgroundColor3 = C.accent, Text = T("save"), Font = FONT_B, TextSize = 13, TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 42}, c)
+			corner(saveB, 9)
+			local resetB = mk("TextButton", {Position = UDim2.new(0.5, 6, 1, -48), Size = UDim2.new(0.5, -18, 0, 36), BackgroundColor3 = C.danger, Text = T("reset"), Font = FONT_B, TextSize = 13, TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 42}, c)
+			corner(resetB, 9)
+			saveB.Activated:Connect(function()
+				genv.X2ZU_SET = {}
+				for line in (box.Text .. "\n"):gmatch("(.-)\n") do
+					local k, v = line:match("^(%w+)=(.*)$")
+					if k then genv.X2ZU_SET[k] = v end
+				end
+				if type(writefile) == "function" then
+					local rows = {}
+					for k, v in pairs(genv.X2ZU_SET) do rows[#rows + 1] = k .. "=" .. v end
+					table.sort(rows)
+					if type(makefolder) == "function" then pcall(makefolder, "MiniDex") end
+					pcall(writefile, "MiniDex/settings.txt", table.concat(rows, "\n"))
+				end
+				closeModal()
+				toast(T("configSaved"))
+			end)
+			resetB.Activated:Connect(function()
+				genv.X2ZU_SET = {}
+				if type(writefile) == "function" then pcall(writefile, "MiniDex/settings.txt", "") end
+				closeModal()
+				toast(T("configReset"))
+			end)
+		end)
+	end
+
 	-- ---------- เมนู Tools ----------
 	local function openToolsMenu()
 		local function hookCount() local n = 0 for _ in pairs(hooks) do n = n + 1 end return n end
@@ -4929,6 +5479,7 @@ end)()
 			{key = "catRemote", items = {
 				item("tConn", doConnections), item("tInspConn", doInspectConns), item("tGConn", doGlobalConns), item("tCb", doCallbacks),
 				{l = function() return string.format(T("tHooks"), hookCount()) end, f = doHooksManage}, item("tHookCalls", doHookCalls),
+				item("tSpy", doRemoteSpy), item("tRemoteList", doRemoteList),
 			}},
 			{key = "catMemory", items = {
 				item("tGc", doGcSearch), item("tScanNew", doScanNew), item("tScanNext", doScanNext),
@@ -4947,13 +5498,18 @@ end)()
 				{l = function() return string.format(T("tDiff"), snap and snap.t or T("tDiffNone")) end, f = doDiff},
 				{l = function() return string.format(T("tHl"), searchResults and #searchResults or 0) .. (hlFolder and "  ●" or "") end, f = doHighlight},
 			}},
-			{key = "catExport", items = {item("tExpUI", doExportUI), item("tExpHtml", doExportHtml)}},
+			{key = "catExport", items = {item("tExpUI", doExportUI), item("tExpHtml", doExportHtml), {l = function() return T("tSpeed") .. ": " .. speedLabel() end, f = doSpeedPick}}},
 			{key = "catGeneral", items = {
 				item("tHistBack", function() histTo(hpos - 1) end), item("tHistFwd", function() histTo(hpos + 1) end), item("tHistList", doHistList),
 				item("tCopyFmt", doCopyPathFmt), item("tFilter", doFilterPick),
 				item("tBmAdd", doBmAdd), {l = function() return string.format(T("tBmOpen"), #bookmarks) end, f = doBmOpen}, item("tBmClear", doBmClear),
 				item("tPresetSave", doPresetSave), item("tPresetOpen", doPresetOpen),
 				{l = function() return string.format(T("tErrLog"), #errBuf) end, f = doErrLog},
+			}},
+			{key = "catGame", items = {
+				item("tClickTp", doClickTp), item("tWaypoints", doWaypoints), item("tCharEditor", doCharEditor),
+				item("tPlayers", doPlayers), item("tBatchEdit", doBatchEdit), item("tAssetPrev", doAssetPreview),
+				item("tConfig", doConfig),
 			}},
 		}
 		local cats = {}
@@ -4990,12 +5546,17 @@ end)()
 	tb.MouseLeave:Connect(function() tween(tb, 0.15, {BackgroundColor3 = C.hover, TextColor3 = C.accent}) end)
 	tb.Activated:Connect(openToolsMenu)
 
-	conns[#conns + 1] = {Disconnect = function() -- ปิดสคริปต์: เลิก watch children + ลบ highlight / on close: drop child watches and highlights
+	conns[#conns + 1] = {Disconnect = function() -- ปิดสคริปต์: เลิก watch children + ลบ highlight + ปิด toggle เกม/ตัวละคร / on close: drop child watches, highlights and game/char toggles
 		clearHl()
 		for _, w in pairs(kidWatch) do
 			for _, c in ipairs(w) do pcall(function() c:Disconnect() end) end
 		end
 		kidWatch = {}
+		if clickTpConn then pcall(function() clickTpConn:Disconnect() end) clickTpConn = nil end
+		if noclipConn then pcall(function() noclipConn:Disconnect() end) noclipConn = nil end
+		if flyConn then pcall(function() flyConn:Disconnect() end) flyConn = nil end
+		for _, c2 in ipairs(flyKeys) do pcall(function() c2:Disconnect() end) end
+		flyKeys = {}
 	end}
 end)()
 
@@ -5129,7 +5690,12 @@ conns[#conns + 1] = RunService.Heartbeat:Connect(function(dt)
 	end
 	-- ชื่อในต้นไม้ (เกมอาจเปลี่ยนชื่อ)
 	for _, r in ipairs(treeList.pool) do
-		if r.node and r.root.Visible and r.nameL.Text ~= r.node.inst.Name then r.nameL.Text = r.node.inst.Name end
+		if r.node and r.root.Visible and r.nameL.Text ~= r.node.inst.Name then
+			r.nameL.Text = r.node.inst.Name
+			local p = r.node.inst.Parent
+			if p then sortCache[p] = nil end -- เปลี่ยนชื่อ = ลำดับเรียงเก่าใช้ไม่ได้ ต้องเรียงใหม่ / a rename invalidates the cached sort order
+			dirty = true
+		end
 	end
 	if selected and propsName.Text ~= selected.Name then updateHeader() end
 	-- ค่า property (ข้ามถ้าแท็บ Properties ไม่ได้เปิดอยู่)
