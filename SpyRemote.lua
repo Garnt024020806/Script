@@ -6,16 +6,18 @@ if getgenv().SimpleSpyExecuted and type(getgenv().SimpleSpyShutdown) == "functio
 end
 
 local realconfigs = {
-    logcheckcaller = true,
+    logcheckcaller = false,
     autoblock = false,
     funcEnabled = true,
-    advancedinfo = true,
+    advancedinfo = false,
     --logreturnvalues = false,
-    supersecretdevtoggle = true,
+    supersecretdevtoggle = false,
     outputMaxNodes = 1024,
     outputMaxDepth = 16,
     outputMaxBytes = 65536,
     outputSegmentBytes = 131072,
+    outputMaxPending = 512,           -- คิวรอสร้างโค้ด replay (เกินนี้บันทึกแค่ snapshot กัน memory ค้าง)
+    logFrameBudget = 0.004,           -- งบเวลาปลดคิว log ต่อเฟรม (วินาที) กันอืดตอนยิงถี่
     lang = "TH" -- UI language: "TH" or "EN" (saved in Settings.json)
 }
 
@@ -121,20 +123,31 @@ local function Search(logtable,tbl)
     end
 end
 
-local function IsCyclicTable(tbl)
-    local checkedtables = {}
+-- ของเดิมใช้ "เคยเห็น table นี้ไหม" เป็นเงื่อนไข cycle → args ที่มี table ตัวเดียวกัน 2 ที่ (ไม่ใช่ loop จริง)
+-- โดนข้ามทั้ง call และมัน return ที่ table ตัวแรก ทำให้ตรวจไม่ครบทั้ง args
+-- ตัวนี้ตรวจ cycle แบบ DFS ตาม path ปัจจุบัน + memo table ที่ตรวจแล้ว จึงไม่ระเบิดกับ DAG และไม่นับของแชร์กัน
+local CYCLE_MAX_NODES = 4096
+local function IsCyclicTable(root)
+    local onPath, done, nodes = {[root] = true}, {}, 0
 
-    local function SearchTable(tbl)
-        table.insert(checkedtables,tbl)
-        
-        for i,v in next, tbl do -- Stupid mistake on my part thanks 59it for pointing it out
+    local function walk(tbl)
+        nodes += 1
+        if nodes > CYCLE_MAX_NODES then return false end -- ใหญ่เกินตรวจ: ยอมให้ log ต่อ (deepclone/outputValue กัน cycle ไว้แล้ว)
+        for _, v in next, tbl do
             if type(v) == "table" then
-                return table.find(checkedtables,v) and true or SearchTable(v)
+                if onPath[v] then return true end -- วนกลับมาหา ancestor ของตัวเอง = cycle จริง
+                if not done[v] then
+                    onPath[v] = true
+                    if walk(v) then return true end
+                    onPath[v] = nil
+                    done[v] = true
+                end
             end
         end
+        return false
     end
 
-    return SearchTable(tbl)
+    return walk(root)
 end
 
 local function deepclone(args: any, copies: any): any
@@ -257,6 +270,7 @@ local Extra = {
     logReturns = true,               -- จับค่าที่ server ตอบกลับ / capture RemoteFunction return values
     incoming = true, incSeen = {}, incConns = {}, incRate = {}, -- remote ที่ server ยิงมา / server -> client remotes
     quiet = {limit = 0, rate = {}, set = {}},  -- Quiet: limit = ยิงเกินกี่ครั้ง/วินาทีถึงซ่อน (0 = ปิด) / calls per second before auto-hiding (0 = off)
+    dropped = 0,                     -- จำนวน call ที่คิว log ทิ้ง (ดูได้ในปุ่ม Stats) / calls dropped by the log queue
 }
 local MIN_W, MIN_H = 480, 300            -- smallest window size
 
@@ -1228,10 +1242,18 @@ function saveTextFile(prefix, ext, text)
     return nil
 end
 
-function Extra.flushOutput(session, direction)
+--- ล้างคิวเขียนลงดิสก์ วนจน pending หมด
+--- force=true สำหรับ coroutine ของเราเอง (ปุ่ม/worker): ยอมนั่งรอ writer ตัวอื่นได้
+--- force=nil ใช้จาก hook ของเกม: ห้าม yield เด็ดขาด ถ้ามี writer ค้างอยู่ให้คืน true = "รับไว้แล้ว"
+--- (writer ที่ค้างอยู่จะวนล้างทั้งคิวรวมรายการใหม่ด้วย เพราะเช็ค #file.pending ทุกรอบ)
+function Extra.flushOutput(session, direction, force)
     local file = session.files[direction]
-    while file.writing and not session.failed do task.wait() end
+    if file.writing then
+        if not force then return true end
+        while file.writing and not session.failed do task.wait() end
+    end
     if session.failed then return false end
+    if file.writing then return true end
     file.writing = true
     while #file.pending > 0 and not session.failed do
         local item = file.pending[1]
@@ -1273,14 +1295,15 @@ function Extra.flushOutput(session, direction)
     return not session.failed
 end
 
-function Extra.writeOutput(text, direction, session)
+function Extra.writeOutput(text, direction, session, force)
     session = session or Extra.output.session
     if not session or session.closed or session.failed then return false end
     direction = direction or "out"
     local item = {text = text, ok = false}
     table.insert(session.files[direction].pending, item)
-    Extra.flushOutput(session, direction)
-    return item.ok, item
+    -- คืน true เมื่อ "เขียนเสร็จแล้ว" หรือ "มี writer รับปากว่าจะเขียน" (item.ok ยัง false แต่อยู่ใน pending)
+    local flushed = Extra.flushOutput(session, direction, force)
+    return item.ok or flushed, item
 end
 
 function Extra.outputValue(value, seen, budget, depth)
@@ -1348,19 +1371,50 @@ function Extra.recordOutput(data)
     if not Extra.writeOutput(text, direction, session) then return end
     data.outputSession, data.outputCall, data.outputDirection = session, call, direction
     if not output.active or output.session ~= session then return end
-    if not okArgs or budget.truncated or budget.shared then
-        Extra.writeOutput(("-- Code for call #%d skipped: snapshot contains truncated data or shared references\n\n"):format(call), direction, session)
+    if not okArgs or budget.truncated then
+        Extra.writeOutput(("-- Code for call #%d skipped: snapshot contains truncated data\n\n"):format(call), direction, session)
         return
     end
-    -- แยก coroutine เพื่อไม่ให้ serializer เปลี่ยน namecall method ของเกม
-    local thread = create(genScript)
-    local ok, script = resume(thread, data.remote, data.args, data.argCount)
-    if status(thread) ~= "dead" then close(thread) ok = false script = "serializer yielded" end
-    if output.active and output.session == session then
-        local label = data.incoming and "-- IN: received from server; code below is for reference only\n" or ""
-        local generated = ok and tostring(script) or ("-- Code generation failed: " .. string.format("%q", tostring(script):sub(1, configs.outputMaxBytes)))
-        Extra.writeOutput(("-- Code for call #%d\n"):format(call) .. label .. generated .. "\n\n", direction, session)
+    -- genScript ต้อง yield ได้ (i2p เดินหา path ทีละ parent + scheduleWait ทุก 100 node)
+    -- ถ้าเรียกใน thread ของเกมจะกลายเป็น yield กลาง FireServer → call นั้นหายทั้งคู่ จึงส่งเข้าคิวให้ worker
+    -- args ที่ค้างในคิวเป็น reference เดิม ถ้าเกมแก้ table ระหว่างรอ โค้ดอาจต่างจาก snapshot (snapshot เชื่อถือได้กว่า)
+    if budget.shared or #session.gen >= configs.outputMaxPending then
+        Extra.writeOutput(("-- Code for call #%d skipped: arguments contain shared references or the generation queue is full\n\n"):format(call), direction, session)
+        return
     end
+    session.gen[#session.gen + 1] = data
+end
+
+--- worker สร้างโค้ด replay แยกจาก thread ของเกม (เริ่มด้วย task.spawn เพื่อให้ความ yield ต่อได้)
+function Extra.outputWorker(session)
+    while not session.genDone do
+        if session.failed then
+            -- เซฟพลาด: รอ retry ก่อน ห้ามกินคิวทิ้ง ไม่งั้นโค้ดที่เหลือจะหายตอนกดอัดอีกครั้ง
+            task.wait()
+        else
+            local data = table.remove(session.gen, 1)
+            if data then
+                local ok, script = pcall(genScript, data.remote, data.args, data.argCount)
+                local label = data.incoming and "-- IN: received from server; code below is for reference only\n" or ""
+                local generated = ok and tostring(script) or ("-- Code generation failed: " .. string.format("%q", tostring(script):sub(1, configs.outputMaxBytes)))
+                Extra.writeOutput(("-- Code for call #%d\n"):format(data.outputCall) .. label .. generated .. "\n\n",
+                    data.outputDirection, session, true)
+            else
+                if session.genClosed then break end
+                task.wait()
+            end
+        end
+    end
+    session.genDone = true
+end
+
+--- เปิด worker (เรียกตอนเริ่มอัด และตอน retry ถ้า thread ตายไปก่อน) / start the code generation worker
+function Extra.startOutputWorker(session)
+    session.genClosed, session.genDone = false, false
+    if type(session.genThread) == "thread" and status(session.genThread) ~= "dead" then return end
+    local thread = spawn(function() Extra.outputWorker(session) end)
+    session.genThread = thread
+    if type(thread) == "thread" then logthread(thread) end
 end
 
 function Extra.teleportOutput(state)
@@ -1373,17 +1427,32 @@ function Extra.teleportOutput(state)
     if output.active and output.session == session then TextLabel.Text = tr("Teleport detected; recording continues") .. "\n" .. output.paths end
 end
 
-function Extra.stopOutput(message)
+function Extra.stopOutput(message, quick)
     local output, session = Extra.output, Extra.output.session
     if not session or session.closed or output.stopping then return end
     output.stopping, output.active = true, false
     session.closing = true
+    -- รอ worker gen ค้างอยู่ก่อนปิดไฟล์ (อย่างมาก ~3 วิ) ไม่งั้น footer จะไปคั่นกลางบล็อกโค้ด
+    -- quick=true สำหรับ shutdown: ไม่เสียเวลารอโค้ด replay ที่ไม่ได้ใช้ตอนนี้
+    session.genClosed = true
+    if not quick then
+        local deadline = os.clock() + 3
+        while #session.gen > 0 and not session.failed and os.clock() < deadline do task.wait() end
+    end
+    if #session.gen > 0 and not session.failed then
+        -- ที่ gen ไม่ทัน: เขียนบรรทัดบอกในไฟล์แทนหายไปเงียบๆ แล้วเคลียร์คิวให้ worker หยุดได้
+        for _, data in ipairs(session.gen) do
+            Extra.writeOutput(("-- Code for call #%d skipped: recording stopped before generation finished\n\n"):format(
+                data.outputCall), data.outputDirection, session, true)
+        end
+        clear(session.gen)
+    end
     local ok = not session.failed
     for _, direction in ipairs({"out", "in"}) do
         local file = session.files[direction]
         if not file.footer or not file.footer.ok then
             local saved, item = Extra.writeOutput(("-- Recording stopped | %d %s calls | %s\n"):format(
-                file.count, direction:upper(), os.date("%Y-%m-%d %H:%M:%S")), direction, session)
+                file.count, direction:upper(), os.date("%Y-%m-%d %H:%M:%S")), direction, session, true)
             file.footer = item
             if not saved then ok = false end
         end
@@ -1404,13 +1473,14 @@ function Extra.retryOutput()
         file.rotate = true
     end
     session.failed = false
-    for _, direction in ipairs({"out", "in"}) do Extra.flushOutput(session, direction) end
+    for _, direction in ipairs({"out", "in"}) do Extra.flushOutput(session, direction, true) end
     output.starting = false
     if not session.failed and output.session == session then
         if session.closing then
             Extra.stopOutput("Output recovered")
         else
             output.active = not output.closed
+            if not output.closed then Extra.startOutputWorker(session) end -- worker ตายตอนเซฟพลาด → เปิดใหม่ให้โค้ดที่ค้างได้ gen ต่อ
             if output.button then output.button.BackgroundColor3 = output.active and Theme.Accent or Theme.Item end
             TextLabel.Text = tr("Output recovered") .. "\n" .. output.paths
         end
@@ -1440,8 +1510,12 @@ function statsText()
     end
     table.sort(list, function(a, b) return a.calls > b.calls end)
     local out = {("-- SimpleSpy stats | %d remotes | %d calls | window %.0fs"):format(#list, total, (minT == math.huge) and 0 or (maxT - minT)),
-                 "-- dir: ^ = we fired it, v = the server fired it at us | variants = different args",
-                 ""}
+                 "-- dir: ^ = we fired it, v = the server fired it at us | variants = different args"}
+    -- บอกดื้อๆ ว่ามี call ตกหล่นจากคิว log แดจริง (คนมักอ่านว่า spy จับไม่หมด) / surface dropped calls instead of failing silently
+    if (Extra.dropped or 0) > 0 then
+        out[#out + 1] = ("-- %d calls were dropped by the log queue (raise SIMPLESPYCONFIG_MaxRemotes or fire slower)"):format(Extra.dropped)
+    end
+    out[#out + 1] = ""
     for i = 1, math.min(#list, 30) do
         local e = list[i]
         local span = e.last - e.first
@@ -2258,21 +2332,27 @@ function scheduleWait()
 end
 
 --- the big (well tbh small now) boi task scheduler himself, handles p much anything as quicc as possible
+--- ตัวเดิมปลดแค่ 1 รายการ/เฟรม และพอคิวล้นก็ `table.remove(scheduled, #scheduled)` = ทิ้ง call ล่าสุดเงียบๆ
+--- ตอนย้ายแมพ FPS ตก => คิวล้นแล้ว log หายพอดีกับremote ที่เราอยากได้
+--- ตอนนี้ปลดทีละหลายรายการภายในงบเวลาต่อเฟรม และถ้าล้นจริงให้ทิ้งตัวเก่าสุด (เห็นมาแล้ว) แทน
 local function taskscheduler()
     if not toggle then
         scheduled = {}
         return
     end
-    if #scheduled > SIMPLESPYCONFIG_MaxRemotes + 100 then
-        table.remove(scheduled, #scheduled)
-    end
-    if #scheduled > 0 then
-        local currentf = scheduled[1]
-        table.remove(scheduled, 1)
-        if type(currentf) == "table" and type(currentf[1]) == "function" then
-            pcall(unpack(currentf))
+    local deadline = os.clock() + configs.logFrameBudget
+    local guard = 0
+    repeat
+        if #scheduled > SIMPLESPYCONFIG_MaxRemotes + 100 then
+            table.remove(scheduled, 1)
+            Extra.dropped = (Extra.dropped or 0) + 1
         end
-    end
+        local currentf = table.remove(scheduled, 1)
+        if type(currentf) == "table" and type(currentf[1]) == "function" then
+            pcall(table.unpack(currentf)) -- ของเดิมใช้ global `unpack` ซึ่งบาง executor ไม่มี
+        end
+        guard += 1
+    until #scheduled == 0 or guard >= 200 or os.clock() >= deadline
 end
 
 local function tablecheck(tabletocheck,instance,id)
@@ -2604,7 +2684,7 @@ local function shutdown()
         if type(task.cancel) == "function" then pcall(task.cancel, Extra.incScan) else pcall(close, Extra.incScan) end
     end
     Extra.incScan = nil
-    Extra.stopOutput("Output saved")
+    Extra.stopOutput("Output saved", true) -- quick: ปิดสคริปต์ไม่ต้องรอ gen โค้ดค้างคิว
     if schedulerconnect then
         schedulerconnect:Disconnect()
     end
@@ -3035,7 +3115,7 @@ newButton(
         local header = ("-- SimpleSpy output | PlaceId %s | JobId %s | started %s\n-- Each call is saved before UI filters; snapshots remain even if script generation fails.\n"):format(
             tostring(game.PlaceId), tostring(game.JobId), os.date("%Y-%m-%d %H:%M:%S"))
         local id = http:GenerateGUID(false):sub(1, 8)
-        local session = {files = {}, count = 0, useAppend = type(appendfile) == "function",
+        local session = {files = {}, count = 0, gen = {}, useAppend = type(appendfile) == "function",
             segmentBytes = configs.outputSegmentBytes}
         for _, direction in ipairs({"out", "in"}) do
             local text = header .. "-- Direction: " .. direction:upper() .. "\n\n"
@@ -3053,6 +3133,7 @@ newButton(
         output.count = 0
         output.button = tpl.Button
         output.active, output.starting = true, false
+        Extra.startOutputWorker(session) -- สร้างโค้ด replay ใน coroutine ของเราเอง ไม่ใช่ thread ของเกม
         tpl.Button.BackgroundColor3 = Theme.Accent
         TextLabel.Text = tr("Recording output...") .. "\n" .. output.paths
         if not session.useAppend then TextLabel.Text ..= "\n" .. tr("Output uses numbered parts when appendfile is unavailable") end
