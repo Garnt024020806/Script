@@ -12,6 +12,10 @@ local realconfigs = {
     advancedinfo = false,
     --logreturnvalues = false,
     supersecretdevtoggle = false,
+    outputMaxNodes = 1024,
+    outputMaxDepth = 16,
+    outputMaxBytes = 65536,
+    outputSegmentBytes = 131072,
     lang = "TH" -- UI language: "TH" or "EN" (saved in Settings.json)
 }
 
@@ -249,6 +253,7 @@ local Extra = {
     cnt = {out = 0, ["in"] = 0}, tabs = {}, -- จำนวนครั้งของแต่ละหมู่ + ปุ่มแท็บ / call counts per group + the tab buttons
     pins = {},                       -- ปักหมุด: pins[remote] = true / pinned remotes
     recording = false, rec = {},     -- อัดสคริปต์ / script recorder
+    output = {active = false, count = 0, files = {}, starting = false, stopping = false, closed = false},
     logReturns = true,               -- จับค่าที่ server ตอบกลับ / capture RemoteFunction return values
     incoming = true, incSeen = {}, incConns = {}, incRate = {}, -- remote ที่ server ยิงมา / server -> client remotes
     quiet = {limit = 0, rate = {}, set = {}},  -- Quiet: limit = ยิงเกินกี่ครั้ง/วินาทีถึงซ่อน (0 = ปิด) / calls per second before auto-hiding (0 = off)
@@ -260,6 +265,17 @@ local TH = {
     ["Copy Code"] = "ก๊อปโค้ด", ["Copy Remote"] = "ก๊อป Remote", ["Run Code"] = "รันโค้ด",
     ["Get Script"] = "หา Script", ["Function Info"] = "ข้อมูล Func", ["Clr Logs"] = "ล้าง Log", ["Pause"] = "หยุดจด", ["Quiet"] = "เงียบ", ["All"] = "รวม", ["Out"] = "ออก", ["In"] = "เข้า", ["Pin"] = "ปักหมุด", ["Stats"] = "สถิติ", ["Record"] = "อัดสคริปต์", ["Save Log"] = "บันทึก Log",
     ["Incoming"] = "รับจาก Server", ["Returns"] = "ค่าตอบกลับ", ["Run Edited"] = "รันที่แก้",
+    ["Record Output"] = "อัด Output",
+    ["Record IN and OUT to separate .txt files before UI filters; recording continues during teleport. Click again to stop."] = "อัด IN/OUT แยกไฟล์ .txt ก่อนกรอง UI อัดต่อระหว่างย้ายโลก กดอีกทีเพื่อหยุด",
+    ["Teleport detected; recording continues"] = "พบการย้ายโลก ยังอัดต่ออยู่",
+    ["Recording output..."] = "กำลังอัด Output...",
+    ["Output saved"] = "บันทึก Output แล้ว",
+    ["Output save failed"] = "บันทึก Output ไม่สำเร็จ",
+    ["Output recording requires writefile"] = "อัด Output ไม่ได้: executor ต้องรองรับ writefile",
+    ["Could not create output file"] = "สร้างไฟล์ Output ไม่ได้",
+    ["Click Record Output to retry"] = "กดอัด Output อีกครั้งเพื่อเซฟข้อมูลที่ค้าง",
+    ["Output recovered"] = "เซฟข้อมูลที่ค้างแล้ว",
+    ["Output uses numbered parts when appendfile is unavailable"] = "ถ้าไม่มี appendfile จะบันทึกเป็นไฟล์ part เรียงเลข",
     ["Exclude (i)"] = "ซ่อน (ตัวนี้)", ["Exclude (n)"] = "ซ่อน (ชื่อ)", ["Clr Blacklist"] = "เลิกซ่อน",
     ["Block (i)"] = "บล็อก (ตัวนี้)", ["Block (n)"] = "บล็อก (ชื่อ)", ["Clr Blocklist"] = "เลิกบล็อก",
     ["Decompile"] = "Decompile", ["Disable Info"] = "เปิดปิด Info", ["Autoblock"] = "กันสแปม",
@@ -1158,6 +1174,11 @@ end
 function returnText(rv)
     if not rv or not rv.done then return nil end
     if (rv.n or 0) == 0 then return "\n\n-- >> the server returned nothing" end
+    local budget = {nodes = 0, bytes = 0}
+    local safe, snapshot = pcall(Extra.outputValue, rv.data, {}, budget)
+    if not safe or budget.shared or budget.truncated then
+        return "\n\n-- >> returned snapshot (code generation skipped):\n" .. (safe and snapshot or "<could not serialize return values>")
+    end
     local ok, txt = pcall(function() return LazyFix.Convert(rv.data, true) end)
     return "\n\n-- >> the server returned this to InvokeServer:\nlocal returned = " .. (ok and tostring(txt) or "nil -- could not convert")
 end
@@ -1207,6 +1228,195 @@ function saveTextFile(prefix, ext, text)
     return nil
 end
 
+function Extra.flushOutput(session, direction)
+    local file = session.files[direction]
+    while file.writing and not session.failed do task.wait() end
+    if session.failed then return false end
+    file.writing = true
+    while #file.pending > 0 and not session.failed do
+        local item = file.pending[1]
+        local path, content = file.path, item.text
+        local newPart = not session.useAppend or file.rotate or file.bytes + #content > session.segmentBytes
+        if newPart then
+            if not file.hasData and file.part == 0 then
+                path = file.root
+            else
+                file.part += 1
+                path = file.root:gsub("%.txt$", "") .. ("_part%06d.txt"):format(file.part)
+            end
+            content = file.header .. content
+        end
+        local ok, err
+        if newPart then
+            ok, err = pcall(writefile, path, content)
+        else
+            ok, err = pcall(appendfile, path, content)
+        end
+        if ok then
+            file.path, file.hasData = path, true
+            file.bytes = newPart and #content or file.bytes + #content
+            file.rotate = false
+            table.remove(file.pending, 1)
+            item.ok = true
+        else
+            session.failed = true
+            file.rotate = true
+            if not newPart then session.useAppend = false end
+            if Extra.output.session == session then
+                Extra.output.active = false
+                if Extra.output.button then Extra.output.button.BackgroundColor3 = Theme.Item end
+                TextLabel.Text = tr("Output save failed") .. "\n" .. tr("Click Record Output to retry") .. "\n" .. path .. "\n" .. tostring(err)
+            end
+        end
+    end
+    file.writing = false
+    return not session.failed
+end
+
+function Extra.writeOutput(text, direction, session)
+    session = session or Extra.output.session
+    if not session or session.closed or session.failed then return false end
+    direction = direction or "out"
+    local item = {text = text, ok = false}
+    table.insert(session.files[direction].pending, item)
+    Extra.flushOutput(session, direction)
+    return item.ok, item
+end
+
+function Extra.outputValue(value, seen, budget, depth)
+    budget = budget or {nodes = 0, bytes = 0}
+    depth = depth or 0
+    if budget.nodes >= configs.outputMaxNodes or budget.bytes >= configs.outputMaxBytes or depth >= configs.outputMaxDepth then
+        budget.truncated = true
+        return '"<truncated>"'
+    end
+    budget.nodes += 1
+    local kind, text = typeof(value)
+    if kind == "table" then
+        if seen[value] then
+            budget.shared = true
+            return seen[value] == 1 and '"<cycle>"' or '"<ref>"'
+        end
+        seen[value] = 1
+        local parts = {}
+        for key, item in next, value do
+            if budget.nodes >= configs.outputMaxNodes or budget.bytes >= configs.outputMaxBytes then
+                budget.truncated = true
+                parts[#parts + 1] = '"<truncated>"'
+                break
+            end
+            parts[#parts + 1] = "[" .. Extra.outputValue(key, seen, budget, depth + 1) .. "] = " .. Extra.outputValue(item, seen, budget, depth + 1)
+            budget.bytes += 6
+        end
+        seen[value] = 2
+        return "{" .. table.concat(parts, ", ") .. "}"
+    elseif kind == "string" then
+        local limit = math.max(0, math.floor((configs.outputMaxBytes - budget.bytes) / 4) - 4)
+        if #value > limit then value = value:sub(1, limit) .. "<truncated>" budget.truncated = true end
+        text = string.format("%q", value)
+    elseif kind == "nil" or kind == "number" or kind == "boolean" then
+        text = tostring(value)
+    elseif kind == "Instance" then
+        local ok, path = pcall(value.GetFullName, value)
+        text = "Instance(" .. string.format("%q", ok and path or value.Name) .. ")"
+    elseif kind == "function" or kind == "thread" or kind == "userdata" then
+        text = '"<' .. kind .. '>"'
+    else
+        local ok, converted = pcall(tostring, value)
+        text = kind .. "(" .. string.format("%q", ok and converted or "?") .. ")"
+    end
+    budget.bytes += #text
+    return text
+end
+
+function Extra.recordOutput(data)
+    local output, session = Extra.output, Extra.output.session
+    if not output.active then return end
+    local direction = data.incoming and "in" or "out"
+    local file = session.files[direction]
+    session.count += 1
+    output.count = session.count
+    file.count += 1
+    local call, budget = session.count, {nodes = 0, bytes = 0}
+    local okPath, path = pcall(data.remote.GetFullName, data.remote)
+    local okArgs, args = pcall(Extra.outputValue, data.args, {}, budget)
+    local text = ("-- #%d [%s] [%s] %s (%s) | %s\n-- Path: %s\n-- Argument count: %d\n-- Snapshot (diagnostic text):\n%s\n\n"):format(
+        call, os.date("%Y-%m-%d %H:%M:%S"), direction:upper(), tostring(data.remote.Name),
+        data.remote.ClassName, tostring(data.method), okPath and path or tostring(data.remote.Name),
+        data.argCount or #data.args, okArgs and args or "<could not serialize arguments>")
+    -- เขียน snapshot ก่อน genScript เพื่อไม่เสีย args ถ้า serializer yield หรือย้ายโลก
+    if not Extra.writeOutput(text, direction, session) then return end
+    data.outputSession, data.outputCall, data.outputDirection = session, call, direction
+    if not output.active or output.session ~= session then return end
+    if not okArgs or budget.truncated or budget.shared then
+        Extra.writeOutput(("-- Code for call #%d skipped: snapshot contains truncated data or shared references\n\n"):format(call), direction, session)
+        return
+    end
+    -- แยก coroutine เพื่อไม่ให้ serializer เปลี่ยน namecall method ของเกม
+    local thread = create(genScript)
+    local ok, script = resume(thread, data.remote, data.args, data.argCount)
+    if status(thread) ~= "dead" then close(thread) ok = false script = "serializer yielded" end
+    if output.active and output.session == session then
+        local label = data.incoming and "-- IN: received from server; code below is for reference only\n" or ""
+        local generated = ok and tostring(script) or ("-- Code generation failed: " .. string.format("%q", tostring(script):sub(1, configs.outputMaxBytes)))
+        Extra.writeOutput(("-- Code for call #%d\n"):format(call) .. label .. generated .. "\n\n", direction, session)
+    end
+end
+
+function Extra.teleportOutput(state)
+    local output, session = Extra.output, Extra.output.session
+    if not output.active then return end
+    local text = ("-- Teleport state: %s | %s | recording continues\n\n"):format(
+        tostring(state), os.date("%Y-%m-%d %H:%M:%S"))
+    Extra.writeOutput(text, "out", session)
+    Extra.writeOutput(text, "in", session)
+    if output.active and output.session == session then TextLabel.Text = tr("Teleport detected; recording continues") .. "\n" .. output.paths end
+end
+
+function Extra.stopOutput(message)
+    local output, session = Extra.output, Extra.output.session
+    if not session or session.closed or output.stopping then return end
+    output.stopping, output.active = true, false
+    session.closing = true
+    local ok = not session.failed
+    for _, direction in ipairs({"out", "in"}) do
+        local file = session.files[direction]
+        if not file.footer or not file.footer.ok then
+            local saved, item = Extra.writeOutput(("-- Recording stopped | %d %s calls | %s\n"):format(
+                file.count, direction:upper(), os.date("%Y-%m-%d %H:%M:%S")), direction, session)
+            file.footer = item
+            if not saved then ok = false end
+        end
+    end
+    session.closed = ok
+    output.stopping = false
+    if output.button then output.button.BackgroundColor3 = Theme.Item end
+    if ok then TextLabel.Text = tr(message) .. "\n" .. output.paths end
+end
+
+function Extra.retryOutput()
+    local output, session = Extra.output, Extra.output.session
+    if not session or not session.failed then return end
+    output.starting = true
+    for _, direction in ipairs({"out", "in"}) do
+        local file = session.files[direction]
+        while file.writing do task.wait() end
+        file.rotate = true
+    end
+    session.failed = false
+    for _, direction in ipairs({"out", "in"}) do Extra.flushOutput(session, direction) end
+    output.starting = false
+    if not session.failed and output.session == session then
+        if session.closing then
+            Extra.stopOutput("Output recovered")
+        else
+            output.active = not output.closed
+            if output.button then output.button.BackgroundColor3 = output.active and Theme.Accent or Theme.Item end
+            TextLabel.Text = tr("Output recovered") .. "\n" .. output.paths
+        end
+    end
+end
+
 --- สถิติ: เรียงตามจำนวนครั้งที่ยิง / stats: ranked by number of calls
 function statsText()
     local by, list = {}, {}
@@ -1248,7 +1458,7 @@ function logsToText()
     for i = 1, math.min(#logs, 300) do
         local log = logs[i]
         out[#out + 1] = ("-- #%d [%s] %s%s  x%d  (%s)"):format(i, log.Time or "?", log.Incoming and "<< " or "", tostring(log.BaseName), log.Count, log.Remote.ClassName)
-        local ok, g = pcall(genScript, log.Remote, log.args)
+        local ok, g = pcall(genScript, log.Remote, log.args, log.ArgCount)
         out[#out + 1] = ok and tostring(g) or "-- could not convert this call"
         local rt = returnText(log.returnvalue)
         if rt then out[#out + 1] = rt end
@@ -1267,7 +1477,7 @@ function buildRecording()
         local dt = math.clamp(r.t - prev, 0, 30)
         prev = r.t
         if i > 1 and dt >= 0.05 then out[#out + 1] = ("task.wait(%.2f)"):format(dt) end
-        local ok, g = pcall(genScript, r.remote, r.args)
+        local ok, g = pcall(genScript, r.remote, r.args, r.argCount)
         out[#out + 1] = "do\n" .. (ok and tostring(g) or ("-- could not convert call #" .. i)) .. "\nend"
     end
     return table.concat(out, "\n")
@@ -1324,7 +1534,7 @@ end
 function newRemote(type, data)
     -- อัดสคริปต์: เก็บทุกครั้งที่ยิง (แยกจากการรวมแถว X1/X2 จะได้ลำดับกับเวลาครบ) / the recorder keeps every call, independent of the X1/X2 row merging
     if Extra.recording and not data.incoming and #Extra.rec < 500 then
-        Extra.rec[#Extra.rec + 1] = {t = data.time or os.clock(), remote = data.remote, args = data.args}
+        Extra.rec[#Extra.rec + 1] = {t = data.time or os.clock(), remote = data.remote, args = data.args, argCount = data.argCount}
     end
     if Extra.paused then return end -- กด Pause อยู่: ไม่จดอันใหม่ / paused: do not log new calls
     -- Quiet: remote ที่ยิงเกินกำหนดต่อวินาทีจะถูกซ่อนทั้งแถวเดิมและอันใหม่ (กด Quiet วนจนปิดเพื่อเอากลับ)
@@ -1382,6 +1592,7 @@ function newRemote(type, data)
         DebugId = data.id,
         metamethod = data.metamethod,
         args = data.args,
+        ArgCount = data.argCount,
         Log = RemoteTemplate,
         Button = Button,
         Badge = Badge,
@@ -1409,7 +1620,8 @@ function newRemote(type, data)
     local connect = Button.MouseButton1Click:Connect(function()
         logthread(running())
         eventSelect(RemoteTemplate)
-        log.GenScript = genScript(log.Remote, log.args)
+        local ok, script = pcall(genScript, log.Remote, log.args, log.ArgCount)
+        log.GenScript = ok and script or ("-- Code generation failed: " .. string.format("%q", tostring(script)))
         if log.Incoming then
             log.GenScript = "-- << RECEIVED from the server (OnClientEvent), we did not fire this.\n-- The last line below would send it BACK to the server. Delete it if you only want to read the data.\n\n" .. log.GenScript
         end
@@ -1434,47 +1646,22 @@ function newRemote(type, data)
 end
 
 --- Generates a script from the provided arguments (first has to be remote path)
-function genScript(remote, args)
+function genScript(remote, args, argCount)
+    local budget = {nodes = 0, bytes = 0}
+    Extra.outputValue(args, {}, budget)
+    if budget.shared or budget.truncated then error("Code generation skipped: arguments exceed the snapshot limits or contain shared references", 0) end
     prevTables = {}
     local gen = ""
-    if #args > 0 then
-        xpcall(function()
-            gen = "local args = "..LazyFix.Convert(args, true) .. "\n"
-        end,function(err)
-            gen ..= "-- An error has occured:\n--"..err.."\n-- TableToString failure! Reverting to legacy functionality (results may vary)\nlocal args = {"
-            xpcall(function()
-                for i, v in next, args do
-                    if type(i) ~= "Instance" and type(i) ~= "userdata" then
-                        gen = gen .. "\n    [object] = "
-                    elseif type(i) == "string" then
-                        gen = gen .. '\n    ["' .. i .. '"] = '
-                    elseif type(i) == "userdata" and typeof(i) ~= "Instance" then
-                        gen = gen .. "\n    [" .. string.format("nil --[[%s]]", typeof(v)) .. ")] = "
-                    elseif type(i) == "userdata" then
-                         gen = gen .. "\n    [game." .. i:GetFullName() .. ")] = "
-                    end
-                    if type(v) ~= "Instance" and type(v) ~= "userdata" then
-                        gen = gen .. "object"
-                    elseif type(v) == "string" then
-                        gen = gen .. '"' .. v .. '"'
-                    elseif type(v) == "userdata" and typeof(v) ~= "Instance" then
-                        gen = gen .. string.format("nil --[[%s]]", typeof(v))
-                    elseif type(v) == "userdata" then
-                        gen = gen .. "game." .. v:GetFullName()
-                    end
-                end
-                gen ..= "\n}\n\n"
-            end,function()
-                gen ..= "}\n-- Legacy tableToString failure! Unable to decompile."
-            end)
-        end)
+    argCount = argCount or #args
+    if argCount > 0 then
+        gen = "local args = " .. LazyFix.Convert(args, true) .. "\n"
         if not remote:IsDescendantOf(game) and not getnilrequired then
             gen = "function getNil(name,class) for _,v in next, getnilinstances()do if v.ClassName==class and v.Name==name then return v;end end end\n\n" .. gen
         end
         if remote:IsA("RemoteEvent") or remote:IsA("UnreliableRemoteEvent") then
-            gen ..= LazyFix.ConvertKnown("Instance", remote) .. ":FireServer(unpack(args))"
+            gen ..= LazyFix.ConvertKnown("Instance", remote) .. (":FireServer(table.unpack(args, 1, %d))"):format(argCount)
         elseif remote:IsA("RemoteFunction") then
-            gen = gen .. LazyFix.ConvertKnown("Instance", remote) .. ":InvokeServer(unpack(args))"
+            gen = gen .. LazyFix.ConvertKnown("Instance", remote) .. (":InvokeServer(table.unpack(args, 1, %d))"):format(argCount)
         end
     else
         if remote:IsA("RemoteEvent") or remote:IsA("UnreliableRemoteEvent") then
@@ -2132,28 +2319,39 @@ local function captureReturn(orig, data, method, ...)
     data.returnvalue.data = arr
     data.returnvalue.n = ret.n
     data.returnvalue.done = true
+    if data.outputCall and Extra.output.active and data.outputSession == Extra.output.session then
+        local ok, text = pcall(Extra.outputValue, arr, {})
+        Extra.writeOutput(("-- Return for call #%d | n=%d\n%s\n\n"):format(
+            data.outputCall, ret.n, ok and text or "<could not serialize return values>"), data.outputDirection, data.outputSession)
+    end
     return table.unpack(ret, 1, ret.n)
 end
 
 --- remote ที่ SERVER ยิงมาหาเรา (OnClientEvent): ต่อ event ฟังตรงๆ ไม่ต้อง hook / server -> client remotes: we just listen, no hooking
 function hookIncoming(remote)
+    if Extra.output.closed then return end
     local key = OldDebugId(remote)
     if Extra.incSeen[key] then return end
     Extra.incSeen[key] = true
     local okC, conn = pcall(function()
         return remote.OnClientEvent:Connect(function(...)
-            if not Extra.incoming then return end
+            if Extra.output.closed then return end
+            local args = {...}
             local now = os.clock()
+            if Extra.output.active then
+                Extra.recordOutput({remote = remote, args = args, argCount = select("#", ...),
+                    method = "OnClientEvent", time = now, incoming = true})
+            end
+            if not Extra.incoming then return end
             local rate = Extra.incRate[key]
             if not rate or now - rate.t0 >= 1 then rate = {t0 = now, n = 0} Extra.incRate[key] = rate end
             rate.n += 1
-            if rate.n > 40 then return end -- ยิงถี่เกิน 40 ครั้ง/วิ ข้ามไว้ก่อนกัน UI แลค / over 40 per second: skipped so the UI does not lag
-            local args = {...}
+            if rate.n > 40 then return end
             local id = ThreadGetDebugId(remote)
             if tablecheck(blacklist, remote, id) or IsCyclicTable(args) then return end
             newRemote("event", {
                 remote = remote, args = deepclone(args), method = "OnClientEvent", metamethod = "OnClientEvent",
-                id = id, returnvalue = {}, time = now, incoming = true,
+                id = id, returnvalue = {}, time = now, incoming = true, argCount = select("#", ...),
             })
         end)
     end)
@@ -2161,17 +2359,21 @@ function hookIncoming(remote)
 end
 
 function startIncoming()
-    task.spawn(function()
+    local token = {}
+    Extra.incToken = token
+    table.insert(connections, game.DescendantAdded:Connect(function(d)
+        if Extra.incToken ~= token then return end
+        if IsA(d, "RemoteEvent") or IsA(d, "UnreliableRemoteEvent") then hookIncoming(cloneref(d) or d) end
+    end))
+    Extra.incScan = task.spawn(function()
         local n = 0
         for _, d in ipairs(game:GetDescendants()) do
+            if Extra.incToken ~= token then return end
             if IsA(d, "RemoteEvent") or IsA(d, "UnreliableRemoteEvent") then hookIncoming(cloneref(d) or d) end
             n += 1
             if n % 3000 == 0 then task.wait() end
         end
     end)
-    table.insert(connections, game.DescendantAdded:Connect(function(d)
-        if IsA(d, "RemoteEvent") or IsA(d, "UnreliableRemoteEvent") then hookIncoming(cloneref(d) or d) end
-    end))
 end
 
 local newindex = function(method,originalfunction,...)
@@ -2179,9 +2381,18 @@ local newindex = function(method,originalfunction,...)
         local remote = cloneref(...)
 
         if remote:IsA("RemoteEvent") or remote:IsA("RemoteFunction") or remote:IsA("UnreliableRemoteEvent") then
+            local outputData
+            if Extra.output.active then
+                outputData = {remote = remote, method = method, args = {select(2, ...)},
+                    argCount = select("#", ...) - 1, time = os.clock()}
+                Extra.recordOutput(outputData)
+            end
             if not configs.logcheckcaller and checkcaller() then return originalfunction(...) end
             local id = ThreadGetDebugId(remote)
             local blockcheck = tablecheck(blocklist,remote,id)
+            if blockcheck and outputData and outputData.outputCall then
+                Extra.writeOutput(("-- Call #%d BLOCKED: not forwarded to the server\n\n"):format(outputData.outputCall), "out", outputData.outputSession)
+            end
             local args = {select(2,...)}
 
             if not tablecheck(blacklist,remote,id) and not IsCyclicTable(args) then
@@ -2189,6 +2400,7 @@ local newindex = function(method,originalfunction,...)
                     method = method,
                     remote = remote,
                     args = deepclone(args),
+                    argCount = select("#", ...) - 1,
                     infofunc = infofunc,
                     callingscript = callingscript,
                     metamethod = "__index",
@@ -2205,9 +2417,12 @@ local newindex = function(method,originalfunction,...)
                     data.callingscript = calling and cloneref(calling) or nil
                 end
 
+                if outputData then
+                    data.outputSession, data.outputCall, data.outputDirection = outputData.outputSession, outputData.outputCall, outputData.outputDirection
+                end
                 schedule(remoteHandler,data)
 
-                if Extra.logReturns and not blockcheck and IsA(remote,"RemoteFunction") then
+                if (Extra.logReturns or Extra.output.active) and not blockcheck and IsA(remote,"RemoteFunction") then
                     return captureReturn(originalfunction, data, nil, ...)
                 end
 
@@ -2243,10 +2458,19 @@ local newnamecall = newcclosure(function(...)
         if typeof(...) == 'Instance' then
             local remote = cloneref(...)
 
-            if IsA(remote,"RemoteEvent") or IsA(remote,"RemoteFunction") or IsA(remote,"UnreliableRemoteEvent") then    
+            if IsA(remote,"RemoteEvent") or IsA(remote,"RemoteFunction") or IsA(remote,"UnreliableRemoteEvent") then
+                local outputData
+                if Extra.output.active then
+                    outputData = {remote = remote, method = method, args = {select(2, ...)},
+                        argCount = select("#", ...) - 1, time = os.clock()}
+                    Extra.recordOutput(outputData)
+                end
                 if not configs.logcheckcaller and checkcaller() then return originalnamecall(...) end
                 local id = ThreadGetDebugId(remote)
                 local blockcheck = tablecheck(blocklist,remote,id)
+                if blockcheck and outputData and outputData.outputCall then
+                    Extra.writeOutput(("-- Call #%d BLOCKED: not forwarded to the server\n\n"):format(outputData.outputCall), "out", outputData.outputSession)
+                end
                 local args = {select(2,...)}
 
                 if not tablecheck(blacklist,remote,id) and not IsCyclicTable(args) then
@@ -2254,6 +2478,7 @@ local newnamecall = newcclosure(function(...)
                         method = method,
                         remote = remote,
                         args = deepclone(args),
+                        argCount = select("#", ...) - 1,
                         infofunc = infofunc,
                         callingscript = callingscript,
                         metamethod = "__namecall",
@@ -2270,9 +2495,12 @@ local newnamecall = newcclosure(function(...)
                         data.callingscript = calling and cloneref(calling) or nil
                     end
 
+                    if outputData then
+                        data.outputSession, data.outputCall, data.outputDirection = outputData.outputSession, outputData.outputCall, outputData.outputDirection
+                    end
                     schedule(remoteHandler,data)
 
-                    if Extra.logReturns and not blockcheck and IsA(remote,"RemoteFunction") then
+                    if (Extra.logReturns or Extra.output.active) and not blockcheck and IsA(remote,"RemoteFunction") then
                         return captureReturn(originalnamecall, data, method, ...)
                     end
 
@@ -2370,6 +2598,13 @@ end
 
 --- Shuts down the remote spy
 local function shutdown()
+    Extra.output.closed = true
+    Extra.incToken = nil
+    if Extra.incScan and Extra.incScan ~= running() then
+        if type(task.cancel) == "function" then pcall(task.cancel, Extra.incScan) else pcall(close, Extra.incScan) end
+    end
+    Extra.incScan = nil
+    Extra.stopOutput("Output saved")
     if schedulerconnect then
         schedulerconnect:Disconnect()
     end
@@ -2377,8 +2612,8 @@ local function shutdown()
         connection:Disconnect()
     end
     for i,v in next, running_threads do
-        if ThreadIsNotDead(v) then
-            close(v)
+        if v ~= running() and ThreadIsNotDead(v) then
+            pcall(close, v)
         end
     end
     clear(running_threads)
@@ -2418,6 +2653,9 @@ if not getgenv().SimpleSpyExecuted then
             applyLogFilter()
         end)
         startIncoming()
+        table.insert(connections, Players.LocalPlayer.OnTeleport:Connect(function(state)
+            Extra.teleportOutput(state)
+        end))
         refreshTabs()
         logthread(spawn(function()
             local suc,err = pcall(game.HttpGet,game,"https://raw.githubusercontent.com/78n/SimpleSpy/main/UpdateLog.lua")
@@ -2775,6 +3013,49 @@ newButton(
         codebox:setRaw(script)
         local path = saveTextFile("record", "lua", script)
         TextLabel.Text = path and ("Saved: " .. path) or "Done! (could not write a file, copied to the clipboard)"
+    end
+)
+
+newButton(
+    "Record Output",
+    function() return "Record IN and OUT to separate .txt files before UI filters; recording continues during teleport. Click again to stop." end,
+    function(tpl)
+        local output = Extra.output
+        if output.closed or output.starting or output.stopping then return end
+        if output.session and output.session.failed then Extra.retryOutput() return end
+        if output.active then
+            Extra.stopOutput("Output saved")
+            return
+        end
+        if type(writefile) ~= "function" then
+            TextLabel.Text = tr("Output recording requires writefile")
+            return
+        end
+        output.starting = true
+        local header = ("-- SimpleSpy output | PlaceId %s | JobId %s | started %s\n-- Each call is saved before UI filters; snapshots remain even if script generation fails.\n"):format(
+            tostring(game.PlaceId), tostring(game.JobId), os.date("%Y-%m-%d %H:%M:%S"))
+        local id = http:GenerateGUID(false):sub(1, 8)
+        local session = {files = {}, count = 0, useAppend = type(appendfile) == "function",
+            segmentBytes = configs.outputSegmentBytes}
+        for _, direction in ipairs({"out", "in"}) do
+            local text = header .. "-- Direction: " .. direction:upper() .. "\n\n"
+            local path = saveTextFile("output_" .. direction .. "_" .. id, "txt", text)
+            if not path or output.closed then
+                output.starting = false
+                if not output.closed then TextLabel.Text = tr("Could not create output file") end
+                return
+            end
+            session.files[direction] = {root = path, path = path, count = 0, part = 0,
+                header = text, bytes = #text, pending = {}, writing = false}
+        end
+        output.session, output.files = session, session.files
+        output.paths = "OUT: " .. session.files.out.root .. "\nIN: " .. session.files["in"].root
+        output.count = 0
+        output.button = tpl.Button
+        output.active, output.starting = true, false
+        tpl.Button.BackgroundColor3 = Theme.Accent
+        TextLabel.Text = tr("Recording output...") .. "\n" .. output.paths
+        if not session.useAppend then TextLabel.Text ..= "\n" .. tr("Output uses numbered parts when appendfile is unavailable") end
     end
 )
 
