@@ -18,6 +18,7 @@ local realconfigs = {
     outputSegmentBytes = 131072,
     outputMaxPending = 512,           -- คิวรอสร้างโค้ด replay (เกินนี้บันทึกแค่ snapshot กัน memory ค้าง)
     logFrameBudget = 0.004,           -- งบเวลาปลดคิว log ต่อเฟรม (วินาที) กันอืดตอนยิงถี่
+    outputSeparatorWidth = 96,        -- ความยาวเส้นคั่นระหว่าง call ในไฟล์ output (0 = ไม่คั่น)
     lang = "TH" -- UI language: "TH" or "EN" (saved in Settings.json)
 }
 
@@ -280,7 +281,7 @@ local TH = {
     ["Get Script"] = "หา Script", ["Function Info"] = "ข้อมูล Func", ["Clr Logs"] = "ล้าง Log", ["Pause"] = "หยุดจด", ["Quiet"] = "เงียบ", ["All"] = "รวม", ["Out"] = "ออก", ["In"] = "เข้า", ["Pin"] = "ปักหมุด", ["Stats"] = "สถิติ", ["Record"] = "อัดสคริปต์", ["Save Log"] = "บันทึก Log",
     ["Incoming"] = "รับจาก Server", ["Returns"] = "ค่าตอบกลับ", ["Run Edited"] = "รันที่แก้",
     ["Record Output"] = "อัด Output",
-    ["Record IN and OUT to separate .txt files before UI filters; recording continues during teleport. Click again to stop."] = "อัด IN/OUT แยกไฟล์ .txt ก่อนกรอง UI อัดต่อระหว่างย้ายโลก กดอีกทีเพื่อหยุด",
+    ["Record IN and OUT to separate folders (in / out) before UI filters; recording continues during teleport. Click again to stop."] = "อัด IN/OUT แยกโฟลเดอร์ (in / out) ก่อนกรอง UI อัดต่อระหว่างย้ายโลก กดอีกทีเพื่อหยุด",
     ["Teleport detected; recording continues"] = "พบการย้ายโลก ยังอัดต่ออยู่",
     ["Recording output..."] = "กำลังอัด Output...",
     ["Output saved"] = "บันทึก Output แล้ว",
@@ -1222,11 +1223,13 @@ function placeFolder(base)
     return base .. "/" .. id
 end
 
-function saveTextFile(prefix, ext, text)
+--- sub = ชื่อโฟลเดอร์ย่อยใต้โฟลเดอร์ของ place (เช่น "in" / "out") → SimpleSpy/<place>/<sub>/<prefix>_<date>_<time>.<ext>
+function saveTextFile(prefix, ext, text, sub)
     local dir = placeFolder("SimpleSpy")
+    local leaf = sub and (dir .. "/" .. sub) or dir
     if type(writefile) == "function" then
         if type(makefolder) == "function" then
-            for _, d in ipairs({"SimpleSpy", dir}) do
+            for _, d in ipairs({"SimpleSpy", dir, leaf}) do
                 local has = false
                 if type(isfolder) == "function" then
                     local okF, ex = pcall(isfolder, d)
@@ -1235,7 +1238,7 @@ function saveTextFile(prefix, ext, text)
                 if not has then pcall(makefolder, d) end
             end
         end
-        local path = dir .. "/" .. prefix .. "_" .. os.date("%Y%m%d_%H%M%S") .. "." .. ext
+        local path = leaf .. "/" .. prefix .. "_" .. os.date("%Y%m%d_%H%M%S") .. "." .. ext
         if pcall(writefile, path, text) then return path end
     end
     if setclipboard then pcall(setclipboard, text) end
@@ -1363,7 +1366,10 @@ function Extra.recordOutput(data)
     local call, budget = session.count, {nodes = 0, bytes = 0}
     local okPath, path = pcall(data.remote.GetFullName, data.remote)
     local okArgs, args = pcall(Extra.outputValue, data.args, {}, budget)
-    local text = ("-- #%d [%s] [%s] %s (%s) | %s\n-- Path: %s\n-- Argument count: %d\n-- Snapshot (diagnostic text):\n%s\n\n"):format(
+    -- เส้นคั่นก่อนทุก call: ไล่อ่านไฟล์ยาวๆ แล้วแยก block ออกจากกันได้
+    local divider = ("-"):rep(math.clamp(tonumber(configs.outputSeparatorWidth) or 96, 0, 240))
+    local text = ("%s\n-- #%d [%s] [%s] %s (%s) | %s\n-- Path: %s\n-- Argument count: %d\n-- Snapshot (diagnostic text):\n%s\n\n"):format(
+        divider,
         call, os.date("%Y-%m-%d %H:%M:%S"), direction:upper(), tostring(data.remote.Name),
         data.remote.ClassName, tostring(data.method), okPath and path or tostring(data.remote.Name),
         data.argCount or #data.args, okArgs and args or "<could not serialize arguments>")
@@ -3098,7 +3104,7 @@ newButton(
 
 newButton(
     "Record Output",
-    function() return "Record IN and OUT to separate .txt files before UI filters; recording continues during teleport. Click again to stop." end,
+    function() return "Record IN and OUT to separate folders (in / out) before UI filters; recording continues during teleport. Click again to stop." end,
     function(tpl)
         local output = Extra.output
         if output.closed or output.starting or output.stopping then return end
@@ -3119,7 +3125,7 @@ newButton(
             segmentBytes = configs.outputSegmentBytes}
         for _, direction in ipairs({"out", "in"}) do
             local text = header .. "-- Direction: " .. direction:upper() .. "\n\n"
-            local path = saveTextFile("output_" .. direction .. "_" .. id, "txt", text)
+            local path = saveTextFile("output_" .. direction .. "_" .. id, "txt", text, direction)
             if not path or output.closed then
                 output.starting = false
                 if not output.closed then TextLabel.Text = tr("Could not create output file") end
