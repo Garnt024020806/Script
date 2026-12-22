@@ -2136,15 +2136,13 @@ end
 local function buildTextTree(mode, progress, roots)
 	local withProps = mode == "props"
 	local out, nodes, stack = {}, 0, {}
-	local maxNodes, maxLines = 200000, 1000000
-	local truncated, limited = false, false
+	local limited = false
 	local yield = makeYielder(true)
 	local format, id, formatLimited = makeExportFormatter()
 	local indents = {}
 	for i = #roots, 1, -1 do stack[#stack + 1] = {inst = roots[i], depth = 0} end
 	while #stack > 0 do
 		yield()
-		if nodes >= maxNodes or #out >= maxLines then truncated = true break end
 		local node = table.remove(stack)
 		local inst, depth = node.inst, node.depth
 		if inst ~= gui and not inst:IsDescendantOf(gui) then
@@ -2159,7 +2157,6 @@ local function buildTextTree(mode, progress, roots)
 				out[#out + 1] = indent .. "  ExportId = " .. id(inst)
 				for _, p in ipairs(collectProps(inst)) do
 					yield()
-					if #out >= maxLines then truncated = true break end
 					local ok, v = pcall(readProp, inst, p[1])
 					local okF, txt = false, "<unreadable>"
 					if ok then okF, txt = pcall(format, v) end
@@ -2173,24 +2170,19 @@ local function buildTextTree(mode, progress, roots)
 					table.sort(names)
 					for _, key in ipairs(names) do
 						yield()
-						if #out >= maxLines then truncated = true break end
 						out[#out + 1] = indent .. "  @" .. key .. " = " .. format(attrs[key])
 					end
 				else limited = true end
 			end
-			if #out >= maxLines then truncated = true break end
 			local okK, kids = pcall(inst.GetChildren, inst)
 			if not okK then error(tostring(kids), 0) end
-			local count = math.max(0, math.min(#kids, maxNodes - nodes - #stack))
-			if count < #kids then truncated = true end
-			for i = count, 1, -1 do
+			for i = #kids, 1, -1 do
 				yield()
 				stack[#stack + 1] = {inst = kids[i], depth = depth + 1}
 			end
 		end
 	end
-	if truncated then out[#out + 1] = "... (" .. nodes .. ")" end
-	return table.concat(out, "\n"), truncated, limited or formatLimited()
+	return table.concat(out, "\n"), false, limited or formatLimited()
 end
 
 -- แปลงค่าเป็นโค้ด Lua ที่เขียนกลับได้
@@ -2208,7 +2200,6 @@ end
 local SKIP_PROPS = {Orientation = true, Parent = true, ClassName = true}
 
 -- ไฟล์สคริปต์ให้เล็ก: เอาเฉพาะ property ที่จำเป็น + จำกัดต่อชิ้น + ข้ามค่าที่เท่า default
-local SCRIPT_MAX_NODES = 20000
 local SCRIPT_MAX_PROPS = 12
 local SCRIPT_KEEP = {
 	-- ชิ้นส่วน 3D
@@ -2256,14 +2247,13 @@ local function safeDate()
 	return (ok and d) or ""
 end
 local function buildScript(progress, roots)
-	local out, nodes, skipped, limited = {}, 0, false, false
+	local out, nodes, limited = {}, 0, false
 	local yield = makeYielder(true)
 	local propCache, propAPI = {}, API
 	out[1] = "-- MiNiDex export " .. safeDate() .. "\nlocal dest = game:GetService(\"Workspace\")\n"
 	out[2] = "local function build(t,p)\n\tlocal o=Instance.new(t.c)\n\to.Name=t.n\n\tfor k,v in pairs(t.p)do pcall(function() o[k]=v end)end\n\to.Parent=p\n\treturn o\nend\nlocal objects = {}\n"
 	for _, root in ipairs(roots) do
 		yield()
-		if nodes >= SCRIPT_MAX_NODES then skipped = true break end
 		if root ~= gui and not root:IsDescendantOf(gui) then
 			local stack = {{inst = root, parent = "dest"}}
 			while #stack > 0 do
@@ -2306,24 +2296,21 @@ local function buildScript(progress, roots)
 					frame.kids, frame.next = kids, 1
 				end
 				local child = frame.kids[frame.next]
-				if child and nodes < SCRIPT_MAX_NODES then
+				if child then
 					frame.next = frame.next + 1
 					if child ~= gui and not child:IsDescendantOf(gui) then
 						stack[#stack + 1] = {inst = child, parent = "objects[" .. frame.id .. "]"}
 					end
 				else
-					if child then skipped = true end
 					table.remove(stack)
 				end
 			end
 		end
 	end
-	if skipped then out[#out + 1] = "-- truncated at " .. nodes .. " nodes\n" end
-	return table.concat(out), skipped, limited
+	return table.concat(out), false, limited
 end
 
 EXPORT_DIR = "MiniDex"
-local FOLDER_MAX_NODES = 100000
 local EXPORT_DEVICE_NAMES = {con = true, prn = true, aux = true, nul = true}
 local function sanitizeName(n)
 	n = tostring(n):gsub("[^%w_%-%.]", "_"):sub(1, 40):gsub("%.+$", "")
@@ -2392,7 +2379,7 @@ local function exportFolders(roots, progress, perInstanceProps, roundDir)
 	stats.propertiesUnavailable = not canWrite
 	local madeDirs, rootNames = {}, {}
 	local autoMkdir = false
-	local saved, savedProps, nodes, truncated = 0, 0, 0, false
+	local saved, savedProps, nodes = 0, 0, 0
 	local yield = makeYielder()
 	local propsCache, propsAPI = {}, API
 	local format, id, formatLimited = makeExportFormatter()
@@ -2559,11 +2546,10 @@ local function exportFolders(roots, progress, perInstanceProps, roundDir)
 				end
 			else
 				local child = frame.kids[frame.next]
-				if child and nodes < FOLDER_MAX_NODES then
+				if child then
 					frame.next = frame.next + 1
 					stack[#stack + 1] = {inst = child, dir = frame.folder, names = frame.childNames}
 				else
-					if child then truncated = true end
 					table.remove(stack)
 				end
 			end
@@ -2572,10 +2558,10 @@ local function exportFolders(roots, progress, perInstanceProps, roundDir)
 	end
 	stats.limited = stats.limited or formatLimited()
 	if canWrite and not genv.X2ZU_CANCEL and not stats.failure then
-		local status = truncated and "TRUNCATED" or (stats.limited and "LIMITED" or "COMPLETE")
+		local status = stats.limited and "LIMITED" or "COMPLETE"
 		write(placeBase .. "/_export_status.txt", "Status = " .. status .. "\nNodes = " .. stats.nodes .. "\nProperty files = " .. savedProps .. "\n")
 	end
-	return saved, truncated, savedProps, stats
+	return saved, false, savedProps, stats
 end
 local function exportNotice(truncated, limited)
 	return (truncated and (" " .. T("expTruncated")) or "") .. (limited and (" " .. T("expLimited")) or "")
