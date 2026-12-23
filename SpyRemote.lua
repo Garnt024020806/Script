@@ -239,8 +239,22 @@ function ErrorPrompt(Message,state)
     end
 end
 
-local Highlight = (isfile and loadfile and isfile("Highlight.lua") and loadfile("Highlight.lua")()) or loadstring(game:HttpGet("https://raw.githubusercontent.com/78n/SimpleSpy/main/Highlight.lua"))()
-local LazyFix = loadstring(game:HttpGet("https://raw.githubusercontent.com/78n/Roblox/refs/heads/main/Lua/Libraries/DataToCode/DataToCode.luau"))() -- Very lazy fix as I'm legit just pasting it from the rewrite
+-- โหลดข้อความโค้ดจากเน็ต: บางเครื่อง game:HttpGet ส่งของผิดชนิดกลับมา เลยเช็คก่อน และมีทางสำรอง
+local function fetchText(url)
+    local ok, body = pcall(function() return game:HttpGet(url) end)
+    if ok and type(body) == "string" then return body end
+    local send = request or http_request or (http and http.request)
+    if send then
+        local okSend, res = pcall(send, {Url = url, Method = "GET"})
+        if okSend and type(res) == "table" and res.StatusCode == 200 and type(res.Body) == "string" then
+            return res.Body
+        end
+    end
+    error("โหลดไฟล์ไม่ได้ / download failed: " .. url .. " (HttpGet: " .. typeof(body) .. ")", 0)
+end
+
+local Highlight = (isfile and loadfile and isfile("Highlight.lua") and loadfile("Highlight.lua")()) or loadstring(fetchText("https://raw.githubusercontent.com/78n/SimpleSpy/main/Highlight.lua"))()
+local LazyFix = loadstring(fetchText("https://raw.githubusercontent.com/78n/Roblox/refs/heads/main/Lua/Libraries/DataToCode/DataToCode.luau"))() -- Very lazy fix as I'm legit just pasting it from the rewrite
 
 -------------------------------------------------------------------------------
 -- UI THEME: edit colors and sizes here
