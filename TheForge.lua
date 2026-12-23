@@ -1,5 +1,5 @@
 --[[
-  The Forge | Mine Rock + Sell Ore + Auto Parry/Boss/Comet/Potion/Forge   (v0.7.27)
+  The Forge | Mine Rock + Sell Ore + Auto Parry/Boss/Comet/Potion/Forge   (v0.7.28)
   ขุดหิน + ขายแร่ / mine rocks + sell ore
 
   >>> แก้อะไรไปในเวอร์ชันนี้ (v0.7.24 -> v0.7.25) - 2026-12-23 <<<
@@ -4408,6 +4408,12 @@ function Fn.trySellOres(force)
         return decreased
     end
     local function acceptResult(label, okCall, res, verify)
+        -- log ไว้ไล่บั๊ก: ดูว่าเราส่งอะไรไปขาย และเกมตอบอะไรกลับมา
+        local okJson, text = pcall(function()
+            local http = game:GetService("HttpService")
+            return "send=" .. http:JSONEncode(sellMap) .. " reply=" .. http:JSONEncode({ res })
+        end)
+        print("[ForgeMS][SellReply]", label, "ok=" .. tostring(okCall), okJson and text or tostring(res))
         local failed = resultFail(okCall, res)
         -- remote ตอบ nil/true แต่ Stash ยืนยันว่าไม่ลดลง = ขายไม่สำเร็จจริง ให้ fallback ตัวถัดไปลอง (เดิมทิ้งค่า verify ไป)
         if not failed and verify == false then
