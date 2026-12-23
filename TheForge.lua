@@ -1,5 +1,6 @@
+--!optimize 2
 --[[
-  The Forge | Mine Rock + Sell Ore + Auto Parry/Boss/Comet/Potion/Forge   (v0.7.25)
+  The Forge | Mine Rock + Sell Ore + Auto Parry/Boss/Comet/Potion/Forge   (v0.7.26)
   ขุดหิน + ขายแร่ / mine rocks + sell ore
 
   >>> แก้อะไรไปในเวอร์ชันนี้ (v0.7.24 -> v0.7.25) - 2026-12-23 <<<
