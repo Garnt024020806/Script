@@ -329,6 +329,10 @@ local TH = {
     ["Capture what the server returns from RemoteFunctions (shown under the script)"] = "จับค่าที่ server ตอบกลับจาก RemoteFunction (โชว์ใต้สคริปต์)",
     ["Select a remote first"] = "เลือก remote ก่อน", ["Pinned"] = "ปักหมุดแล้ว", ["Unpinned"] = "เลิกปักหมุดแล้ว",
     ["Recording..."] = "กำลังอัด...", ["Nothing recorded"] = "ยังไม่ได้อัดอะไรเลย", ["No logs yet"] = "ยังไม่มี log",
+    ["Compare"] = "เทียบค่า",
+    ["Show which args of the selected remote change between calls"] = "ดูว่าค่าไหนของ remote ที่เลือกเปลี่ยนในแต่ละครั้ง",
+    ["Record is full (500 calls). Press Record to save."] = "อัดเต็มแล้ว (500 ครั้ง) กด Record เพื่อเซฟ",
+    ["Recording pinned remotes only..."] = "กำลังอัดเฉพาะ remote ที่ปักหมุด...",
     ["Incoming remote: nothing to re-fire"] = "อันนี้ server ยิงมา ไม่มีอะไรให้ยิงซ้ำ",
     ["ON"] = "เปิด", ["OFF"] = "ปิด",
     ["Copied successfully!"] = "ก๊อปแล้ว", ["Copied!"] = "ก๊อปแล้ว", ["Executing..."] = "กำลังรัน...",
@@ -537,7 +541,7 @@ function clean()
         max = 500
     end
     if #remoteLogs > max then
-        for i = 100, #remoteLogs do
+        for i = 101, #remoteLogs do
             local v = remoteLogs[i]
             if typeof(v[1]) == "RBXScriptConnection" then
                 v[1]:Disconnect()
@@ -551,6 +555,7 @@ function clean()
             table.insert(newLogs, remoteLogs[i])
         end
         remoteLogs = newLogs
+        return true -- มีแถวถูกลบ
     end
 end
 
@@ -1178,6 +1183,50 @@ function pinOffset(remote)
     return Extra.pins[remote] and -2000000000 or 0
 end
 
+--- มี Pin อยู่ = อัดเฉพาะตัวที่ Pin, ไม่มี Pin = อัดทุกตัว
+--- เทียบด้วย debug id เพราะ cloneref ทำให้ remote ตัวเดียวกันอาจเทียบด้วย == ไม่เท่า
+function Extra.wanted(remote)
+    if not next(Extra.pins) then return true end
+    local ok, id = pcall(OldDebugId, remote)
+    for pinned in next, Extra.pins do
+        if pinned == remote then return true end
+        local okP, pid = pcall(OldDebugId, pinned)
+        if ok and okP and pid == id then return true end
+    end
+    return false
+end
+
+--- สรุปว่า remote ตัวเดียวกัน ค่าตำแหน่งไหนเหมือนเดิม ตำแหน่งไหนเปลี่ยน
+function Extra.compareText(target)
+    local rows, maxArgs = {}, 0
+    for _, log in next, logs do
+        if log.DebugId == target.DebugId and log.Incoming == target.Incoming then
+            rows[#rows + 1] = log
+            maxArgs = math.max(maxArgs, log.ArgCount or #log.args)
+        end
+    end
+    local out = {("-- %s | %d different calls | %d args"):format(tostring(target.BaseName), #rows, maxArgs)}
+    for i = 1, maxArgs do
+        local seen, values = {}, {}
+        for _, log in ipairs(rows) do
+            local ok, text = pcall(Extra.outputValue, log.args[i], {})
+            text = ok and text or "<could not read>"
+            if not seen[text] then
+                seen[text] = true
+                values[#values + 1] = text:sub(1, 80)
+            end
+        end
+        if #values == 1 then
+            out[#out + 1] = ("-- arg %d: same = %s"):format(i, values[1])
+        else
+            out[#out + 1] = ("-- arg %d: CHANGES (%d values)"):format(i, #values)
+            for n = 1, math.min(#values, 8) do out[#out + 1] = "--     " .. values[n] end
+            if #values > 8 then out[#out + 1] = "--     ..." end
+        end
+    end
+    return table.concat(out, "\n")
+end
+
 --- ตั้งชื่อบนแถว: "* " = ปักหมุด, "<< " = server ยิงมา / row label: "* " pinned, "<< " received from the server
 function relabelLog(log)
     if log.Label then
@@ -1309,6 +1358,15 @@ function Extra.writeOutput(text, direction, session, force)
     return item.ok or flushed, item
 end
 
+-- ตัดแท็กสีของเกมออกจากข้อความ ให้ไฟล์ที่อัดไว้อ่านง่าย (เหลือแต่ตัวหนังสือ)
+-- ตัดเฉพาะ <font ...>, <stroke ...> และ <Color=...> ส่วน <...> แบบอื่นไม่แตะ
+function Extra.stripColorTags(text)
+    text = text:gsub("</?font[^<>]*>", "")
+    text = text:gsub("</?stroke[^<>]*>", "")
+    text = text:gsub("<[Cc]olor=[^<>]*>", "")
+    return text -- คืนแค่ข้อความ ไม่คืนจำนวนที่ gsub ตัดได้
+end
+
 function Extra.outputValue(value, seen, budget, depth)
     budget = budget or {nodes = 0, bytes = 0}
     depth = depth or 0
@@ -1337,6 +1395,7 @@ function Extra.outputValue(value, seen, budget, depth)
         seen[value] = 2
         return "{" .. table.concat(parts, ", ") .. "}"
     elseif kind == "string" then
+        value = Extra.stripColorTags(value)
         local limit = math.max(0, math.floor((configs.outputMaxBytes - budget.bytes) / 4) - 4)
         if #value > limit then value = value:sub(1, limit) .. "<truncated>" budget.truncated = true end
         text = string.format("%q", value)
@@ -1403,6 +1462,8 @@ function Extra.outputWorker(session)
                 local ok, script = pcall(genScript, data.remote, data.args, data.argCount)
                 local label = data.incoming and "-- IN: received from server; code below is for reference only\n" or ""
                 local generated = ok and tostring(script) or ("-- Code generation failed: " .. string.format("%q", tostring(script):sub(1, configs.outputMaxBytes)))
+                -- ขาเข้าเป็นโค้ดไว้อ่านเฉยๆ ตัดแท็กสีได้ ขาออกต้องคงเดิมเพราะเอาไปยิงซ้ำ
+                if data.incoming then generated = Extra.stripColorTags(generated) end
                 Extra.writeOutput(("-- Code for call #%d\n"):format(data.outputCall) .. label .. generated .. "\n\n",
                     data.outputDirection, session, true)
             else
@@ -1535,7 +1596,7 @@ end
 --- log ทั้งหมดเป็นข้อความ (สูงสุด 300 แถว) / the whole log as text (up to 300 rows)
 function logsToText()
     local out = {("-- SimpleSpy log | PlaceId %s | saved %s | %d rows"):format(tostring(game.PlaceId), os.date("%Y-%m-%d %H:%M:%S"), #logs), ""}
-    for i = 1, math.min(#logs, 300) do
+    for i = math.max(1, #logs - 299), #logs do -- เอา 300 แถวใหม่สุด
         local log = logs[i]
         out[#out + 1] = ("-- #%d [%s] %s%s  x%d  (%s)"):format(i, log.Time or "?", log.Incoming and "<< " or "", tostring(log.BaseName), log.Count, log.Remote.ClassName)
         local ok, g = pcall(genScript, log.Remote, log.args, log.ArgCount)
@@ -1552,13 +1613,30 @@ end
 function buildRecording()
     local rec = Extra.rec
     local out = {("-- SimpleSpy recording | PlaceId %s | %d calls | %s"):format(tostring(game.PlaceId), #rec, os.date("%Y-%m-%d %H:%M:%S")), ""}
-    local prev = rec[1] and rec[1].t
+    local codes, waits = {}, {}
     for i, r in ipairs(rec) do
-        local dt = math.clamp(r.t - prev, 0, 30)
-        prev = r.t
-        if i > 1 and dt >= 0.05 then out[#out + 1] = ("task.wait(%.2f)"):format(dt) end
         local ok, g = pcall(genScript, r.remote, r.args, r.argCount)
-        out[#out + 1] = "do\n" .. (ok and tostring(g) or ("-- could not convert call #" .. i)) .. "\nend"
+        codes[i] = ok and tostring(g) or ("-- could not convert call #" .. i)
+        waits[i] = i > 1 and math.clamp(r.t - rec[i - 1].t, 0, 30) or 0
+    end
+    local i = 1
+    while i <= #rec do
+        -- นับว่ามี call ถัดไปที่โค้ดเหมือนกันและเว้นจังหวะใกล้กัน (ต่างไม่เกิน 0.1 วิ) กี่ครั้ง
+        local j = i
+        while j < #rec and codes[j + 1] == codes[i] and math.abs(waits[j + 1] - waits[i + 1]) <= 0.1 do
+            j = j + 1
+        end
+        if waits[i] >= 0.05 then out[#out + 1] = ("task.wait(%.2f)"):format(waits[i]) end
+        if j == i then
+            out[#out + 1] = "do\n" .. codes[i] .. "\nend"
+        else
+            local total = 0
+            for k = i + 1, j do total = total + waits[k] end
+            local gap = total / (j - i)
+            local pause = gap >= 0.05 and ("if n > 1 then task.wait(%.2f) end\n"):format(gap) or ""
+            out[#out + 1] = ("for n = 1, %d do\n"):format(j - i + 1) .. pause .. codes[i] .. "\nend"
+        end
+        i = j + 1
     end
     return table.concat(out, "\n")
 end
@@ -1613,8 +1691,10 @@ end
 --- @param blocked any
 function newRemote(type, data)
     -- อัดสคริปต์: เก็บทุกครั้งที่ยิง (แยกจากการรวมแถว X1/X2 จะได้ลำดับกับเวลาครบ) / the recorder keeps every call, independent of the X1/X2 row merging
-    if Extra.recording and not data.incoming and #Extra.rec < 500 then
+    -- ไม่เก็บ call ที่โดน Block ไว้ และถ้ามี remote ที่ Pin อยู่ จะเก็บเฉพาะตัวที่ Pin
+    if Extra.recording and not data.incoming and not (data.blocked or data.blockcheck) and #Extra.rec < 500 and Extra.wanted(data.remote) then
         Extra.rec[#Extra.rec + 1] = {t = data.time or os.clock(), remote = data.remote, args = data.args, argCount = data.argCount}
+        if #Extra.rec == 500 and TextLabel then TextLabel.Text = tr("Record is full (500 calls). Press Record to save.") end
     end
     if Extra.paused then return end -- กด Pause อยู่: ไม่จดอันใหม่ / paused: do not log new calls
     -- Quiet: remote ที่ยิงเกินกำหนดต่อวินาทีจะถูกซ่อนทั้งแถวเดิมและอันใหม่ (กด Quiet วนจนปิดเพื่อเอากลับ)
@@ -1721,7 +1801,18 @@ function newRemote(type, data)
     end)
     layoutOrderNum -= 1
     table.insert(remoteLogs, 1, {connect, RemoteTemplate})
-    clean()
+    if clean() then
+        -- ลบข้อมูลของแถวที่ถูกทำลายแล้ว ไม่งั้นกินแรมเรื่อยๆ
+        for i = #logs, 1, -1 do
+            if not logs[i].Log.Parent then
+                if selected == logs[i] then selected = nil end
+                table.remove(logs, i)
+            end
+        end
+        for key, l in next, repeatIndex do
+            if not l.Log.Parent then repeatIndex[key] = nil end
+        end
+    end
     updateRemoteCanvas()
 end
 
@@ -2372,20 +2463,18 @@ function remoteHandler(data)
         if excluding[id] then
             return
         end
-        if not history[id] then
-            history[id] = {badOccurances = 0, lastCall = tick()}
-        end
-        if tick() - history[id].lastCall < 1 then
-            history[id].badOccurances += 1
-            return
+        local h = history[id]
+        if not h then
+            history[id] = {badOccurances = 0, lastCall = tick()} -- ครั้งแรกต้องได้จด
         else
-            history[id].badOccurances = 0
+            -- ยิงห่างกันไม่ถึง 1 วิ = นับว่ารัว เว้นนานกว่านั้นเริ่มนับใหม่
+            h.badOccurances = (tick() - h.lastCall < 1) and h.badOccurances + 1 or 0
+            h.lastCall = tick()
+            if h.badOccurances > 3 then
+                excluding[id] = true
+                return
+            end
         end
-        if history[id].badOccurances > 3 then
-            excluding[id] = true
-            return
-        end
-        history[id].lastCall = tick()
     end
 
     if (data.remote:IsA("RemoteEvent") or data.remote:IsA("UnreliableRemoteEvent")) and lower(data.method) == "fireserver" then
@@ -2468,7 +2557,7 @@ local newindex = function(method,originalfunction,...)
 
         if remote:IsA("RemoteEvent") or remote:IsA("RemoteFunction") or remote:IsA("UnreliableRemoteEvent") then
             local outputData
-            if Extra.output.active then
+            if Extra.output.active and (configs.logcheckcaller or not checkcaller()) then
                 outputData = {remote = remote, method = method, args = {select(2, ...)},
                     argCount = select("#", ...) - 1, time = os.clock()}
                 Extra.recordOutput(outputData)
@@ -2546,7 +2635,7 @@ local newnamecall = newcclosure(function(...)
 
             if IsA(remote,"RemoteEvent") or IsA(remote,"RemoteFunction") or IsA(remote,"UnreliableRemoteEvent") then
                 local outputData
-                if Extra.output.active then
+                if Extra.output.active and (configs.logcheckcaller or not checkcaller()) then
                     outputData = {remote = remote, method = method, args = {select(2, ...)},
                         argCount = select("#", ...) - 1, time = os.clock()}
                     Extra.recordOutput(outputData)
@@ -3070,6 +3159,16 @@ newButton(
     end
 )
 
+--- เทียบค่าของ remote ที่เลือก / compare the args of the selected remote
+newButton(
+    "Compare",
+    function() return "Show which args of the selected remote change between calls" end,
+    function()
+        if not selected then TextLabel.Text = tr("Select a remote first") return end
+        codebox:setRaw(Extra.compareText(selected))
+    end
+)
+
 --- สถิติ remote ที่ยิงบ่อยสุด (แสดงในกล่องโค้ด) / most frequent remotes, shown in the code box
 newButton(
     "Stats",
@@ -3089,7 +3188,7 @@ newButton(
             Extra.rec = {}
             Extra.recording = true
             tpl.Button.BackgroundColor3 = Theme.Accent
-            TextLabel.Text = "Recording..."
+            TextLabel.Text = next(Extra.pins) and tr("Recording pinned remotes only...") or "Recording..."
             return
         end
         Extra.recording = false
