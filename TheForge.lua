@@ -1,6 +1,5 @@
---!optimize 2
 --[[
-  The Forge | Mine Rock + Sell Ore + Auto Parry/Boss/Comet/Potion/Forge   (v0.7.26)
+  The Forge | Mine Rock + Sell Ore + Auto Parry/Boss/Comet/Potion/Forge   (v0.7.27)
   ขุดหิน + ขายแร่ / mine rocks + sell ore
 
   >>> แก้อะไรไปในเวอร์ชันนี้ (v0.7.24 -> v0.7.25) - 2026-12-23 <<<
@@ -538,6 +537,9 @@ end)()
 genv.__ForgeLoading = Boot
 
 local function initializeScript()
+-- Fn = ตารางเก็บฟังก์ชันหลัก เพราะ Luau ให้มี local ได้ไม่เกิน 200 ต่อฟังก์ชัน
+-- เพิ่มฟังก์ชันใหม่ให้เขียนเป็น function Fn.ชื่อ() ห้ามใช้ local function ที่ระดับนี้
+local Fn = {}
 ------------------------------------------------------------
 -- 0) รอเกมโหลดครบก่อนรันสคริปต์ (กัน error ตอน UI/remote/ตัวละครยังไม่พร้อม)
 --    ทุกขั้นมี timeout กันค้างถ้าบางอย่างไม่มา แก้ค่าเวลาได้ที่ LOAD_WAIT
@@ -750,12 +752,12 @@ local CFG = {
 }
 
 -- ระยะ offset studs XYZ จากตำแหน่งเป้า (ใช้ทั้งตีมอนและขุดหิน)
-local function attackOffsetVec()
+function Fn.attackOffsetVec()
     return Vector3.new(CFG.attackOffsetX or 0, CFG.attackOffsetY or 0, CFG.attackOffsetZ or 0)
 end
 
 -- เอียงตัวละครตามด้านที่ตี (องศา): top = -90 หันลง, bottom = +90 หันขึ้น, side = 0 หันแนวนอน
-local function attackPitchDeg()
+function Fn.attackPitchDeg()
     if CFG.attackSide == "top" then return -90 end
     if CFG.attackSide == "bottom" then return 90 end
     return 0
@@ -763,7 +765,7 @@ end
 
 -- จุดยืน/จุดตีเทียบกับจุดกึ่งกลางเป้า (center) ตามด้านที่เลือก + offset studs XYZ
 -- top = เหนือจุดกึ่งกลาง (Y เป็นบวก), bottom = ใต้จุดกึ่งกลาง (Y เป็นลบ), side = ข้างๆ แนวนอน
-local function attackStandPoint(center, curPos)
+function Fn.attackStandPoint(center, curPos)
     local x = CFG.attackOffsetX or 0
     local y = CFG.attackOffsetY or 0
     local z = CFG.attackOffsetZ or 0
@@ -1306,7 +1308,7 @@ local TEXT = {
         raceStatusError = "Race: error %s",
     },
 }
-local function L(key) return TEXT[CFG.lang][key] end
+function Fn.L(key) return TEXT[CFG.lang][key] end
 
 ------------------------------------------------------------
 -- 3) state / helpers
@@ -1319,7 +1321,7 @@ local REGEN_TARGET  = 90
 local REGEN_Y       = 80
 local skipped      = setmetatable({}, { __mode = "k" }) -- weak key: หิน/มอนถูกทำลายแล้วไม่ค้างในตาราง
 local skipHP       = setmetatable({}, { __mode = "k" }) -- HP ตอนที่ข้ามหิน ไว้เช็คว่าเลือดรี/เปลี่ยนแล้วหรือยัง
-local function clearRockSkips()
+function Fn.clearRockSkips()
     for k in pairs(skipped) do skipped[k] = nil end
     for k in pairs(skipHP) do skipHP[k] = nil end
 end
@@ -1340,9 +1342,9 @@ local uiHidden     = false
 local lastProgress = os.clock()
 local abortRock    = false
 local lastHoverPos = Vector3.new(0, 0, 0)
-local function markProgress() lastProgress = os.clock() end
+function Fn.markProgress() lastProgress = os.clock() end
 -- นาฬิกา wall-clock (tick/os.time) สำหรับนับช่วงเวลา ไม่ใช้ os.clock (นับ CPU time เพี้ยนตอน lag)
-local function wallNow()
+function Fn.wallNow()
     if typeof(tick) == "function" then
         local ok, t = pcall(tick)
         if ok and type(t) == "number" then return t end
@@ -1387,7 +1389,7 @@ function Addons.findKnitRemote(serviceName, remoteName)
     return remote
 end
 
-local function addonProbe(ad, name)
+function Fn.addonProbe(ad, name)
     if not ad then return false end
     local fn = ad[name]
     if type(fn) ~= "function" then return false end
@@ -1399,37 +1401,37 @@ end
 function Addons.dungeonBusy()
     local ad = Addons.dungeon
     if not ad then return false end
-    return addonProbe(ad, "isBusy")
+    return Fn.addonProbe(ad, "isBusy")
 end
 -- true เมื่อ Auto Raid/Abyss กำลังเข้า/อยู่ใน arena: addon ที่ขยับตัวอื่นต้องหยุดรอ
 -- ใช้ isBusy (ไม่ใช่ isActive = แค่เปิดสวิตช์) กัน Boss/Comet/Dungeon รอทั้งที่ raid ยังไม่ได้ทำงาน
 function Addons.raidBusy()
     local ar = Addons.raid
     if not ar then return false end
-    return addonProbe(ar, "isBusy")
+    return Fn.addonProbe(ar, "isBusy")
 end
 -- Auto Comet (มี Comet Rock) หรือ Auto Boss ที่ถึงเวลาตี (ไม่ติด cooldown) = pause farm ของ TheForge
 -- ติด cooldown บอสแล้ว shouldRun() เป็น false -> กลับไป farm rock / farm monster ต่อ
 local sellRunning = false -- กำลังขายผ่าน UI: farm/addon ต้องหยุดรอ
 local sellBusy = false     -- กำลังขายอยู่ (กันขายซ้อน) — remote ขายไม่ต้องหยุด farm
-local function addonBusy()
+function Fn.addonBusy()
     if regenActive then return true end
     if sellRunning then return true end
-    if addonProbe(Addons.forge, "isBusy") then return true end
-    if addonProbe(Addons.potion, "isBusy") then return true end
-    if addonProbe(Addons.comet, "hasComet") then return true end
-    if addonProbe(Addons.santa, "hasGift") then return true end
+    if Fn.addonProbe(Addons.forge, "isBusy") then return true end
+    if Fn.addonProbe(Addons.potion, "isBusy") then return true end
+    if Fn.addonProbe(Addons.comet, "hasComet") then return true end
+    if Fn.addonProbe(Addons.santa, "hasGift") then return true end
     if Addons.boss then
         if Addons.boss.shouldRun then
-            if addonProbe(Addons.boss, "shouldRun") then return true end
-        elseif addonProbe(Addons.boss, "getEnabled") then
+            if Fn.addonProbe(Addons.boss, "shouldRun") then return true end
+        elseif Fn.addonProbe(Addons.boss, "getEnabled") then
             return true
         end
     end
-    if addonProbe(Addons.dungeon, "isBusy") then return true end
-    if addonProbe(Addons.raid, "isBusy") then return true end
-    if addonProbe(Addons.frostbound, "isEnabled") then return true end
-    if addonProbe(Addons.race, "isBusy") then return true end
+    if Fn.addonProbe(Addons.dungeon, "isBusy") then return true end
+    if Fn.addonProbe(Addons.raid, "isBusy") then return true end
+    if Fn.addonProbe(Addons.frostbound, "isEnabled") then return true end
+    if Fn.addonProbe(Addons.race, "isBusy") then return true end
     return false
 end
 -- Auto Comet (มี Comet Rock) หรือ Auto Boss ที่ถึงเวลาตี (ไม่ติด cooldown) = pause farm ของ TheForge
@@ -1437,7 +1439,7 @@ end
 local gui, statusLabel, startBtn, sellBtn, langBtn, speedLabel, zoneBtn, zoneFrame, tabRockBtn, tabMobBtn, modeAccent, modeSubtitle, mobBtn, mobFrame, oreBtn, oreFrame, mainFrame, showUiBtn, rarityBtn, rarityFrame, skipBtn, skipFrame, mobZoneBtn, mobZoneFrame, loadoutUI = {}
 local dropdownSearch = {zone="", ore="", mob="", rarity="", skip="", mobzone=""}
 local dropdownSearchBox = {}
-local function searchMatches(kind, text)
+function Fn.searchMatches(kind, text)
     local q = dropdownSearch[kind]
     if not q or q == "" then return true end
     return text:lower():find(q:lower(), 1, true) ~= nil
@@ -1455,7 +1457,7 @@ local function setStatus(text)
     end
 end
 
-local function getRemote(service, name)
+function Fn.getRemote(service, name)
     return Addons.findKnitRemote(service, name)
 end
 
@@ -1464,7 +1466,7 @@ local function hrp(): any
     return c and c:FindFirstChild("HumanoidRootPart")
 end
 
-local function getTool()
+function Fn.getTool()
     local c = lp.Character
     return c and c:FindFirstChildOfClass("Tool")
 end
@@ -1477,13 +1479,13 @@ local function getHumanoid()
     return c and c:FindFirstChildOfClass("Humanoid")
 end
 
-local function hpPercent()
+function Fn.hpPercent()
     local h = getHumanoid()
     if not h or not h.MaxHealth or h.MaxHealth <= 0 then return 100 end
     return (h.Health / h.MaxHealth) * 100
 end
 
-local function allTools()
+function Fn.allTools()
     local list = {}
     local c = lp.Character
     if c then
@@ -1500,11 +1502,11 @@ local function allTools()
     return list
 end
 
-local function isPickaxeTool(t)
+function Fn.isPickaxeTool(t)
     return t.Name == CFG.mineArg or t.Name:lower():find("pickaxe") ~= nil
 end
 
-local function equipTool(t, delaySec)
+function Fn.equipTool(t, delaySec)
     if not t then return false end
     local char = lp.Character
     if char ~= nil and t.Parent == char then return true end
@@ -1517,12 +1519,12 @@ local function equipTool(t, delaySec)
     return char ~= nil and t.Parent == char and lp.Character == char
 end
 
-local function heldToolMatches(wantPickaxe)
-    local t = getTool()
-    return t ~= nil and isPickaxeTool(t) == wantPickaxe
+function Fn.heldToolMatches(wantPickaxe)
+    local t = Fn.getTool()
+    return t ~= nil and Fn.isPickaxeTool(t) == wantPickaxe
 end
 
-local function equipHotbar(n, wantPickaxe)
+function Fn.equipHotbar(n, wantPickaxe)
     local pg = lp:FindFirstChildOfClass("PlayerGui")
     local slot = pg and pg:FindFirstChild("BackpackGui")
     slot = slot and slot:FindFirstChild("Backpack")
@@ -1534,34 +1536,34 @@ local function equipHotbar(n, wantPickaxe)
     -- ห่อ pcall กัน executor ที่ firesignal ใช้ไม่ได้หรือ signal ไม่มีจริง
     if not pcall(firesignal, slot.MouseButton1Click) then return false end
     task.wait(0.2)
-    return heldToolMatches(wantPickaxe)
+    return Fn.heldToolMatches(wantPickaxe)
 end
 
-local function equipWeaponTool()
-    if equipHotbar(2, false) then return true end
-    for _, t in ipairs(allTools()) do
-        if not isPickaxeTool(t) and equipTool(t, 0.15) then return true end
+function Fn.equipWeaponTool()
+    if Fn.equipHotbar(2, false) then return true end
+    for _, t in ipairs(Fn.allTools()) do
+        if not Fn.isPickaxeTool(t) and Fn.equipTool(t, 0.15) then return true end
     end
     return false
 end
 
-local function equipPickaxeTool()
-    if equipHotbar(1, true) then return true end
-    for _, t in ipairs(allTools()) do
-        if isPickaxeTool(t) then return equipTool(t, 0.15) end
+function Fn.equipPickaxeTool()
+    if Fn.equipHotbar(1, true) then return true end
+    for _, t in ipairs(Fn.allTools()) do
+        if Fn.isPickaxeTool(t) then return Fn.equipTool(t, 0.15) end
     end
     return false
 end
 
-local function ensureModeTool()
+function Fn.ensureModeTool()
     local wantPickaxe = (CFG.mode ~= "mob")
-    if heldToolMatches(wantPickaxe) then return getTool() end
+    if Fn.heldToolMatches(wantPickaxe) then return Fn.getTool() end
     if wantPickaxe then
-        equipPickaxeTool()
+        Fn.equipPickaxeTool()
     else
-        equipWeaponTool()
+        Fn.equipWeaponTool()
     end
-    if heldToolMatches(wantPickaxe) then return getTool() end
+    if Fn.heldToolMatches(wantPickaxe) then return Fn.getTool() end
     return nil
 end
 
@@ -1638,33 +1640,33 @@ Addons.collision = (function()
 end)()
 
 local tweenLock = 0 -- >0 = moveTo/addonTweenTo กำลังบินอยู่ (critFn ต้องไม่แย่ง steer)
-local function setNoclip(on)
+function Fn.setNoclip(on)
     Addons.collision.setEnabled("farm", on)
 end
 
-local function releaseHover()
+function Fn.releaseHover()
     hoverCF = nil
     hoverAppliedPos = nil
     critFn = nil
     regenGoal = nil
-    setNoclip(false)
+    Fn.setNoclip(false)
     local h = getHumanoid()
     if h then h.PlatformStand = false end
 end
 
-local function startHover()
+function Fn.startHover()
     local root = hrp()
     if not root then return end
     if not hoverCF then
         hoverCF = root.CFrame
         hoverAppliedPos = root.Position
     end
-    setNoclip(true)
+    Fn.setNoclip(true)
     local h = getHumanoid()
     if h then h.PlatformStand = true end
 end
 
-local function stepToward(goal, dt)
+function Fn.stepToward(goal, dt)
     dt = math.min(dt or 0.016, 0.1)
     local cur   = hoverCF.Position
     local rot   = hoverCF.Rotation
@@ -1680,40 +1682,40 @@ local function stepToward(goal, dt)
 end
 
 -- บินตรงเข้าเป้าเลย (noclip ระหว่างบิน ทะลุกำแพง/พื้นได้)
-local function tweenWaypoint(cur, target)
+function Fn.tweenWaypoint(cur, target)
     return target
 end
 
 -- ระยะตรงจากจุดปัจจุบันถึงเป้า
-local function tweenPathLen(cur, target)
+function Fn.tweenPathLen(cur, target)
     return (target - cur).Magnitude
 end
 
 -- คิดเวลาเผื่อจากระยะทาง: ปัจจัย 1.6 + 6 วิ กันเฟรมกระตุก, base = เวลาขั้นต่ำ
-local function tweenTimeout(cur, target, base)
-    local need = (cur and target) and tweenPathLen(cur, target) or 0
+function Fn.tweenTimeout(cur, target, base)
+    local need = (cur and target) and Fn.tweenPathLen(cur, target) or 0
     return math.max(base, need / math.max(1, CFG.tweenSpeed) * 1.6 + 6)
 end
 
 -- ตัวจับเวลาการบิน: รีเซ็ตทุกครั้งที่ตัวละครขยับได้จริง (positions จริงของตัวละคร)
 -- จึงไม่หมดเวลาระหว่างบินไกล แต่ถ้าติดจริงจะรู้ภายใน stall วินาที
 local TWEEN_STALL = 5
-local function newMoveTimer(stall)
+function Fn.newMoveTimer(stall)
     stall = stall or TWEEN_STALL
     local r = hrp()
     local lastPos = r and r.Position or (hoverCF and hoverCF.Position)
     -- ใช้เวลาจริง (wallNow) ไม่ใช่ CPU time กันนาฬิกาเพี้ยนแล้วจับ stuck ผิดจังหวะ
-    local lastTime = wallNow()
+    local lastTime = Fn.wallNow()
     return function()
         local cur = hrp()
         local pos = cur and cur.Position or (hoverCF and hoverCF.Position)
         if not pos then return true end
         if lastPos and (pos - lastPos).Magnitude > 0.25 then
             lastPos = pos
-            lastTime = wallNow()
+            lastTime = Fn.wallNow()
             return false
         end
-        return wallNow() - lastTime > stall
+        return Fn.wallNow() - lastTime > stall
     end
 end
 
@@ -1725,15 +1727,15 @@ RunService:BindToRenderStep(HOVER_RENDER_STEP, Enum.RenderPriority.Camera.Value 
     local root = hrp()
     if hoverCF and root then
         -- ไม่มีการขุดและไม่มี addon ทำงาน = ปล่อยตัวละครลงพื้น ไม่ค้างลอย
-        if not CFG.mining and not combatActive and not addonBusy() then
-            releaseHover()
+        if not CFG.mining and not combatActive and not Fn.addonBusy() then
+            Fn.releaseHover()
             return
         end
         -- บังคับ noclip ซ้ำเป็นระยะ กัน part ใหม่ (เช่น Handle ของพิกแอกซ์/อาวุธที่เพิ่งถือ)
         -- หรือเกมที่ตั้ง CanCollide กลับมา ทำให้ตัวละครติดหิน/ติดกำแพงระหว่าง tween
-        if wallNow() >= nextNoclipAt then
-            nextNoclipAt = wallNow() + 0.1
-            setNoclip(true)
+        if Fn.wallNow() >= nextNoclipAt then
+            nextNoclipAt = Fn.wallNow() + 0.1
+            Fn.setNoclip(true)
             local h = getHumanoid()
             if h and not h.PlatformStand then h.PlatformStand = true end
         end
@@ -1742,14 +1744,14 @@ RunService:BindToRenderStep(HOVER_RENDER_STEP, Enum.RenderPriority.Camera.Value 
         -- Heartbeat อาจขยับค่าล่วงหน้าแล้ว ต้องเทียบกับ CFrame ที่เขียนเฟรมก่อน
         local reference = hoverAppliedPos or hoverCF.Position
         if (rp - reference).Magnitude > 150 or rp.Y < -150 then
-            releaseHover()
+            Fn.releaseHover()
             return
         end
         -- ตัวละครจริงไม่ตาม hoverCF (เช่นเกม/physics ดึงกลับ): ยึดตำแหน่งจริงของตัวเป็นหลัก
         -- กัน hoverCF วิ่งไปถึงเป้าแล้วเริ่มขุดทั้งที่ตัวยังอยู่จุดเดิม
         if (rp - reference).Magnitude > 6 then
-            hoverDesyncAt = hoverDesyncAt or wallNow()
-            if wallNow() - hoverDesyncAt > 0.5 then
+            hoverDesyncAt = hoverDesyncAt or Fn.wallNow()
+            if Fn.wallNow() - hoverDesyncAt > 0.5 then
                 hoverCF = CFrame.new(rp) * hoverCF.Rotation
                 hoverDesyncAt = nil
             end
@@ -1758,11 +1760,11 @@ RunService:BindToRenderStep(HOVER_RENDER_STEP, Enum.RenderPriority.Camera.Value 
         end
         -- critFn ขับเคลื่อนเองเฉพาะเมื่อไม่มี moveTo/addonTweenTo ทำงานอยู่ (กันแย่งเป้าดึงกลับจุดเดิม)
         if regenActive and regenGoal then
-            stepToward(regenGoal, dt)
-        elseif critFn and tweenLock == 0 and (combatActive or not addonBusy()) then
+            Fn.stepToward(regenGoal, dt)
+        elseif critFn and tweenLock == 0 and (combatActive or not Fn.addonBusy()) then
             local ok, goal, look, pitchDeg = pcall(critFn)
             if ok and goal and look then
-                stepToward(tweenWaypoint(hoverCF.Position, goal), dt)
+                Fn.stepToward(Fn.tweenWaypoint(hoverCF.Position, goal), dt)
                 local pos  = hoverCF.Position
                 if pitchDeg == "aim" then
                     -- หันทั้งตัวไปทิศจุด look ตรงๆ (3D): อยู่เหนือ/ใต้/ข้างจุดกึ่งกลาง -> ก้ม/เงย/แนวนอนเอง
@@ -1793,7 +1795,7 @@ RunService:BindToRenderStep(HOVER_RENDER_STEP, Enum.RenderPriority.Camera.Value 
         hoverAppliedPos = hoverCF.Position
         if (hoverCF.Position - lastHoverPos).Magnitude > 0.2 then
             lastHoverPos = hoverCF.Position
-            markProgress() -- ตัวละครกำลังบินอยู่ = ไม่ค้าง
+            Fn.markProgress() -- ตัวละครกำลังบินอยู่ = ไม่ค้าง
         end
         root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
         root.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
@@ -1812,25 +1814,25 @@ charConn = lp.CharacterAdded:Connect(function()
     abortRock = true
     attackFaceUntil = 0
     lastHoverPos = Vector3.new(0, 0, 0)
-    markProgress()
+    Fn.markProgress()
 end)
 
-local function moveTo(part, goalPos)
+function Fn.moveTo(part, goalPos)
     if not part then return false end
-    startHover()
+    Fn.startHover()
     if not hoverCF then return false end
-    local goal = goalPos or (part.Position + attackOffsetVec())
-    local stuck = newMoveTimer()
+    local goal = goalPos or (part.Position + Fn.attackOffsetVec())
+    local stuck = Fn.newMoveTimer()
     tweenLock = tweenLock + 1
     local ok, res = pcall(function()
-        while alive and CFG.mining and hoverCF and not abortRock and not addonBusy() do
+        while alive and CFG.mining and hoverCF and not abortRock and not Fn.addonBusy() do
             if stuck() then
                 print(("[ForgeMS][Tween] moveTo stuck %.1fs -> abort"):format(TWEEN_STALL))
                 return false
             end
             local dt = RunService.Heartbeat:Wait()
             if not hoverCF then return false end
-            if stepToward(tweenWaypoint(hoverCF.Position, goal), dt) then return true end
+            if Fn.stepToward(Fn.tweenWaypoint(hoverCF.Position, goal), dt) then return true end
         end
         return false
     end)
@@ -1839,13 +1841,13 @@ local function moveTo(part, goalPos)
 end
 
 -- tween กลาง ใช้ร่วมกันทุกฟีเจอร์ (farm / parry / comet / boss) ด้วย hoverCF + CFG.tweenSpeed ชุดเดียวกัน
-local function addonFaceTo(pos, force)
+function Fn.addonFaceTo(pos, force)
     if not hoverCF or not pos then return false end
     -- force = สิทธิ์สูง (AutoBoss/AutoComet/addonTweenTo)
     -- ไม่ส่ง force = AutoParry (สิทธิ์ต่ำสุด) ต้องไม่หันทับเจ้าของปัจจุบัน:
     -- crit ตอนขุด / attackMonster ระหว่างตีมอน / AutoBoss-AutoComet ระหว่างทำงาน
     if not force then
-        if addonBusy() then return false end
+        if Fn.addonBusy() then return false end
         if critFn and CFG.mining then return false end
         if os.clock() < attackFaceUntil then return false end
     end
@@ -1856,7 +1858,7 @@ local function addonFaceTo(pos, force)
 end
 
 -- targetOrFn = Vector3 หรือฟังก์ชันคืน Vector3 (สำหรับเป้าที่ขยับ เช่น comet)
-local function addonTweenTo(targetOrFn, stopDist, timeout, shouldContinue)
+function Fn.addonTweenTo(targetOrFn, stopDist, timeout, shouldContinue)
     -- ระหว่าง AutoBoss สร้างห้อง/รอวาร์ป ห้าม tween เพื่อไม่ lock CFrame ทับการวาร์ป
     local ab = Addons.boss
     if ab and ab.isWarping then
@@ -1867,9 +1869,9 @@ local function addonTweenTo(targetOrFn, stopDist, timeout, shouldContinue)
     -- timeout = เวลาที่ไม่ขยับได้สูงสุดต่อครั้ง (ไม่ใช่เวลารวมทั้งเส้นทาง)
     local stall = math.min(timeout or TWEEN_STALL, TWEEN_STALL)
     if stall < 0.2 then stall = 0.2 end
-    startHover()
+    Fn.startHover()
     if not hoverCF then return false end
-    local stuck = newMoveTimer(stall)
+    local stuck = Fn.newMoveTimer(stall)
     tweenLock = tweenLock + 1
     local ok, res = pcall(function()
         while alive and hoverCF do
@@ -1886,13 +1888,13 @@ local function addonTweenTo(targetOrFn, stopDist, timeout, shouldContinue)
             end
             if not target then return false end
             if (target - hoverCF.Position).Magnitude <= stopDist then
-                addonFaceTo(target, true)
+                Fn.addonFaceTo(target, true)
                 return true
             end
             local dt = RunService.Heartbeat:Wait()
             if not hoverCF then return false end
-            stepToward(tweenWaypoint(hoverCF.Position, target), dt)
-            addonFaceTo(target, true)
+            Fn.stepToward(Fn.tweenWaypoint(hoverCF.Position, target), dt)
+            Fn.addonFaceTo(target, true)
         end
         return false
     end)
@@ -1907,7 +1909,7 @@ Boot.stopRuntime = function()
     for _, connection in pairs({ charConn, hideConn, oreWatchConn, indexWatchConn }) do
         if connection then connection:Disconnect() end
     end
-    releaseHover()
+    Fn.releaseHover()
     for _, addon in pairs(Addons) do
         if type(addon) == "table" then
             local stop = addon.destroy or addon.stop
@@ -1922,7 +1924,7 @@ Boot.advance(30)
 local selectedAreas = {}
 for _, n in ipairs(CFG.areas) do selectedAreas[n] = true end
 
-local function indexListFolder()
+function Fn.indexListFolder()
     local pg = lp:FindFirstChildOfClass("PlayerGui")
     local menu = pg and pg:FindFirstChild("Menu")
     menu = menu and menu:FindFirstChild("Frame")
@@ -1933,7 +1935,7 @@ local function indexListFolder()
     return menu
 end
 
-local function caveNameFromIndex(name)
+function Fn.caveNameFromIndex(name)
     local prefix, cave = name:match("^([^:]+):(.+)$")
     if prefix ~= "Rocks" or not cave or cave == "" then return nil end
     cave = cave:gsub("%s*Grid%s*$", "")
@@ -1941,12 +1943,12 @@ local function caveNameFromIndex(name)
     return cave
 end
 
-local function indexCaves()
+function Fn.indexCaves()
     local caves, seen = {}, {}
-    local list = indexListFolder()
+    local list = Fn.indexListFolder()
     if list then
         for _, child in ipairs(list:GetChildren()) do
-            local cave = caveNameFromIndex(child.Name)
+            local cave = Fn.caveNameFromIndex(child.Name)
             if cave and not seen[cave] then seen[cave] = true; table.insert(caves, cave) end
         end
     end
@@ -1973,7 +1975,7 @@ local ISLAND_ZONES = {
 }
 
 -- เกาะปัจจุบันดูจาก workspace.Forges.IslandN (เช่น workspace.Forges.Island2 = เกาะ 2)
-local function currentIsland()
+function Fn.currentIsland()
     local forges = workspace:FindFirstChild("Forges")
     if not forges then return nil, nil end
     local picks = {}
@@ -2003,7 +2005,7 @@ local function currentIsland()
     return best.name, best.num
 end
 
-local function areaIslandNum(areaName)
+function Fn.areaIslandNum(areaName)
     local n = tonumber(areaName:match("^Island(%d+)")) or tonumber(areaName:match("^I(%d)_"))
     if n then return n end
     for num, zones in pairs(ISLAND_ZONES) do
@@ -2016,7 +2018,7 @@ end
 
 -- โซนที่จะขุด/ตีมอน: ใช้ชื่อโซนจริงจาก children ของ workspace.Rocks โดยตรง
 -- (scanRocks ใช้ area.Name เป็นชื่อโซน ลิสต์จึงต้องตรงกับชื่อจริงใน workspace.Rocks)
-local function currentWorldAreas()
+function Fn.currentWorldAreas()
     local rocksRoot = workspace:FindFirstChild("Rocks")
     local names, seen = {}, {}
     local function add(n)
@@ -2030,7 +2032,7 @@ local function currentWorldAreas()
     end
     -- เฉพาะตอนยังไม่มีข้อมูลใน workspace.Rocks ค่อยใช้รายการสำรองตามเกาะ
     if #names == 0 then
-        local _, islandNum = currentIsland()
+        local _, islandNum = Fn.currentIsland()
         if islandNum and ISLAND_ZONES[islandNum] then
             for _, z in ipairs(ISLAND_ZONES[islandNum]) do add(z) end
         else
@@ -2043,32 +2045,32 @@ local function currentWorldAreas()
     return names
 end
 
-local function zoneNameList()
-    return currentWorldAreas(), false
+function Fn.zoneNameList()
+    return Fn.currentWorldAreas(), false
 end
 
-local function areaAllowed(name)
+function Fn.areaAllowed(name)
     return next(selectedAreas) == nil or selectedAreas[name] == true
 end
 
-local function zoneSummary()
+function Fn.zoneSummary()
     local n, only = 0, nil
     for k in pairs(selectedAreas) do n = n + 1; only = k end
-    if n == 0 then return L("zoneAll") end
+    if n == 0 then return Fn.L("zoneAll") end
     if n == 1 then return only end
-    return n .. " " .. L("zones")
+    return n .. " " .. Fn.L("zones")
 end
 
 local readRockHP
 
 -- บันทึกการข้าม + HP ตอนนั้น / remember the skip and the rock HP at that moment
-local function markSkip(obj, sec)
+function Fn.markSkip(obj, sec)
     skipped[obj] = os.clock() + sec
     skipHP[obj] = readRockHP and readRockHP(obj) or nil
 end
 
 -- หมดเวลาข้าม หรือ HP เปลี่ยนจากตอนที่ข้าม (หินรีเลือด / มีคนขุดต่อ) = ให้ลองใหม่
-local function skipExpired(obj)
+function Fn.skipExpired(obj)
     local untilT = skipped[obj]
     if not untilT then return true end
     if untilT < os.clock() then
@@ -2086,13 +2088,13 @@ local function skipExpired(obj)
     return false
 end
 
-local function rockPart(r)
+function Fn.rockPart(r)
     if r:IsA("BasePart") then return r end
     return r:FindFirstChildWhichIsA("BasePart", true)
 end
 
 -- จุดกึ่งกลางหิน: ใช้ pivot ของ model (เช่น "Medium Red Crystal") ถ้าเป็น part ใช้ Position
-local function rockCenterPos(r)
+function Fn.rockCenterPos(r)
     if not r then return nil end
     if r:IsA("Model") then
         local ok, piv = pcall(function() return r:GetPivot() end)
@@ -2100,18 +2102,18 @@ local function rockCenterPos(r)
     elseif r:IsA("BasePart") then
         return r.Position
     end
-    local rp = rockPart(r)
+    local rp = Fn.rockPart(r)
     return rp and rp.Position or nil
 end
 
 -- ===== แร่ในหิน / ore inside a rock =====
-local function cleanOreName(n)
+function Fn.cleanOreName(n)
     return (tostring(n):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
 -- คีย์ชื่อแร่: ไม่สนตัวพิมพ์และช่องว่าง ใช้จับคู่ wiki / Index / attribute ของหิน
-local function oreNameKey(n)
-    return (cleanOreName(n):lower():gsub("%s+", ""))
+function Fn.oreNameKey(n)
+    return (Fn.cleanOreName(n):lower():gsub("%s+", ""))
 end
 
 -- รายการ ore สำรองครบชุดจาก ReplicatedStorage.Data.Ore (ทุก Folder) + forgewiki.org/wiki/Ores
@@ -2143,17 +2145,17 @@ local WIKI_ORES = {
 local selectedOres = {}
 for _, n in ipairs(CFG.ores) do selectedOres[n] = true end
 
-local function isOreSelected(name)
+function Fn.isOreSelected(name)
     if next(selectedOres) == nil then return false end
     if selectedOres[name] then return true end
-    local k = oreNameKey(name)
+    local k = Fn.oreNameKey(name)
     for sel in pairs(selectedOres) do
-        if oreNameKey(sel) == k then return true end
+        if Fn.oreNameKey(sel) == k then return true end
     end
     return false
 end
-local function rockNameKey(n)
-    return cleanOreName(n):lower()
+function Fn.rockNameKey(n)
+    return Fn.cleanOreName(n):lower()
 end
 
 -- รายการหินสำรองจาก forgewiki.org/wiki + ReplicatedStorage.Assets.Rocks แยกตามเกาะ
@@ -2171,20 +2173,20 @@ local WIKI_ROCKS = {
 local selectedSkipRocks = {}
 for _, n in ipairs(CFG.skipRocks) do selectedSkipRocks[n] = true end
 local seenRockNames = {}
-local function isSkipRockName(name)
+function Fn.isSkipRockName(name)
     if selectedSkipRocks[name] then return true end
-    local k = rockNameKey(name)
+    local k = Fn.rockNameKey(name)
     for sel in pairs(selectedSkipRocks) do
-        if rockNameKey(sel) == k then return true end
+        if Fn.rockNameKey(sel) == k then return true end
     end
     return false
 end
-local function skipSummary()
+function Fn.skipSummary()
     local n, only = 0, nil
     for k in pairs(selectedSkipRocks) do n = n + 1; only = k end
-    if n == 0 then return L("skipNone") end
+    if n == 0 then return Fn.L("skipNone") end
     if n == 1 then return only end
-    return n .. " " .. L("kinds")
+    return n .. " " .. Fn.L("kinds")
 end
 local seenOres = {}
 local oreRarity = {}
@@ -2196,7 +2198,7 @@ local rarityOrderIndex = {
     common = 1, uncommon = 2, rare = 3, epic = 4, legendary = 5,
     mythic = 6, relic = 7, exotic = 8, exotix = 8, divine = 9,
 }
-local function rarityRankOf(r)
+function Fn.rarityRankOf(r)
     if type(r) ~= "string" then return 1000 end
     local low = r:lower():gsub("^%s+", ""):gsub("%s+$", "")
     return rarityOrderIndex[low] or 1000
@@ -2204,7 +2206,7 @@ end
 
 -- เรียน rarity ของแร่จาก ReplicatedStorage.Data.Ore (ModuleScript แต่ละตัว)
 local oreRarityLearned = false
-local function learnOreRarities(force)
+function Fn.learnOreRarities(force)
     if oreRarityLearned and not force then return end
     local function matchRarity(v)
         if type(v) ~= "string" then return nil end
@@ -2240,7 +2242,7 @@ local function learnOreRarities(force)
             local ok, mod = pcall(require, d)
             if ok and type(mod) == "table" then
                 local okScan, r = pcall(scanTable, mod, 0)
-                if okScan and r then oreRarity[cleanOreName(d.Name)] = r end
+                if okScan and r then oreRarity[Fn.cleanOreName(d.Name)] = r end
             end
         end
     end
@@ -2248,23 +2250,23 @@ local function learnOreRarities(force)
     oreRarityLearned = true
 end
 
-local function oreSummary()
+function Fn.oreSummary()
     local n, only = 0, nil
     for k in pairs(selectedOres) do n = n + 1; only = k end
-    if n == 0 then return L("oreAll") end
+    if n == 0 then return Fn.L("oreAll") end
     if n == 1 then return only end
-    return n .. " " .. L("kinds")
+    return n .. " " .. Fn.L("kinds")
 end
 
 local IGNORE_ORE_NAMES = { Ore = true, Name = true, Value = true, Type = true, Rarity = true, Amount = true, Count = true,
     Plastic = true, Attachment = true, TrailElectricityBlur = true } -- 3 ตัวหลังเป็นของตกแต่งในหิน ไม่ใช่แร่
 local IGNORE_ORE_ATTRS = { Type = true, Rarity = true }
 
-local function readRockOres(rock)
+function Fn.readRockOres(rock)
     local names, any = {}, false
     local function add(n)
         if type(n) == "string" then
-            local c = cleanOreName(n)
+            local c = Fn.cleanOreName(n)
             if c ~= "" and not IGNORE_ORE_NAMES[c] then
                 names[c] = true
                 any = true
@@ -2275,7 +2277,7 @@ local function readRockOres(rock)
 
     local function recordRarity(oreName, rarity)
         if type(oreName) == "string" and oreName ~= "" and type(rarity) == "string" and rarity ~= "" then
-            oreRarity[cleanOreName(oreName)] = rarity
+            oreRarity[Fn.cleanOreName(oreName)] = rarity
         end
     end
 
@@ -2378,7 +2380,7 @@ oreWatchConn = workspace.DescendantAdded:Connect(function(d)
     if d.Name == "Ore" then
         task.delay(0.05, function()
             if alive and d.Parent then
-                readRockOres(d.Parent)
+                Fn.readRockOres(d.Parent)
             end
         end)
     elseif (d:IsA("Model") or d:IsA("BasePart")) and inRocks and d.Name ~= "Ore" then
@@ -2388,28 +2390,28 @@ oreWatchConn = workspace.DescendantAdded:Connect(function(d)
     end
 end)
 
-local function oreDecision(rock)
-    local ores = readRockOres(rock)
+function Fn.oreDecision(rock)
+    local ores = Fn.readRockOres(rock)
     local list, text = {}, ""
     if ores then
         for n in pairs(ores) do
-            local c = cleanOreName(n)
+            local c = Fn.cleanOreName(n)
             table.insert(list, c)
         end
         table.sort(list)
         text = table.concat(list, ", ")
     end
     -- ลิสต์หิน = หินที่ต้องเช็คแร่ / ก้อนที่ไม่ได้ติ๊กขุดปกติ (ไม่ติ๊กเลย = เช็คแร่ทุกก้อน)
-    if next(selectedSkipRocks) ~= nil and not isSkipRockName(rock.Name) then return "keep", text end
+    if next(selectedSkipRocks) ~= nil and not Fn.isSkipRockName(rock.Name) then return "keep", text end
     if not ores then return "unknown", "" end
     if next(selectedOres) == nil then return "keep", text end
-    for _, n in ipairs(list) do if isOreSelected(n) then return "keep", text end end
+    for _, n in ipairs(list) do if Fn.isOreSelected(n) then return "keep", text end end
     print(("[ForgeMS][SkipRock] ore-skip rock=%s ores=%s"):format(tostring(rock.Name), text))
     return "skip", text
 end
 
 -- ===== จุดคริของหิน / the rock's critical spot =====
-local function readCritPos(rock)
+function Fn.readCritPos(rock)
     local obj = rock:FindFirstChild("RockCritical") or rock:FindFirstChild("RockCritical", true)
     if not obj then return nil end
     if obj:IsA("BasePart") then return obj.Position end
@@ -2426,7 +2428,7 @@ local function readCritPos(rock)
     return nil
 end
 
-local function critStandPoint(rock, cpos)
+function Fn.critStandPoint(rock, cpos)
     local center
     if rock:IsA("Model") then center = rock:GetPivot().Position
     elseif rock:IsA("BasePart") then center = rock.Position end
@@ -2441,11 +2443,11 @@ end
 -- อ่านรายชื่อจาก Grid ในหน้า Index (prefix = "Ores:" หรือ "Rocks:")
 -- เลือกเฉพาะ Grid ของเกาะที่อยู่ใน workspace.Rocks ตอนนี้ ถ้าเทียบชื่อไม่เจอสักอัน จะอ่านทุก Grid แทน
 -- (เดิมถ้าชื่อโซนไม่ตรงตารางด้านบน ลิสต์จะว่างเปล่า)
-local function loadWorldIndexItems(prefix, targetSet)
-    local list = indexListFolder()
+function Fn.loadWorldIndexItems(prefix, targetSet)
+    local list = Fn.indexListFolder()
     if not list then return end
     local function acceptName(raw)
-        local c = cleanOreName(raw)
+        local c = Fn.cleanOreName(raw)
         if c ~= "" and not IGNORE_ORE_NAMES[c] and not targetSet[c] then
             targetSet[c] = true
             listsDirty = true
@@ -2458,10 +2460,10 @@ local function loadWorldIndexItems(prefix, targetSet)
             for _, b in ipairs(g:GetDescendants()) do
                 Boot.checkpoint()
                 if b:IsA("TextButton") then
-                    local nm = cleanOreName(b.Name)
+                    local nm = Fn.cleanOreName(b.Name)
                     if nm == "" or nm == "Button" or nm == "TextButton" or nm == "Frame" or nm:match("^%d+$") then
                         local lbl = b:FindFirstChildWhichIsA("TextLabel", true)
-                        if lbl then nm = cleanOreName(lbl.Text) end
+                        if lbl then nm = Fn.cleanOreName(lbl.Text) end
                     end
                     acceptName(nm)
                 end
@@ -2474,14 +2476,14 @@ end
 -- เรียกซ้ำได้ (มี cooldown 15 วิ) ตอนเริ่มสคริปต์ / กดเริ่มขุด / เปิดหรือรีเฟรชลิสต์แร่และหิน
 -- ต้องมี firesignal หรือ getconnections ใน executor ถึงจะกดแท็บให้ได้ ถ้าไม่มีจะอ่านได้แค่ที่เกมโหลดไว้แล้ว
 local indexLoading, lastIndexLoad = false, -math.huge
-local function autoLoadIndex()
+function Fn.autoLoadIndex()
     if indexLoading or os.clock() - lastIndexLoad < 15 then return end
     indexLoading = true
     lastIndexLoad = os.clock()
     task.spawn(function()
         local list
         for _ = 1, 40 do -- รอเมนูสร้างเสร็จสูงสุด ~20 วิ
-            list = indexListFolder()
+            list = Fn.indexListFolder()
             if list or not alive then break end
             task.wait(0.5)
         end
@@ -2489,8 +2491,8 @@ local function autoLoadIndex()
             local function sync()
                 -- กัน loadWorldIndexItems error แล้ว indexLoading ค้าง true ตลอด (โหลด index ไม่ได้อีกเลย)
                 local okS, errS = pcall(function()
-                    loadWorldIndexItems("Ores:", seenOres)
-                    loadWorldIndexItems("Rocks:", seenRockNames)
+                    Fn.loadWorldIndexItems("Ores:", seenOres)
+                    Fn.loadWorldIndexItems("Rocks:", seenRockNames)
                 end)
                 if not okS then print("[ForgeMS][Index] sync error: " .. tostring(errS)) end
             end
@@ -2526,12 +2528,12 @@ local function autoLoadIndex()
         indexLoading = false
     end)
 end
-autoLoadIndex()
+Fn.autoLoadIndex()
 
-local function collectRockNames()
-    autoLoadIndex()
+function Fn.collectRockNames()
+    Fn.autoLoadIndex()
     local function add(n) if type(n) == "string" and n ~= "" then seenRockNames[n] = true end end
-    loadWorldIndexItems("Rocks:", seenRockNames)
+    Fn.loadWorldIndexItems("Rocks:", seenRockNames)
     for _, r in ipairs(rockCache) do add(r.Name) end
     local cometRoot = workspace:FindFirstChild("CometRocks")
     if cometRoot then
@@ -2549,7 +2551,7 @@ local function collectRockNames()
     end
 end
 
-local function scanRocks()
+function Fn.scanRocks()
     if os.clock() - lastScan < CFG.scanInterval then return end
     lastScan = os.clock()
     rockCache = {}
@@ -2568,7 +2570,7 @@ local function scanRocks()
     local rocksRoot = workspace:FindFirstChild("Rocks")
     if not rocksRoot then return end
     for _, area in ipairs(rocksRoot:GetChildren()) do
-        if areaAllowed(area.Name) then
+        if Fn.areaAllowed(area.Name) then
             for _, spawnLoc in ipairs(area:GetChildren()) do
                 for _, rock in ipairs(spawnLoc:GetChildren()) do
                     if rock:IsA("Model") or rock:IsA("BasePart") then
@@ -2581,10 +2583,10 @@ local function scanRocks()
 end
 
 local bootOresCollected = false
-local function collectOres()
+function Fn.collectOres()
     if Boot.loading and bootOresCollected then return end
-    autoLoadIndex()
-    learnOreRarities()
+    Fn.autoLoadIndex()
+    Fn.learnOreRarities()
     -- รายชื่อแร่ทั้งหมดจาก ReplicatedStorage.Shared.Data.Ore (สำรองถ้าอ่านหน้า Index ไม่ได้)
     local shared = RS:FindFirstChild("Shared")
     local dataFolder = (shared and shared:FindFirstChild("Data")) or RS:FindFirstChild("Data")
@@ -2596,7 +2598,7 @@ local function collectOres()
             end
         end
     end
-    loadWorldIndexItems("Ores:", seenOres)
+    Fn.loadWorldIndexItems("Ores:", seenOres)
     -- สแกนหินทุกโซน (ไม่กรองโซนที่เลือก) เพื่อเก็บชื่อแร่จากหินจริงให้ครบ
     local rocksRoot = workspace:FindFirstChild("Rocks")
     if rocksRoot then
@@ -2604,7 +2606,7 @@ local function collectOres()
             for _, spawnLoc in ipairs(area:GetChildren()) do
                 for _, rock in ipairs(spawnLoc:GetChildren()) do
                     if rock:IsA("Model") or rock:IsA("BasePart") then
-                        readRockOres(rock)
+                        Fn.readRockOres(rock)
                         Boot.checkpoint()
                     end
                 end
@@ -2612,40 +2614,40 @@ local function collectOres()
         end
     end
     lastScan = 0 -- บังคับสแกนใหม่ทันทีเมื่อเปิด/รีเฟรชรายการแร่
-    scanRocks()
-    for _, rock in ipairs(rockCache) do readRockOres(rock); Boot.checkpoint() end
+    Fn.scanRocks()
+    for _, rock in ipairs(rockCache) do Fn.readRockOres(rock); Boot.checkpoint() end
     bootOresCollected = true
 end
 
 -- จำรายการแร่ของหินสั้นๆ 1.5 วิ: findRock ถูกเรียกบ่อยและวนหินทุกก้อน
 local rockOresCache = setmetatable({}, { __mode = "k" })
-local function rockOresCached(r)
-    local now = wallNow()
+function Fn.rockOresCached(r)
+    local now = Fn.wallNow()
     local c = rockOresCache[r]
     if c and now - c.at < 1.5 then return c.data end
-    local data = readRockOres(r)
+    local data = Fn.readRockOres(r)
     rockOresCache[r] = { at = now, data = data }
     return data
 end
 
-local function findRock()
+function Fn.findRock()
     local root = hrp()
     if not root then return nil end
     local best, bestDist = nil, math.huge
     for _, r in ipairs(rockCache) do
         if not seenRockNames[r.Name] then seenRockNames[r.Name] = true; listsDirty = true end
-        if r:IsDescendantOf(workspace) and skipExpired(r) then
+        if r:IsDescendantOf(workspace) and Fn.skipExpired(r) then
             local hp = readRockHP and readRockHP(r)
             if hp ~= nil and hp <= 0 then
-                markSkip(r, 30)
+                Fn.markSkip(r, 30)
             else
-                local p = rockPart(r)
+                local p = Fn.rockPart(r)
                 if p then
                     local d = (p.Position - root.Position).Magnitude
                     -- หินที่แร่โผล่แล้วและมีแร่ที่เลือก ให้ไปก่อนก้อนอื่น ถึงจะอยู่ไกลกว่า
                     if next(selectedOres) ~= nil then
-                        for n in pairs(rockOresCached(r) or {}) do
-                            if isOreSelected(n) then d = d - 1000000; break end
+                        for n in pairs(Fn.rockOresCached(r) or {}) do
+                            if Fn.isOreSelected(n) then d = d - 1000000; break end
                         end
                     end
                     if d < bestDist then
@@ -2676,7 +2678,7 @@ local WIKI_MOBS = {
 
 -- ตัดเลขท้ายชื่อ (และช่องว่าง/_/- ที่ติดเลข) ให้ a1 a2 a3 a4 กลายเป็น "a" ตัวเดียว
 -- ถ้าตัดแล้วว่าง (ชื่อเป็นเลขล้วน) ใช้ชื่อเดิม
-local function mobBaseName(name)
+function Fn.mobBaseName(name)
     local base = name:gsub("[%s_%-]*%d+$", "")
     if base == "" then return name end
     return base
@@ -2686,14 +2688,14 @@ end
 -- เกมไม่ได้บอกว่ามอนอยู่โซนไหน เลยเช็คจากระยะถึงหินของโซนที่เลือก (CFG.mobZoneRange)
 local selectedMobAreas = {}
 local mobZonePts, mobZonePtsAt, mobZoneSig = {}, -math.huge, nil
-local function mobZoneSignature()
+function Fn.mobZoneSignature()
     local keys = {}
     for k in pairs(selectedMobAreas) do keys[#keys + 1] = k end
     table.sort(keys)
     return table.concat(keys, "|")
 end
-local function mobZonePoints()
-    local sig = mobZoneSignature()
+function Fn.mobZonePoints()
+    local sig = Fn.mobZoneSignature()
     -- แคช 10 วิ แต่เปลี่ยนโซนที่เลือกเมื่อไรให้สแกนใหม่ทันที (เดิมรอครบ 10 วิ)
     if sig == mobZoneSig and os.clock() - mobZonePtsAt < 10 then return mobZonePts end
     mobZoneSig = sig
@@ -2705,7 +2707,7 @@ local function mobZonePoints()
             if selectedMobAreas[area.Name] then
                 for _, spawnLoc in ipairs(area:GetChildren()) do
                     for _, rock in ipairs(spawnLoc:GetChildren()) do
-                        local p = rockPart(rock)
+                        local p = Fn.rockPart(rock)
                         if p then table.insert(mobZonePts, p.Position) end
                     end
                 end
@@ -2715,36 +2717,36 @@ local function mobZonePoints()
     return mobZonePts
 end
 
-local function inMobZone(part)
+function Fn.inMobZone(part)
     if next(selectedMobAreas) == nil then return true end -- ไม่เลือกโซน = ทุกโซน
     local pos = part.Position
-    for _, p in ipairs(mobZonePoints()) do
+    for _, p in ipairs(Fn.mobZonePoints()) do
         if (p - pos).Magnitude <= CFG.mobZoneRange then return true end
     end
     return false
 end
 
-local function mobZoneSummary()
+function Fn.mobZoneSummary()
     local n, only = 0, nil
     for k in pairs(selectedMobAreas) do n = n + 1; only = k end
-    if n == 0 then return L("zoneAll") end
+    if n == 0 then return Fn.L("zoneAll") end
     if n == 1 then return only end
-    return n .. " " .. L("zones")
+    return n .. " " .. Fn.L("zones")
 end
 
-local function mobAllowed(name)
+function Fn.mobAllowed(name)
     return next(selectedMobs) == nil or selectedMobs[name] == true
 end
 
-local function mobSummary()
+function Fn.mobSummary()
     local n, only = 0, nil
     for k in pairs(selectedMobs) do n = n + 1; only = k end
-    if n == 0 then return L("mobAll") end
+    if n == 0 then return Fn.L("mobAll") end
     if n == 1 then return only end
-    return n .. " " .. L("kinds")
+    return n .. " " .. Fn.L("kinds")
 end
 
-local function monsterPart(m)
+function Fn.monsterPart(m)
     if m:IsA("BasePart") then return m end
     local hrpPart = m:FindFirstChild("HumanoidRootPart")
     if hrpPart and hrpPart:IsA("BasePart") then return hrpPart end
@@ -2752,14 +2754,14 @@ local function monsterPart(m)
     return m:FindFirstChildWhichIsA("BasePart", true)
 end
 
-local function monsterAlive(m)
+function Fn.monsterAlive(m)
     if not m:IsDescendantOf(workspace) then return false end
     local hum = m:FindFirstChildOfClass("Humanoid")
     if hum and hum.Health <= 0 then return false end
-    return monsterPart(m) ~= nil
+    return Fn.monsterPart(m) ~= nil
 end
 
-local function playerNameSet()
+function Fn.playerNameSet()
     local s = {}
     for _, p in ipairs(Players:GetPlayers()) do s[p.Name] = true end
     return s
@@ -2770,17 +2772,17 @@ local function isMonster(m, playerNames)
         and m.Name ~= "DPS Dummy"
         and not (playerNames and playerNames[m.Name])
         and Players:GetPlayerFromCharacter(m) == nil
-        and monsterAlive(m)
+        and Fn.monsterAlive(m)
 end
 
-local function groupMonsters()
+function Fn.groupMonsters()
     local groups = {}
     local living = workspace:FindFirstChild("Living")
     if not living then return groups end
-    local playerNames = playerNameSet()
+    local playerNames = Fn.playerNameSet()
     for _, m in ipairs(living:GetChildren()) do
         if isMonster(m, playerNames) then
-            local key = mobBaseName(m.Name) -- a1 a2 a3 -> a
+            local key = Fn.mobBaseName(m.Name) -- a1 a2 a3 -> a
             local g = groups[key]
             if not g then g = {}; groups[key] = g end
             table.insert(g, m)
@@ -2790,22 +2792,22 @@ local function groupMonsters()
 end
 
 local mobCache, lastMobScan = {}, 0
-local function scanMonsters()
+function Fn.scanMonsters()
     if os.clock() - lastMobScan < CFG.monsterScanInterval then return end
     lastMobScan = os.clock()
-    mobCache = groupMonsters()
+    mobCache = Fn.groupMonsters()
 end
 
-local function findMonster()
+function Fn.findMonster()
     local root = hrp()
     if not root then return nil end
     local best, bestDist = nil, math.huge
     for name, list in pairs(mobCache) do
-        if mobAllowed(name) then
+        if Fn.mobAllowed(name) then
             for _, m in ipairs(list) do
-                if monsterAlive(m) and (skipped[m] or 0) < os.clock() then
-                    local part = monsterPart(m)
-                    if part and inMobZone(part) then
+                if Fn.monsterAlive(m) and (skipped[m] or 0) < os.clock() then
+                    local part = Fn.monsterPart(m)
+                    if part and Fn.inMobZone(part) then
                         local d = (part.Position - root.Position).Magnitude
                         if d < bestDist then best, bestDist = m, d end
                     end
@@ -2816,17 +2818,17 @@ local function findMonster()
     return best
 end
 
-local function findNearbyMonster()
+function Fn.findNearbyMonster()
     if not CFG.monsterInterrupt then return nil end
     local root = hrp()
     if not root then return nil end
     local living = workspace:FindFirstChild("Living")
     if not living then return nil end
-    local playerNames = playerNameSet()
+    local playerNames = Fn.playerNameSet()
     local best, bestDist = nil, CFG.monsterRange
     for _, m in ipairs(living:GetChildren()) do
         if isMonster(m, playerNames) and (skipped[m] or 0) < os.clock() then
-            local part = monsterPart(m)
+            local part = Fn.monsterPart(m)
             if part then
                 local d = (part.Position - root.Position).Magnitude
                 if d < bestDist then best, bestDist = m, d end
@@ -2930,7 +2932,7 @@ end)()
 -- กดสกิล Z / X ตอนตีมอน (ปุ่มใน PlayerGui.SkillKeybinds: SkillA = Z, SkillB = X)
 local skillNextAt = {}
 local invokeWithTimeout
-local function findSkillButton(key, skillName)
+function Fn.findSkillButton(key, skillName)
     local pg = lp:FindFirstChildOfClass("PlayerGui")
     if not pg then return nil end
     -- path จริงของเกม: PlayerGui.Main.Screen.SkillKeybinds.SkillA / SkillB (TextButton)
@@ -2966,12 +2968,12 @@ local function findSkillButton(key, skillName)
     return nil
 end
 
-local function clickSkillButton(btn)
+function Fn.clickSkillButton(btn)
     if Addons.gameUi.guiSignalClick(btn) then return true end
     return Addons.gameUi.guiClick(btn)
 end
 
-local function sendSkillKey(key)
+function Fn.sendSkillKey(key)
     local keyCode = Enum.KeyCode[key]
     if not keyCode then return false end
     local okV, VIM = pcall(function() return game:GetService("VirtualInputManager") end)
@@ -2996,28 +2998,28 @@ local function sendSkillKey(key)
     return false
 end
 
-local function skillUse(key, skillName, cd)
+function Fn.skillUse(key, skillName, cd)
     cd = cd or 6
     local now = os.clock()
     if now < (skillNextAt[key] or 0) then return false end
     skillNextAt[key] = now + cd
-    local sent = clickSkillButton(findSkillButton(key, skillName))
-    if not sent then sent = sendSkillKey(key) end
+    local sent = Fn.clickSkillButton(Fn.findSkillButton(key, skillName))
+    if not sent then sent = Fn.sendSkillKey(key) end
     if not sent then skillNextAt[key] = 0 end
     return sent
 end
 
 local combatAttack
-local function attackMonster(m)
-    setStatus(L("attacking") .. m.Name)
-    local _, timedOut = combatAttack(function() return monsterPart(m) end, {
-        isAlive = function() return monsterAlive(m) end,
+function Fn.attackMonster(m)
+    setStatus(Fn.L("attacking") .. m.Name)
+    local _, timedOut = combatAttack(function() return Fn.monsterPart(m) end, {
+        isAlive = function() return Fn.monsterAlive(m) end,
         shouldContinue = function() return CFG.mining end,
-        pause = addonBusy,
+        pause = Fn.addonBusy,
         keepHover = true,
         timeout = CFG.monsterTimeout,
     })
-    if timedOut and monsterAlive(m) then skipped[m] = os.clock() + 30 end
+    if timedOut and Fn.monsterAlive(m) then skipped[m] = os.clock() + 30 end
 end
 
 -- ตีเป้าหมายด้วยวิธีเดียวกับ Auto Farm (ใช้กับ addon เช่น Frostbound):
@@ -3032,7 +3034,7 @@ combatAttack = function(partFn, opts)
     local useSkills = opts.skills ~= false
     local p0 = partFn()
     if not p0 then return false end
-    startHover()
+    Fn.startHover()
     if not hoverCF then return false end
     combatActive = opts.pause == nil
     local faceDir
@@ -3056,8 +3058,8 @@ combatAttack = function(partFn, opts)
         if not hoverCF or not isAlive() then return nil end
         local part = partFn()
         if not part then return nil end
-        local goal = attackStandPoint(part.Position, hoverCF.Position)
-        return goal, faceFar, attackPitchDeg()
+        local goal = Fn.attackStandPoint(part.Position, hoverCF.Position)
+        return goal, faceFar, Fn.attackPitchDeg()
     end
     attackFaceUntil = os.clock() + 0.5
     local hitting = true
@@ -3067,11 +3069,11 @@ combatAttack = function(partFn, opts)
                 if opts.pause and opts.pause() then
                     RunService.Heartbeat:Wait()
                 else
-                    local remote = getRemote("ToolService", "ToolActivated")
+                    local remote = Fn.getRemote("ToolService", "ToolActivated")
                     if remote then invokeWithTimeout(remote, CFG.hitTimeout, toolArg) end
                     if useSkills then
-                        skillUse("Z", "SkillA")
-                        skillUse("X", "SkillB")
+                        Fn.skillUse("Z", "SkillA")
+                        Fn.skillUse("X", "SkillB")
                     end
                     task.wait(CFG.hitDelay)
                 end
@@ -3084,7 +3086,7 @@ combatAttack = function(partFn, opts)
         while alive and shouldContinue() and hoverCF and isAlive() and os.clock() - t0 < timeout do
             if opts.pause and opts.pause() then t0 = os.clock() end
             attackFaceUntil = os.clock() + 0.5
-            markProgress()
+            Fn.markProgress()
             RunService.Heartbeat:Wait()
         end
     end)
@@ -3093,7 +3095,7 @@ combatAttack = function(partFn, opts)
     combatActive = false
     critFn = nil
     attackFaceUntil = 0
-    if not opts.keepHover then releaseHover() end
+    if not opts.keepHover then Fn.releaseHover() end
     return not isAlive(), timedOut
 end
 
@@ -3127,9 +3129,9 @@ invokeWithTimeout = function(remote, timeout, ...)
 end
 
 local doHitBackoffUntil = 0
-local function doHit()
+function Fn.doHit()
     if os.clock() < doHitBackoffUntil then return end -- หลัง remote error/timeout พัก 1 วิ ไม่สแปมยิงต่อ
-    local remote = getRemote("ToolService", "ToolActivated")
+    local remote = Fn.getRemote("ToolService", "ToolActivated")
     if not remote then return end
     local ok = invokeWithTimeout(remote, CFG.hitTimeout, CFG.mineArg)
     if not ok then doHitBackoffUntil = os.clock() + 1 end
@@ -3150,26 +3152,26 @@ function readRockHP(rock)
 end
 
 local MINE_REACH = 12 -- ระยะห่างสูงสุดจากจุดยืนตี (studs): เกินกว่านี้ถือว่าหลุดระยะ ต้องเข้าใกล้ใหม่ก่อนยิง
-local function mineRock(rock, tool)
-    setStatus(L("mining") .. rock.Name)
+function Fn.mineRock(rock, tool)
+    setStatus(Fn.L("mining") .. rock.Name)
     abortRock = false
-    markProgress()
+    Fn.markProgress()
 
     local hp0 = readRockHP(rock)
     if hp0 and hp0 <= 0 then
-        markSkip(rock, 30)
+        Fn.markSkip(rock, 30)
         return true
     end
     if hp0 and CFG.skipHPAbove > 0 and hp0 > CFG.skipHPAbove then
-        markSkip(rock, 60)
+        Fn.markSkip(rock, 60)
         return false
     end
 
     local function skipForSeconds(sec, reason, txt)
         print(("[ForgeMS][SkipRock] skip-for %ds rock=%s reason=%s ores=%s"):format(sec, tostring(rock.Name), reason, tostring(txt or "")))
-        markSkip(rock, sec)
+        Fn.markSkip(rock, sec)
     end
-    local decision: string, oreText = oreDecision(rock)
+    local decision: string, oreText = Fn.oreDecision(rock)
     if decision == "skip" then
         skipForSeconds(CFG.oreSkipSeconds, "decision", oreText)
         return false
@@ -3184,9 +3186,9 @@ local function mineRock(rock, tool)
     local arriveDeadline = os.clock() + 30
     -- จุดกึ่งกลางหิน (model เช่น "Medium Red Crystal") + จุดยืนตามด้าน top/side/bottom + offset studs XYZ
     local function rockGoal()
-        local c = rockCenterPos(rock)
+        local c = Fn.rockCenterPos(rock)
         if not c then return nil, nil end
-        return attackStandPoint(c, hoverCF and hoverCF.Position), c
+        return Fn.attackStandPoint(c, hoverCF and hoverCF.Position), c
     end
     -- หันทั้งตัวไปที่จุดกึ่งกลางหิน (aim) พร้อม tween ไปจุดยืน/จุดตี
     local function rockAimFn()
@@ -3197,20 +3199,20 @@ local function mineRock(rock, tool)
         end
     end
     local function moveToRock()
-        local rp = rockPart(rock)
+        local rp = Fn.rockPart(rock)
         if not rp then return false end
         local goal = rockGoal()
-        return moveTo(rp, goal)
+        return Fn.moveTo(rp, goal)
     end
     local function enableCrit()
         useCrit, arrived = true, false
-        startHover()
+        Fn.startHover()
         -- เวลารอบินไปถึงจุดยืน คิดจากระยะจริง / ความเร็วบิน
         local _, goal0 = rockGoal()
-        arriveDeadline = os.clock() + (goal0 and tweenTimeout(hoverCF and hoverCF.Position, goal0, 10) or 10)
+        arriveDeadline = os.clock() + (goal0 and Fn.tweenTimeout(hoverCF and hoverCF.Position, goal0, 10) or 10)
         critFn = rockAimFn()
     end
-    if CFG.hitCrit and readCritPos(rock) then
+    if CFG.hitCrit and Fn.readCritPos(rock) then
         enableCrit()
     else
         if not moveToRock() then
@@ -3231,7 +3233,7 @@ local function mineRock(rock, tool)
     while alive and CFG.mining and rock:IsDescendantOf(workspace) and not abortRock
         and ((useCrit and not arrived) or os.clock() - t0 < CFG.rockTimeout) do
 
-        if addonBusy() then
+        if Fn.addonBusy() then
             if useCrit then arrived = false end -- addon อาจพาตัวไปที่อื่น ต้องบินกลับจุดคริใหม่
             t0, lastDrop = os.clock(), os.clock()
             RunService.Heartbeat:Wait()
@@ -3245,7 +3247,7 @@ local function mineRock(rock, tool)
                 RunService.Heartbeat:Wait() -- ตัวละครยังโหลดไม่เสร็จ
                 continue
             end
-            if CFG.hitCrit and readCritPos(rock) then
+            if CFG.hitCrit and Fn.readCritPos(rock) then
                 enableCrit()
             else
                 useCrit, critFn = false, nil
@@ -3265,17 +3267,17 @@ local function mineRock(rock, tool)
         if os.clock() - lastToolCheck >= 1 and os.clock() >= Addons.toolSwapUntil then
             lastToolCheck = os.clock()
             local hum = getHumanoid()
-            if hum and hum.Health > 0 and not heldToolMatches(true) then equipPickaxeTool() end
+            if hum and hum.Health > 0 and not Fn.heldToolMatches(true) then Fn.equipPickaxeTool() end
         end
 
         if os.clock() - lastMobCheck >= 0.5 then
             lastMobCheck = os.clock()
-            local mob = findNearbyMonster()
+            local mob = Fn.findNearbyMonster()
             if mob then
-                if equipWeaponTool() then
+                if Fn.equipWeaponTool() then
                     critFn = nil
-                    attackMonster(mob)
-                    equipPickaxeTool()
+                    Fn.attackMonster(mob)
+                    Fn.equipPickaxeTool()
                     if rock:IsDescendantOf(workspace) then
                         if useCrit then
                             enableCrit()
@@ -3291,7 +3293,7 @@ local function mineRock(rock, tool)
             end
         end
 
-        if CFG.hitCrit and not useCrit and readCritPos(rock) then enableCrit() end
+        if CFG.hitCrit and not useCrit and Fn.readCritPos(rock) then enableCrit() end
 
         local ready = true
         if useCrit and not arrived then
@@ -3326,7 +3328,7 @@ local function mineRock(rock, tool)
                         continue
                     end
                 else
-                    local rp = rockPart(rock)
+                    local rp = Fn.rockPart(rock)
                     local g = rockGoal()
                     if rp and g and (hoverCF.Position - g).Magnitude > MINE_REACH then
                         if not moveToRock() then
@@ -3342,7 +3344,7 @@ local function mineRock(rock, tool)
             end
 
             if decision == "unknown" then
-                decision, oreText = oreDecision(rock)
+                decision, oreText = Fn.oreDecision(rock)
                 if (decision :: string) == "skip" then
                     skipForSeconds(CFG.oreSkipSeconds, "recheck", oreText)
                     skipFor = CFG.oreSkipSeconds
@@ -3358,28 +3360,28 @@ local function mineRock(rock, tool)
             elseif bestHP ~= nil then
                 hpNilCount = hpNilCount + 1
             end
-            local rockGone = not rock:IsDescendantOf(workspace) or rockPart(rock) == nil
+            local rockGone = not rock:IsDescendantOf(workspace) or Fn.rockPart(rock) == nil
             if (hp and hp <= 0) or (hp == nil and bestHP ~= nil and (rockGone or hpNilCount >= 5)) then
                 finished = true
                 break
             end
-            local line = L("mining") .. rock.Name
+            local line = Fn.L("mining") .. rock.Name
             if oreText ~= "" then line = line .. " | " .. oreText end
             if useCrit then line = line .. " | crit" end
             if hp then
                 line = line .. " | HP " .. tostring(hp)
                 if bestHP == nil or hp < bestHP then
                     bestHP, lastDrop = hp, os.clock()
-                    markProgress() -- เลือดหินลด = ตีโดน
+                    Fn.markProgress() -- เลือดหินลด = ตีโดน
                 elseif os.clock() - lastDrop > CFG.stuckSeconds then
                     break
                 end
             else
-                markProgress() -- อ่านเลือดไม่ได้ ตัดสินไม่ได้ว่าติดไหม ให้ rockTimeout คุมเวลาแทน
+                Fn.markProgress() -- อ่านเลือดไม่ได้ ตัดสินไม่ได้ว่าติดไหม ให้ rockTimeout คุมเวลาแทน
             end
             setStatus(line)
 
-            doHit()
+            Fn.doHit()
             task.wait(CFG.hitDelay)
         end
     end
@@ -3388,7 +3390,7 @@ local function mineRock(rock, tool)
     print(("[ForgeMS][Timing] rock=%s wait=%.1fs hp=%s"):format(rock.Name, os.clock() - lastDrop, tostring(readRockHP(rock))))
 
     if finished then
-        markSkip(rock, 30)
+        Fn.markSkip(rock, 30)
         return true
     end
 
@@ -3405,7 +3407,7 @@ local lastSellOres = 0
 local lastSellInfo = { state = "never", items = 0, reasonKey = nil, at = 0 }
 
 
-local function stashSellPick()
+function Fn.stashSellPick()
     local pg = lp:FindFirstChildOfClass("PlayerGui")
     local stash = pg and pg:FindFirstChild("Menu")
     stash = stash and stash:FindFirstChild("Frame")
@@ -3422,7 +3424,7 @@ end
 local sellUi = (function()
 for _, r in ipairs(SELL_RARITIES) do seenSellRarities[r] = true end
 
-local function isRaritySelected(name)
+function Fn.isRaritySelected(name)
     local low = tostring(name):lower()
     for k, v in pairs(selectedSellRarities) do
         if v and k:lower() == low then return true end
@@ -3430,7 +3432,7 @@ local function isRaritySelected(name)
     return false
 end
 
-local function sellUiFrame()
+function Fn.sellUiFrame()
     local pg = lp:FindFirstChildOfClass("PlayerGui")
     if not pg then return nil end
     local sellGui = pg:FindFirstChild("Sell")
@@ -3451,7 +3453,7 @@ local findClickableButton = Addons.gameUi.findClickableButton
 
 local guiSignalClick = Addons.gameUi.guiSignalClick
 
-local function findVisibleNamed(root, name, wantButton)
+function Fn.findVisibleNamed(root, name, wantButton)
     if not root then return nil end
     for _, d in ipairs(root:GetDescendants()) do
         if d.Name == name and (not wantButton or d:IsA("GuiButton")) and guiShown(d) then
@@ -3463,7 +3465,7 @@ end
 
 local guiClick = Addons.gameUi.guiClick
 
-local function widgetSelectedState(w)
+function Fn.widgetSelectedState(w)
     if not w then return nil end
     -- วนดูครบก่อน: เจอ true ตัวไหนถือว่าเลือกอยู่ (ไม่ให้ Attribute false ตัวแรกบัง true)
     -- ไม่นับ Enabled เพราะแปลว่ากดได้ไหม ไม่ได้แปลว่าเลือกอยู่
@@ -3490,7 +3492,7 @@ local function widgetSelectedState(w)
     return nil
 end
 
-local function chipRarity(chip)
+function Fn.chipRarity(chip)
     local texts = {}
     if chip:IsA("TextLabel") or chip:IsA("TextButton") then table.insert(texts, chip.Text) end
     for _, d in ipairs(chip:GetDescendants()) do
@@ -3509,7 +3511,7 @@ local function chipRarity(chip)
     return nil
 end
 
-local function sellButtonText(d)
+function Fn.sellButtonText(d)
     local hay = string.lower(d.Name)
     if d:IsA("TextButton") then hay = hay .. " " .. string.lower(tostring(d.Text)) end
     for _, c in ipairs(d:GetDescendants()) do
@@ -3521,14 +3523,14 @@ local function sellButtonText(d)
 end
 
 -- เปิดเมนูเกม/แท็บ Stash ก่อนคลิก SellPick (ไม่บังคับเปิด ScreenGui เอง)
-local function tryOpenStash(pg, keywords)
-    local d0 = stashSellPick()
+function Fn.tryOpenStash(pg, keywords)
+    local d0 = Fn.stashSellPick()
     if d0 and guiShown(d0) then return true end
     local ownGui = pg:FindFirstChild("ForgeMineSellUI")
     local tried = 0
     for _, d in ipairs(pg:GetDescendants()) do
         if d:IsA("GuiButton") and guiShown(d) and not (ownGui and d:IsDescendantOf(ownGui)) then
-            local hay = sellButtonText(d)
+            local hay = Fn.sellButtonText(d)
             local match = false
             for _, kw in ipairs(keywords) do
                 if hay:find(kw, 1, true) then match = true; break end
@@ -3538,32 +3540,32 @@ local function tryOpenStash(pg, keywords)
                 guiSignalClick(d)
                 for _ = 1, 6 do
                     task.wait(0.1)
-                    local p = stashSellPick()
+                    local p = Fn.stashSellPick()
                     if p and guiShown(p) then return true end
                 end
                 if d.Parent and guiShown(d) then guiClick(d) end
                 for _ = 1, 6 do
                     task.wait(0.1)
-                    local p = stashSellPick()
+                    local p = Fn.stashSellPick()
                     if p and guiShown(p) then return true end
                 end
             end
         end
     end
-    local p = stashSellPick()
+    local p = Fn.stashSellPick()
     print(("[ForgeMS][SellUI] stash open [%s]: tried=%d pick=%s shown=%s"):format(
         table.concat(keywords, ","), tried, p and p:GetFullName() or "nil", tostring(p and guiShown(p))))
     return false
 end
 
-local function openSellUi()
-    local frame = sellUiFrame()
+function Fn.openSellUi()
+    local frame = Fn.sellUiFrame()
     if guiShown(frame) then return frame end
     local pg = lp:FindFirstChildOfClass("PlayerGui")
     if not pg then return nil end
 
     local function tryClickSellPick()
-        local pick = stashSellPick()
+        local pick = Fn.stashSellPick()
         if not pick then
             for _, d in ipairs(pg:GetDescendants()) do
                 if d.Name == "SellPick" then pick = d; break end
@@ -3603,7 +3605,7 @@ local function openSellUi()
                 end
                 for _ = 1, 6 do
                     task.wait(0.1)
-                    frame = sellUiFrame()
+                    frame = Fn.sellUiFrame()
                     if guiShown(frame) then
                         print(("[ForgeMS][SellUI] opened after cand#%d signalOnly=%s"):format(i, tostring(signalOnly)))
                         return true, pick
@@ -3615,31 +3617,31 @@ local function openSellUi()
         return false, pick
     end
 
-    local pick = stashSellPick()
+    local pick = Fn.stashSellPick()
     print(("[ForgeMS][SellUI] open try: pick=%s shown=%s"):format(
         pick and pick:GetFullName() or "nil", tostring(pick and guiShown(pick))))
     -- ถ้าเมนูเกม/Stash ถูกซ่อนอยู่ ให้เปิดเมนูแล้วคลิกแท็บ Stash ก่อน
     if not pick or not guiShown(pick) then
-        if tryOpenStash(pg, { "menu", "เมนู" }) then
+        if Fn.tryOpenStash(pg, { "menu", "เมนู" }) then
             print("[ForgeMS][SellUI] game menu opened")
         end
-        if tryOpenStash(pg, { "stash", "กระเป๋า", "inventory" }) then
+        if Fn.tryOpenStash(pg, { "stash", "กระเป๋า", "inventory" }) then
             print("[ForgeMS][SellUI] stash tab opened")
         end
     end
     local ok, info = tryClickSellPick()
     if ok then return frame end
     -- รอบ 2: ถ้ายังไม่เปิด ให้เปิดเมนู/Stash อีกครั้งแล้วคลิก SellPick ซ้ำ
-    tryOpenStash(pg, { "menu", "เมนู" })
-    tryOpenStash(pg, { "stash", "กระเป๋า", "inventory" })
+    Fn.tryOpenStash(pg, { "menu", "เมนู" })
+    Fn.tryOpenStash(pg, { "stash", "กระเป๋า", "inventory" })
     local ok2 = tryClickSellPick()
     if ok2 then return frame end
     print("[ForgeMS][SellUI] sell UI did not open | info=" .. tostring(info))
     return nil
 end
 
-local function selectSellRarityChips(frame)
-    local row = findVisibleNamed(frame, "ChipRow", false) or frame:FindFirstChild("ChipRow", true)
+function Fn.selectSellRarityChips(frame)
+    local row = Fn.findVisibleNamed(frame, "ChipRow", false) or frame:FindFirstChild("ChipRow", true)
     if not row then
         print("[ForgeMS][SellUI] ChipRow not found")
         return false
@@ -3648,7 +3650,7 @@ local function selectSellRarityChips(frame)
     print("[ForgeMS][SellUI] ChipRow children=" .. tostring(#row:GetChildren()))
     for _, chip in ipairs(row:GetChildren()) do
         if chip:IsA("GuiObject") then
-            local rarity = chipRarity(chip)
+            local rarity = Fn.chipRarity(chip)
             -- รวมข้อความใน chip ไว้ลง log วินิจฉัย
             local labelParts = {}
             if chip:IsA("TextLabel") or chip:IsA("TextButton") then
@@ -3663,22 +3665,22 @@ local function selectSellRarityChips(frame)
             local labelText = table.concat(labelParts, "/")
             if rarity then
                 found = found + 1
-                local want = isRaritySelected(rarity)
-                local state = widgetSelectedState(chip)
+                local want = Fn.isRaritySelected(rarity)
+                local state = Fn.widgetSelectedState(chip)
                 local btn = findClickableButton(chip)
-                if state == nil and btn and btn ~= chip then state = widgetSelectedState(btn) end
+                if state == nil and btn and btn ~= chip then state = Fn.widgetSelectedState(btn) end
                 print(("[ForgeMS][SellUI] chip name=%s label=%s rarity=%s state=%s want=%s"):format(
                     tostring(chip.Name), labelText, tostring(rarity), tostring(state), tostring(want)))
                 if want and state ~= true then
                     guiClick(chip, false)
                     task.wait(0.15)
                     print(("[ForgeMS][SellUI] chip clicked name=%s -> stateNow=%s"):format(
-                        tostring(chip.Name), tostring(widgetSelectedState(chip))))
+                        tostring(chip.Name), tostring(Fn.widgetSelectedState(chip))))
                 elseif not want and state == true then
                     guiClick(chip, false)
                     task.wait(0.15)
                     print(("[ForgeMS][SellUI] chip clicked name=%s -> stateNow=%s"):format(
-                        tostring(chip.Name), tostring(widgetSelectedState(chip))))
+                        tostring(chip.Name), tostring(Fn.widgetSelectedState(chip))))
                 end
             else
                 print(("[ForgeMS][SellUI] chip skip name=%s label=%s (no rarity match)"):format(
@@ -3689,7 +3691,7 @@ local function selectSellRarityChips(frame)
     if found == 0 then
         -- ไม่เจอปุ่ม rarity ใน ChipRow: ถ้ามี rarity ที่ตั้งเก็บไว้ ข้ามการขายกันขายผิด
         for _, r in ipairs(SELL_RARITIES) do
-            if not isRaritySelected(r) then
+            if not Fn.isRaritySelected(r) then
                 print("[ForgeMS][SellUI] rarity chips not found in ChipRow; keep-rarity set, skip sell")
                 return false
             end
@@ -3699,7 +3701,7 @@ local function selectSellRarityChips(frame)
     return true
 end
 
-local function clickSellTab(frame, tabName)
+function Fn.clickSellTab(frame, tabName)
     local tabBar = frame and frame:FindFirstChild("TabBar", true)
     local tabs = tabBar and tabBar:FindFirstChild("Tabs", true)
     if not tabs then return false end
@@ -3716,11 +3718,11 @@ local function clickSellTab(frame, tabName)
     return true
 end
 
-local function closeSellUi(frame)
-    local cur = sellUiFrame() or frame
+function Fn.closeSellUi(frame)
+    local cur = Fn.sellUiFrame() or frame
     if not (cur and guiShown(cur)) then return end
     for _, name in ipairs({ "Close", "CloseButton", "Exit", "X" }) do
-        local c = findVisibleNamed(cur, name, true) or cur:FindFirstChild(name, true)
+        local c = Fn.findVisibleNamed(cur, name, true) or cur:FindFirstChild(name, true)
         if c and c:IsA("GuiButton") and guiShown(c) then
             guiClick(c)
             task.wait(0.15)
@@ -3729,26 +3731,26 @@ local function closeSellUi(frame)
     end
 end
 
-local function sellOneCategory(tabName)
-    local frame = openSellUi()
+function Fn.sellOneCategory(tabName)
+    local frame = Fn.openSellUi()
     if not frame then return false end
     if tabName then
-        local okTab = clickSellTab(frame, tabName)
+        local okTab = Fn.clickSellTab(frame, tabName)
         if not okTab and tabName ~= "Ore" then
             print("[ForgeMS][SellUI] tab not found: " .. tostring(tabName))
-            closeSellUi(frame)
+            Fn.closeSellUi(frame)
             return false
         end
-        frame = sellUiFrame() or frame
+        frame = Fn.sellUiFrame() or frame
     end
-    if not selectSellRarityChips(frame) then
-        closeSellUi(frame)
+    if not Fn.selectSellRarityChips(frame) then
+        Fn.closeSellUi(frame)
         return false
     end
-    local accept = findVisibleNamed(frame, "Accept", true) or frame:FindFirstChild("Accept", true)
+    local accept = Fn.findVisibleNamed(frame, "Accept", true) or frame:FindFirstChild("Accept", true)
     if not (accept and accept:IsA("GuiButton")) then
         print("[ForgeMS][SellUI] Accept button not found")
-        closeSellUi(frame)
+        Fn.closeSellUi(frame)
         return false
     end
     guiClick(accept)
@@ -3756,9 +3758,9 @@ local function sellOneCategory(tabName)
     for _ = 1, 12 do
         task.wait(0.15)
         -- เกมอาจสร้าง frame ใหม่หลังกด Accept: อ่าน frame ล่าสุดแทนตัวเก่า
-        local cur = sellUiFrame() or frame
-        local yesNo = findVisibleNamed(cur, "YesNo", false) or cur:FindFirstChild("YesNo", true)
-        yes = findVisibleNamed(yesNo, "Yes", true)
+        local cur = Fn.sellUiFrame() or frame
+        local yesNo = Fn.findVisibleNamed(cur, "YesNo", false) or cur:FindFirstChild("YesNo", true)
+        yes = Fn.findVisibleNamed(yesNo, "Yes", true)
         if not yes then
             local buttons = yesNo and yesNo:FindFirstChild("Buttons", true)
             yes = buttons and buttons:FindFirstChild("Yes", true) or (yesNo and yesNo:FindFirstChild("Yes", true))
@@ -3768,7 +3770,7 @@ local function sellOneCategory(tabName)
     end
     if not yes then
         print("[ForgeMS][SellUI] Yes button not found for " .. tostring(tabName or "Ore"))
-        closeSellUi(frame)
+        Fn.closeSellUi(frame)
         return false
     end
     guiClick(yes)
@@ -3778,21 +3780,21 @@ local function sellOneCategory(tabName)
         task.wait(0.15)
         if not guiShown(frame) then closed = true; break end
     end
-    if not closed and guiShown(frame) then closeSellUi(frame) end
+    if not closed and guiShown(frame) then Fn.closeSellUi(frame) end
     return true
 end
 
-local function uiSellOres(categories)
+function Fn.uiSellOres(categories)
     local results = {}
     if type(categories) ~= "table" then categories = { "Ore" } end
     for _, cat in ipairs(categories) do
-        local ok = sellOneCategory(cat)
+        local ok = Fn.sellOneCategory(cat)
         results[cat] = ok
         task.wait(0.15)
     end
     return results
 end
-return { sell = uiSellOres }
+return { sell = Fn.uiSellOres }
 end)()
 
 ------------------------------------------------------------
@@ -3967,7 +3969,7 @@ end)()
 ------------------------------------------------------------
 local stash = (function()
     local function frame()
-        local pick = stashSellPick()
+        local pick = Fn.stashSellPick()
         local node = pick and pick.Parent
         if node and node.Name == "Stash" and node:FindFirstChild("Background") then return node end
         local pg = lp:FindFirstChildOfClass("PlayerGui")
@@ -4133,7 +4135,7 @@ local stash = (function()
         -- สแกน ItemName ทุกตัวใน Stash (ไม่ผูกกับชื่อ container) ใช้ parent เป็น "holder" ของการ์ด
         for _, d in ipairs(st:GetDescendants()) do
             if d.Name == "ItemName" and (d:IsA("TextLabel") or d:IsA("TextButton")) then
-                local name = cleanOreName(d.Text)
+                local name = Fn.cleanOreName(d.Text)
                 if name ~= "" then
                     nodes = nodes + 1
                     local holder = d.Parent
@@ -4170,9 +4172,9 @@ local stash = (function()
     return { frame = frame, counts = counts, read = read, summary = summary, debug = function() return lastDebug end }
 end)()
 
-local function collectSellItems()
+function Fn.collectSellItems()
     sellItemCache = {}
-    learnOreRarities()
+    Fn.learnOreRarities()
     for _, r in pairs(oreRarity) do seenSellRarities[r] = true end
     -- 1) อ่านจากกระเป๋า Stash ก่อน (การ์ด ItemName/Quantity/Favorite ใช้ได้แม้เมนูเกมปิด)
     for _, it in ipairs(stash.read()) do
@@ -4182,7 +4184,7 @@ local function collectSellItems()
             table.insert(sellItemCache, { name = it.name, rarity = rarity, fav = it.fav, count = math.max(1, it.count), counted = true, guid = it.guid })
         end
     end
-    local pick = stashSellPick()
+    local pick = Fn.stashSellPick()
     if not pick or #sellItemCache > 0 then return sellItemCache end
     local function isFav(o)
         local cur = o
@@ -4227,7 +4229,7 @@ local function collectSellItems()
         if o:IsA("GuiButton") then
             local attrs = o:GetAttributes()
             local oreName = attrs.Name or attrs.OreName or attrs.Ore or o.Name
-            local name = oreName and cleanOreName(oreName)
+            local name = oreName and Fn.cleanOreName(oreName)
             if name and name ~= "" and oreRarity[name] then
                 local rarity = oreRarity[name]
                 seenSellRarities[rarity] = true
@@ -4244,17 +4246,17 @@ local function collectSellItems()
     return sellItemCache
 end
 
-local function raritySummary()
+function Fn.raritySummary()
     local n, only = 0, nil
     for k in pairs(selectedSellRarities) do n = n + 1; only = k end
-    if n == 0 then return L("rarityNone") end
+    if n == 0 then return Fn.L("rarityNone") end
     if n == 1 then return only end
-    return n .. " " .. L("kinds")
+    return n .. " " .. Fn.L("kinds")
 end
 
 local LOG_FILE = "ForgeMineSell_log.txt"
 -- เขียนเหตุการณ์ (ขาย/forge ฯลฯ) ลงไฟล์เพิ่มจาก print เพื่อตรวจสอบภายหลัง
-local function logToFile(msg)
+function Fn.logToFile(msg)
     if not (writefile or appendfile) then return end
     pcall(function()
         local line = tostring(os.date and os.date("%Y-%m-%d %H:%M:%S") or os.clock()) .. " " .. tostring(msg) .. "\n"
@@ -4270,7 +4272,7 @@ local function logToFile(msg)
     end)
 end
 
-local function trySellOres(force)
+function Fn.trySellOres(force)
     if sellRunning or sellBusy then
         if force then print("[ForgeMS][SellManual] sell already running") end
         return
@@ -4280,23 +4282,23 @@ local function trySellOres(force)
     if next(selectedSellRarities) == nil then
         if force then
             print("[ForgeMS][SellManual] no rarities selected in 'Rarities to sell'")
-            setStatus(L("rarityNone"))
+            setStatus(Fn.L("rarityNone"))
         end
         return
     end
-    if not force and (wallNow() - lastSellOres < CFG.sellInterval) then return end
+    if not force and (Fn.wallNow() - lastSellOres < CFG.sellInterval) then return end
     -- ห้ามขายซ้อนกับ AutoComet / AutoBoss / AutoPotion (รวมถึงตัว sell เอง)
-    if addonBusy() then
+    if Fn.addonBusy() then
         if force then print("[ForgeMS][SellManual] addon busy, try again later") end
         return
     end
     sellBusy = true
-    lastSellOres = wallNow()
+    lastSellOres = Fn.wallNow()
     lastSellInfo.state = "selling"
     lastSellInfo.at = lastSellOres
-    logToFile("Sell: start (force=" .. tostring(force) .. ")")
+    Fn.logToFile("Sell: start (force=" .. tostring(force) .. ")")
     local okRun, errRun = pcall(function()
-    local items = collectSellItems()
+    local items = Fn.collectSellItems()
     if force then
         local selList = {}
         for k in pairs(selectedSellRarities) do selList[#selList + 1] = tostring(k) end
@@ -4334,7 +4336,7 @@ local function trySellOres(force)
         local okS, sel = pcall(af.getSelectedOres)
         if okE and forgeOn and okS and type(sel) == "table" then
             for _, n in ipairs(sel) do
-                forgeKeep[oreNameKey(cleanOreName(n))] = true
+                forgeKeep[Fn.oreNameKey(Fn.cleanOreName(n))] = true
                 hasForgeKeep = true
             end
         end
@@ -4344,7 +4346,7 @@ local function trySellOres(force)
     local perOre, order = {}, {}
     for _, it in ipairs(items) do
         if it.rarity and selectedSellRarities[it.rarity] and not it.fav
-            and not forgeKeep[oreNameKey(cleanOreName(it.name))] then
+            and not forgeKeep[Fn.oreNameKey(Fn.cleanOreName(it.name))] then
             if it.guid and not guidSeen[it.guid] then guidSeen[it.guid] = true; table.insert(guidList, it.guid) end
             local e = perOre[it.name]
             if not e then
@@ -4372,16 +4374,16 @@ local function trySellOres(force)
             table.insert(detail, { name = e.name, rarity = e.rarity, fav = false, count = n })
         end
     end
-    logToFile("Sell: total=" .. tostring(total) .. " keep=" .. tostring(keep) .. " hasForgeKeep=" .. tostring(hasForgeKeep) .. " wantEssence=" .. tostring(wantEssence) .. " wantRune=" .. tostring(wantRune) .. " wantQuest=" .. tostring(wantQuest) .. " wantConsumables=" .. tostring(wantConsumables))
+    Fn.logToFile("Sell: total=" .. tostring(total) .. " keep=" .. tostring(keep) .. " hasForgeKeep=" .. tostring(hasForgeKeep) .. " wantEssence=" .. tostring(wantEssence) .. " wantRune=" .. tostring(wantRune) .. " wantQuest=" .. tostring(wantQuest) .. " wantConsumables=" .. tostring(wantConsumables))
     if total == 0 and not wantEssence and not wantRune and not wantQuest and not wantConsumables and not canUiOre then
         print("[ForgeMS][Sell] nothing to sell (total=0)")
-        setStatus(L("noSellItems"))
+        setStatus(Fn.L("noSellItems"))
         lastSellInfo.state = "none"
         lastSellInfo.at = os.clock()
         return
     end
     if total > 0 then
-        setStatus(L("selling"))
+        setStatus(Fn.L("selling"))
     end
     -- 1) ลอง remote ขายไม่ต้องเปิด UI ก่อน (ถ้าใช้ได้จะขายตามจำนวนที่หัก keep แล้ว)
     local soldRemote = false
@@ -4423,7 +4425,7 @@ local function trySellOres(force)
     -- fallback ที่ส่งแค่ชื่อ/GUID ขายทั้ง stack: ใช้ได้เฉพาะเมื่อไม่มีการกันของ (keep=0 และไม่มีการกันแร่ให้ forge)
     local keepSafeFallback = (keep == 0 and not hasForgeKeep)
     if total > 0 and alive then
-        local okRemote, remote = pcall(getRemote, "InventoryService", "SellAnywhere")
+        local okRemote, remote = pcall(Fn.getRemote, "InventoryService", "SellAnywhere")
         if okRemote and remote then
             local ok, res = invokeWithTimeout(remote, CFG.sellTimeout, sellMap)
             local verify = nil
@@ -4452,7 +4454,7 @@ local function trySellOres(force)
         if not soldRemote and not sellTimedOut and alive then
             for _, rfName in ipairs({ "Sell", "SellMisc" }) do
                 if soldRemote or sellTimedOut or not alive then break end
-                local okR, remoteR = pcall(getRemote, "InventoryService", rfName)
+                local okR, remoteR = pcall(Fn.getRemote, "InventoryService", rfName)
                 if okR and remoteR then
                     local ok2, res2 = invokeWithTimeout(remoteR, CFG.sellTimeout, sellMap)
                     local verify2 = nil
@@ -4487,30 +4489,30 @@ local function trySellOres(force)
     end
     -- 3) สรุปผลรอบขาย
     if soldRemote or uiSoldAny then
-        logToFile("Sell: finished soldRemote=" .. tostring(soldRemote) .. " uiSold=" .. tostring(uiSoldAny) .. " total=" .. tostring(total))
-        setStatus(L("sold"))
+        Fn.logToFile("Sell: finished soldRemote=" .. tostring(soldRemote) .. " uiSold=" .. tostring(uiSoldAny) .. " total=" .. tostring(total))
+        setStatus(Fn.L("sold"))
         lastSellInfo.state = "ok"
         lastSellInfo.items = total
         lastSellInfo.reasonKey = nil
         lastSellInfo.at = os.clock()
     elseif sellTimedOut then
         print("[ForgeMS][Sell] sell remote timed out, skip this round")
-        logToFile("Sell: timeout total=" .. tostring(total))
-        setStatus(L("sellUiMissing"))
+        Fn.logToFile("Sell: timeout total=" .. tostring(total))
+        setStatus(Fn.L("sellUiMissing"))
         lastSellInfo.state = "fail"
         lastSellInfo.items = 0
         lastSellInfo.reasonKey = "sellUiMissing"
         lastSellInfo.at = os.clock()
     elseif total > 0 or wantEssence or wantRune or wantQuest or wantConsumables then
         print("[ForgeMS][Sell] sell failed (remote unavailable or rejected), skip")
-        logToFile("Sell: failed total=" .. tostring(total))
-        setStatus(L("sellUiMissing"))
+        Fn.logToFile("Sell: failed total=" .. tostring(total))
+        setStatus(Fn.L("sellUiMissing"))
         lastSellInfo.state = "fail"
         lastSellInfo.items = 0
         lastSellInfo.reasonKey = "sellUiMissing"
         lastSellInfo.at = os.clock()
     else
-        setStatus(L("noSellItems"))
+        setStatus(Fn.L("noSellItems"))
         lastSellInfo.state = "none"
         lastSellInfo.items = 0
         lastSellInfo.reasonKey = nil
@@ -4521,7 +4523,7 @@ local function trySellOres(force)
     sellBusy = false
     if not okRun then
         print("[ForgeMS][Sell] error: " .. tostring(errRun))
-        logToFile("Sell: ERROR " .. tostring(errRun))
+        Fn.logToFile("Sell: ERROR " .. tostring(errRun))
         lastSellInfo.state = "fail"
         lastSellInfo.items = 0
         lastSellInfo.reasonKey = "sellError"
@@ -4536,15 +4538,15 @@ local refreshUI
 local watchdogId = 0
 local miningRunId = 0
 
-local function startMining()
+function Fn.startMining()
     if CFG.mining then return end
     CFG.mining = true
     miningRunId = miningRunId + 1
     local myRun = miningRunId
     refreshUI()
-    markProgress()
+    Fn.markProgress()
     abortRock = false
-    autoLoadIndex() -- โหลดรายชื่อแร่/หินจาก Index ให้เอง (มี cooldown)
+    Fn.autoLoadIndex() -- โหลดรายชื่อแร่/หินจาก Index ให้เอง (มี cooldown)
     -- watchdog: ไม่ขยับ/ตีไม่โดนนานเกิน CFG.watchdogSeconds ในโหมดขุดหิน = สั่งเลิกหินก้อนนี้ (กันยืนนิ่งค้าง)
     watchdogId = watchdogId + 1
     local myId = watchdogId
@@ -4553,10 +4555,10 @@ local function startMining()
             task.wait(1)
             if CFG.mining and CFG.mode ~= "mob" and os.clock() - lastProgress > CFG.watchdogSeconds then
                 print(("[ForgeMS][Watchdog] no progress %.0fs -> abort current rock"):format(os.clock() - lastProgress))
-                setStatus(L("unstuck"))
+                setStatus(Fn.L("unstuck"))
                 abortRock = true
                 critFn = nil
-                markProgress()
+                Fn.markProgress()
             end
         end
     end)
@@ -4564,50 +4566,50 @@ local function startMining()
         while alive and CFG.mining and myRun == miningRunId do
           local ok, err = pcall(function()
             if myRun ~= miningRunId then return end
-            if addonBusy() then
-                markProgress()
+            if Fn.addonBusy() then
+                Fn.markProgress()
                 task.wait(0.2)
                 return
             end
             -- parry กำลังสลับมือไปอาวุธ (เปิด equipWeapon ไว้) รอมันสลับกลับก่อน ไม่แย่งหยิบ
             if os.clock() < Addons.toolSwapUntil then
-                markProgress()
+                Fn.markProgress()
                 task.wait(0.1)
                 return
             end
             loadout.applyForMode(CFG.mode)
-            local tool = ensureModeTool()
+            local tool = Fn.ensureModeTool()
             if not tool then
-                setStatus(L(CFG.mode == "mob" and "noWeapon" or "noTool"))
-                markProgress() -- ไม่มีของในมือ = รอผู้ใช้ ไม่ใช่ค้าง
+                setStatus(Fn.L(CFG.mode == "mob" and "noWeapon" or "noTool"))
+                Fn.markProgress() -- ไม่มีของในมือ = รอผู้ใช้ ไม่ใช่ค้าง
                 task.wait(1)
             elseif CFG.mode == "mob" then
-                scanMonsters()
-                local mob = findMonster()
+                Fn.scanMonsters()
+                local mob = Fn.findMonster()
                 if not mob then
-                    setStatus(L("noMob"))
-                    markProgress()
+                    setStatus(Fn.L("noMob"))
+                    Fn.markProgress()
                     lastMobScan = 0
                     task.wait(1)
                 else
-                    attackMonster(mob)
+                    Fn.attackMonster(mob)
                 end
             else
-                scanRocks()
-                local rock = findRock()
+                Fn.scanRocks()
+                local rock = Fn.findRock()
                 if not rock then
                     -- แยกให้เห็นว่ายืนรอเพราะไม่มีหินเลย หรือเพราะหินที่เหลือถูกข้ามอยู่
                     local anySkipped = false
                     for _, t in pairs(skipped) do
                         if t > os.clock() then anySkipped = true; break end
                     end
-                    setStatus(L(anySkipped and "noRockSkipped" or "noRock"))
-                    markProgress() -- รอหินรีเกิดคือรอปกติ ไม่ใช่ค้าง
+                    setStatus(Fn.L(anySkipped and "noRockSkipped" or "noRock"))
+                    Fn.markProgress() -- รอหินรีเกิดคือรอปกติ ไม่ใช่ค้าง
                     -- รีสแกนถี่ขึ้นตอนไม่มีหิน แต่ไม่ rebuild rockCache ทุก 0.3 วิ (เดิม lastScan=0 = สแกนเต็มทุก loop)
                     lastScan = math.min(lastScan, os.clock() - math.max(0, (CFG.scanInterval or 5) - 1.5))
                     task.wait(0.3)
                 else
-                    local done = mineRock(rock, tool)
+                    local done = Fn.mineRock(rock, tool)
                     if done then lastScan = 0 end
                 end
             end
@@ -4618,14 +4620,14 @@ local function startMining()
             task.wait(1)
           end
         end
-        if alive then setStatus(L("idle")) end
+        if alive then setStatus(Fn.L("idle")) end
     end)
 end
 
-local function stopMining()
+function Fn.stopMining()
     CFG.mining = false
     miningRunId = miningRunId + 1
-    releaseHover()
+    Fn.releaseHover()
     if refreshUI then refreshUI() end
 end
 
@@ -4638,7 +4640,7 @@ local CONFIG_FILE = CONFIG_DIR .. "/ForgeMineSell_config.json"
 local LEGACY_CONFIG_FILE = "ForgeMineSell_config.json" -- ตำแหน่งเดิม (root workspace) ใช้ย้ายค่า + fallback
 
 -- เช็คว่า executor รองรับ folder ไหม แล้วสร้าง folder Garnt ถ้ายังไม่มี
-local function configPath()
+function Fn.configPath()
     if makefolder and isfolder then
         pcall(function()
             if not isfolder(CONFIG_DIR) then makefolder(CONFIG_DIR) end
@@ -4648,7 +4650,7 @@ local function configPath()
     return LEGACY_CONFIG_FILE
 end
 
-local function setToArray(t)
+function Fn.setToArray(t)
     local out = {}
     for k, v in pairs(t) do
         if v then table.insert(out, k) end
@@ -4657,7 +4659,7 @@ local function setToArray(t)
     return out
 end
 
-local function arrayToSet(arr, target)
+function Fn.arrayToSet(arr, target)
     for k in pairs(target) do target[k] = nil end
     if type(arr) == "table" then
         for _, v in ipairs(arr) do
@@ -4685,12 +4687,12 @@ local function saveConfig()
             keepOre = CFG.keepOre,
             hitCrit = CFG.hitCrit,
             mode = CFG.mode,
-            areas = setToArray(selectedAreas),
-            ores = setToArray(selectedOres),
-            skipRocks = setToArray(selectedSkipRocks),
-            monsters = setToArray(selectedMobs),
-            mobAreas = setToArray(selectedMobAreas),
-            sellRarities = setToArray(selectedSellRarities),
+            areas = Fn.setToArray(selectedAreas),
+            ores = Fn.setToArray(selectedOres),
+            skipRocks = Fn.setToArray(selectedSkipRocks),
+            monsters = Fn.setToArray(selectedMobs),
+            mobAreas = Fn.setToArray(selectedMobAreas),
+            sellRarities = Fn.setToArray(selectedSellRarities),
             mineLoadout = CFG.mineLoadout,
             mobLoadout = CFG.mobLoadout,
             attackSide = CFG.attackSide,
@@ -4731,13 +4733,13 @@ local function saveConfig()
         data.uiThemeMigrated = true
         data.uiOpacity = CFG.uiOpacity
         data.addons = addons
-        writefile(configPath(), HttpService:JSONEncode(data))
+        writefile(Fn.configPath(), HttpService:JSONEncode(data))
     end)
 end
 
 local function loadConfig()
     -- หาไฟล์ใหม่ก่อน ไม่มีค่อยดูไฟล์เก่าที่ root (ย้ายค่าให้ครั้งแรก)
-    local path = configPath()
+    local path = Fn.configPath()
     local migratedTheme = false
     if not (isfile and readfile and isfile(path)) then
         if path ~= LEGACY_CONFIG_FILE and isfile(LEGACY_CONFIG_FILE) then
@@ -4772,18 +4774,18 @@ local function loadConfig()
         if type(data.keepOre) == "number" then CFG.keepOre = math.clamp(math.floor(data.keepOre), 0, 999999) end
         if type(data.hitCrit) == "boolean" then CFG.hitCrit = data.hitCrit end
         if data.mode == "mine" or data.mode == "mob" then CFG.mode = data.mode end
-        if data.areas then arrayToSet(data.areas, selectedAreas) end
-        if data.ores then arrayToSet(data.ores, selectedOres) end
-        if data.skipRocks then arrayToSet(data.skipRocks, selectedSkipRocks) end
+        if data.areas then Fn.arrayToSet(data.areas, selectedAreas) end
+        if data.ores then Fn.arrayToSet(data.ores, selectedOres) end
+        if data.skipRocks then Fn.arrayToSet(data.skipRocks, selectedSkipRocks) end
         if data.monsters then
-            arrayToSet(data.monsters, selectedMobs)
+            Fn.arrayToSet(data.monsters, selectedMobs)
             -- config เก่าเซฟชื่อมีเลขท้าย (a1 a2) แปลงเป็นชื่อรวม (a) ให้ตรงกับลิสต์ใหม่
             local merged = {}
-            for n in pairs(selectedMobs) do merged[mobBaseName(n)] = true end
+            for n in pairs(selectedMobs) do merged[Fn.mobBaseName(n)] = true end
             selectedMobs = merged
         end
-        if data.mobAreas then arrayToSet(data.mobAreas, selectedMobAreas) end
-        if data.sellRarities then arrayToSet(data.sellRarities, selectedSellRarities) end
+        if data.mobAreas then Fn.arrayToSet(data.mobAreas, selectedMobAreas) end
+        if data.sellRarities then Fn.arrayToSet(data.sellRarities, selectedSellRarities) end
         if type(data.autoDungeon) == "boolean" then CFG.autoDungeon = data.autoDungeon end
         if type(data.autoRaid) == "boolean" then CFG.autoRaid = data.autoRaid end
         if type(data.autoAbyss) == "boolean" then CFG.autoAbyss = data.autoAbyss end
@@ -4824,7 +4826,7 @@ local function loadConfig()
         if type(data.addons) == "table" then Addons.loaded = data.addons end
     end)
     -- บันทึกการย้ายธีมครั้งเดียว เพื่อไม่ทับธีมที่เลือกเองในการรันถัดไป
-    if migratedTheme or (path == LEGACY_CONFIG_FILE and configPath() ~= LEGACY_CONFIG_FILE) then
+    if migratedTheme or (path == LEGACY_CONFIG_FILE and Fn.configPath() ~= LEGACY_CONFIG_FILE) then
         saveConfig()
     end
 end
@@ -4873,9 +4875,9 @@ Addons.travelToIsland = function(num, opts)
         return false, "bossTravelNoQueue"
     end
 
-    local toolRF = getRemote("ToolService", "ToolActivated")
+    local toolRF = Fn.getRemote("ToolService", "ToolActivated")
     if not toolRF then return false, "islandPortalMissing" end
-    local tpRF = getRemote("PortalService", "TeleportToIsland")
+    local tpRF = Fn.getRemote("PortalService", "TeleportToIsland")
     if not tpRF then return false, "islandMissing" end
 
     -- ข้อ 1: ต้องวางประตูวาร์ปก่อน ถึงจะย้ายเกาะได้
@@ -4885,7 +4887,7 @@ Addons.travelToIsland = function(num, opts)
     if not alive then return false, "islandFailed" end
 
     -- ข้อ 2: ขอรายชื่อเซิร์ฟเวอร์ของเกาะปลายทาง (ถ้าไม่มี remote ข้ามได้)
-    local serversRF = getRemote("ServerBrowserService", "GetServers")
+    local serversRF = Fn.getRemote("ServerBrowserService", "GetServers")
     if serversRF then pcall(invokeWithTimeout, serversRF, 5, island.name) end
     if not alive then return false, "islandFailed" end
 
@@ -4897,8 +4899,8 @@ Addons.travelToIsland = function(num, opts)
 end
 
 loadConfig()
-Boot.setTitle(L("loadingScript"))
-Boot.failureTitle = L("scriptLoadFailed")
+Boot.setTitle(Fn.L("loadingScript"))
+Boot.failureTitle = Fn.L("scriptLoadFailed")
 Boot.advance(40)
 
 local uiRefs = {
@@ -4912,7 +4914,7 @@ local uiRefs = {
     loc = {},
 }
 
-local function buildGui()
+function Fn.buildGui()
 local syncToggle, syncInput
 local ForgeUI = (function()
     local ForgeUI = {}
@@ -6090,7 +6092,7 @@ local ForgeUI = (function()
                     Text = "",
                     LayoutOrder = i,
                 }, sList)
-                local path = (h.e.tab.nameKey and L(h.e.tab.nameKey)) or h.e.tab.name or ""
+                local path = (h.e.tab.nameKey and Fn.L(h.e.tab.nameKey)) or h.e.tab.name or ""
                 if h.e.sub then path = path .. " › " .. h.e.sub end
                 new("TextLabel", {
                     Size = UDim2.new(1, -12, 0, 22),
@@ -6562,7 +6564,7 @@ local ForgeUI = (function()
 
         function Win:UpdateTitle(s)
             titleLabel.Text = tostring(s or "")
-            if currentTab then pageTitle.Text = (currentTab.nameKey and L(currentTab.nameKey)) or currentTab.name end
+            if currentTab then pageTitle.Text = (currentTab.nameKey and Fn.L(currentTab.nameKey)) or currentTab.name end
         end
         function Win:UpdateSubtitle(s)
             subtitleLabel.Text = tostring(s or "")
@@ -6925,7 +6927,7 @@ local ForgeUI = (function()
 
                 function tab:Select()
                     currentTab = tab
-                    pageTitle.Text = (tab.nameKey and L(tab.nameKey)) or tab.name
+                    pageTitle.Text = (tab.nameKey and Fn.L(tab.nameKey)) or tab.name
                     for _, t in ipairs(tabs) do
                         local sel = (t == tab)
                         t.view.Visible = sel
@@ -6979,74 +6981,74 @@ local uiSyncing = true
 local unloading = false
 statusLabel = uiRefs.statusLabels
 
-local function addLoc(obj, kind, key, bodyKey)
+function Fn.addLoc(obj, kind, key, bodyKey)
     uiRefs.loc[#uiRefs.loc + 1] = { obj = obj, kind = kind, key = key, bodyKey = bodyKey }
     return obj
 end
 
-local function addUnique(list, seen, name)
+function Fn.addUnique(list, seen, name)
     if type(name) == "string" and name ~= "" and not seen[name] then
         seen[name] = true
         list[#list + 1] = name
     end
 end
 
-local function buildZoneOptions()
+function Fn.buildZoneOptions()
     local names, seen = {}, {}
-    for _, n in ipairs(zoneNameList()) do addUnique(names, seen, n) end
-    for n in pairs(selectedAreas) do addUnique(names, seen, n) end
+    for _, n in ipairs(Fn.zoneNameList()) do Fn.addUnique(names, seen, n) end
+    for n in pairs(selectedAreas) do Fn.addUnique(names, seen, n) end
     table.sort(names)
     return names
 end
 
-local function buildMobZoneOptions()
+function Fn.buildMobZoneOptions()
     local names, seen = {}, {}
-    for _, n in ipairs(zoneNameList()) do addUnique(names, seen, n) end
-    for n in pairs(selectedMobAreas) do addUnique(names, seen, n) end
+    for _, n in ipairs(Fn.zoneNameList()) do Fn.addUnique(names, seen, n) end
+    for n in pairs(selectedMobAreas) do Fn.addUnique(names, seen, n) end
     table.sort(names)
     return names
 end
 
-local function buildMobOptions()
-    local groups = groupMonsters()
+function Fn.buildMobOptions()
+    local groups = Fn.groupMonsters()
     local names, seen = {}, {}
-    for name in pairs(groups) do addUnique(names, seen, name) end
+    for name in pairs(groups) do Fn.addUnique(names, seen, name) end
     for _, name in ipairs(WIKI_MOBS) do
-        local base = mobBaseName(name)
-        if base ~= "" then addUnique(names, seen, base) end
+        local base = Fn.mobBaseName(name)
+        if base ~= "" then Fn.addUnique(names, seen, base) end
     end
-    for name in pairs(selectedMobs) do addUnique(names, seen, name) end
+    for name in pairs(selectedMobs) do Fn.addUnique(names, seen, name) end
     table.sort(names)
     return names
 end
 
 -- หา rarity ของแร่ (เทียบชื่อผ่าน oreNameKey กันพิมพ์เล็ก/ใหญ่หรือช่องว่างไม่ตรง)
-local function oreRarityOf(name)
+function Fn.oreRarityOf(name)
     local r = oreRarity[name]
     if r then return r end
-    local k = oreNameKey(name)
+    local k = Fn.oreNameKey(name)
     for on, orr in pairs(oreRarity) do
-        if oreNameKey(on) == k then return orr end
+        if Fn.oreNameKey(on) == k then return orr end
     end
     return nil
 end
 
 -- เรียงแร่ตามความแรร์ก่อน (common -> divine) แร่ที่ยังไม่รู้ rarity ไปท้ายสุดตามตัวอักษร
-local function sortOresByRarity(names)
+function Fn.sortOresByRarity(names)
     table.sort(names, function(a, b)
-        local ra, rb = rarityRankOf(oreRarityOf(a)), rarityRankOf(oreRarityOf(b))
+        local ra, rb = Fn.rarityRankOf(Fn.oreRarityOf(a)), Fn.rarityRankOf(Fn.oreRarityOf(b))
         if ra ~= rb then return ra < rb end
         return a:lower() < b:lower()
     end)
     return names
 end
 
-local function buildOreOptions()
-    collectOres()
+function Fn.buildOreOptions()
+    Fn.collectOres()
     local keyToDisplay, keys = {}, {}
     local function regName(n)
-        local d = cleanOreName(n)
-        local k = oreNameKey(d)
+        local d = Fn.cleanOreName(n)
+        local k = Fn.oreNameKey(d)
         if k ~= "" and not keyToDisplay[k] then
             keyToDisplay[k] = d
             keys[#keys + 1] = d
@@ -7055,19 +7057,19 @@ local function buildOreOptions()
     for name in pairs(seenOres) do regName(name) end
     for _, name in ipairs(WIKI_ORES) do regName(name) end
     for name in pairs(selectedOres) do regName(name) end
-    sortOresByRarity(keys)
+    Fn.sortOresByRarity(keys)
     return keys
 end
 
-local function buildForgeOreOptions()
-    local names = buildOreOptions()
+function Fn.buildForgeOreOptions()
+    local names = Fn.buildOreOptions()
     local seen = {}
-    for _, n in ipairs(names) do seen[oreNameKey(n)] = true end
+    for _, n in ipairs(names) do seen[Fn.oreNameKey(n)] = true end
     pcall(function()
         for _, it in ipairs(stash.read()) do
             if it.name then
-                local d = cleanOreName(it.name)
-                local k = oreNameKey(d)
+                local d = Fn.cleanOreName(it.name)
+                local k = Fn.oreNameKey(d)
                 if k ~= "" and not seen[k] then
                     seen[k] = true
                     names[#names + 1] = d
@@ -7079,8 +7081,8 @@ local function buildForgeOreOptions()
         local ok, sel = pcall(Addons.forge.getSelectedOres)
         if ok and type(sel) == "table" then
             for _, n in ipairs(sel) do
-                local d = cleanOreName(n)
-                local k = oreNameKey(d)
+                local d = Fn.cleanOreName(n)
+                local k = Fn.oreNameKey(d)
                 if k ~= "" and not seen[k] then
                     seen[k] = true
                     names[#names + 1] = d
@@ -7088,66 +7090,66 @@ local function buildForgeOreOptions()
             end
         end
     end
-    sortOresByRarity(names)
+    Fn.sortOresByRarity(names)
     return names
 end
 
-local function buildSkipOptions()
-    collectRockNames()
+function Fn.buildSkipOptions()
+    Fn.collectRockNames()
     local names, seen = {}, {}
     local function regName(n)
-        local d = cleanOreName(n)
-        local k = rockNameKey(d)
+        local d = Fn.cleanOreName(n)
+        local k = Fn.rockNameKey(d)
         if k ~= "" and not seen[k] then
             seen[k] = true
             names[#names + 1] = d
         end
     end
     for name in pairs(seenRockNames) do regName(name) end
-    local _, islandNum = currentIsland()
+    local _, islandNum = Fn.currentIsland()
     for _, name in ipairs(WIKI_ROCKS[islandNum] or {}) do regName(name) end
     for name in pairs(selectedSkipRocks) do regName(name) end
     table.sort(names)
     return names
 end
 
-local function buildRarityOptions()
-    collectSellItems()
+function Fn.buildRarityOptions()
+    Fn.collectSellItems()
     local names, seen = {}, {}
-    for name in pairs(seenSellRarities) do addUnique(names, seen, name) end
-    for name in pairs(selectedSellRarities) do addUnique(names, seen, name) end
+    for name in pairs(seenSellRarities) do Fn.addUnique(names, seen, name) end
+    for name in pairs(selectedSellRarities) do Fn.addUnique(names, seen, name) end
     table.sort(names, function(a, b)
-        local ra, rb = rarityRankOf(a), rarityRankOf(b)
+        local ra, rb = Fn.rarityRankOf(a), Fn.rarityRankOf(b)
         if ra ~= rb then return ra < rb end
         return a:lower() < b:lower()
     end)
     return names
 end
 
-local function buildRaceOptions()
+function Fn.buildRaceOptions()
     -- ลำดับจาก Addons.race.getRaceList (เรียงตาม % โอกาสสูง->ต่ำ = ธรรมดา->แรร์)
     -- เผ่าที่ไม่อยู่ในลิสต์เกม (เผ่าปัจจุบัน/เป้าหมายที่เซฟไว้) ต่อท้ายตามตัวอักษร
     local names, seen = {}, {}
     if Addons.race and Addons.race.getRaceList then
         local ok, list = pcall(Addons.race.getRaceList)
         if ok and type(list) == "table" then
-            for _, n in ipairs(list) do addUnique(names, seen, n) end
+            for _, n in ipairs(list) do Fn.addUnique(names, seen, n) end
         end
     end
     local extra, extraSeen = {}, {}
     if Addons.race and Addons.race.getCurrentRace then
         local ok, cur = pcall(Addons.race.getCurrentRace)
-        if ok and type(cur) == "string" and not seen[cur] then addUnique(extra, extraSeen, cur) end
+        if ok and type(cur) == "string" and not seen[cur] then Fn.addUnique(extra, extraSeen, cur) end
     end
     for _, n in ipairs(CFG.raceTargets or {}) do
-        if not seen[n] then addUnique(extra, extraSeen, n) end
+        if not seen[n] then Fn.addUnique(extra, extraSeen, n) end
     end
     table.sort(extra)
-    for _, n in ipairs(extra) do addUnique(names, seen, n) end
+    for _, n in ipairs(extra) do Fn.addUnique(names, seen, n) end
     return names
 end
 
-local function pickSelected(options, pred)
+function Fn.pickSelected(options, pred)
     local out = {}
     for _, name in ipairs(options) do
         if pred(name) then out[#out + 1] = name end
@@ -7155,32 +7157,32 @@ local function pickSelected(options, pred)
     return out
 end
 
-local function loadoutNoneLabel()
-    return L("loadoutNone")
+function Fn.loadoutNoneLabel()
+    return Fn.L("loadoutNone")
 end
 
-local function loadoutOptions()
-    local out = { loadoutNoneLabel() }
-    for n = 1, 6 do out[#out + 1] = string.format(L("loadoutName"), n) end
+function Fn.loadoutOptions()
+    local out = { Fn.loadoutNoneLabel() }
+    for n = 1, 6 do out[#out + 1] = string.format(Fn.L("loadoutName"), n) end
     return out
 end
 
-local function loadoutOptionFor(n)
+function Fn.loadoutOptionFor(n)
     n = tonumber(n) or 0
-    if n <= 0 then return loadoutNoneLabel() end
-    return string.format(L("loadoutName"), math.clamp(math.floor(n), 1, 6))
+    if n <= 0 then return Fn.loadoutNoneLabel() end
+    return string.format(Fn.L("loadoutName"), math.clamp(math.floor(n), 1, 6))
 end
 
-local function loadoutFromOption(value)
-    if value == loadoutNoneLabel() then return 0 end
+function Fn.loadoutFromOption(value)
+    if value == Fn.loadoutNoneLabel() then return 0 end
     return tonumber(tostring(value):match("(%d+)")) or 0
 end
 
-local function modeOptions()
-    return { L("valMine"), L("valMob") }
+function Fn.modeOptions()
+    return { Fn.L("valMine"), Fn.L("valMob") }
 end
 
-local function syncDropdownOptions(drop, options)
+function Fn.syncDropdownOptions(drop, options)
     local cache = uiRefs.optionCache[drop]
     local same = cache ~= nil and #cache == #options
     if same then
@@ -7195,17 +7197,17 @@ local function syncDropdownOptions(drop, options)
     end
 end
 
-local function switchMode(newMode)
+function Fn.switchMode(newMode)
     if CFG.mode == newMode then return end
-    if CFG.mining then stopMining() end
+    if CFG.mining then Fn.stopMining() end
     CFG.mode = newMode
-    setStatus(L("idle"))
+    setStatus(Fn.L("idle"))
     if refreshUI then refreshUI() else saveConfig() end
 end
 
-local function makeMulti(section, nameKey, kind)
+function Fn.makeMulti(section, nameKey, kind)
     local drop = section:Dropdown({
-        Name = L(nameKey),
+        Name = Fn.L(nameKey),
         Search = true,
         Multi = true,
         Required = false,
@@ -7231,13 +7233,13 @@ local function makeMulti(section, nameKey, kind)
                 local news = {}
                 for name in pairs(sel) do news[name] = true end
                 selectedOres = news
-                clearRockSkips()
+                Fn.clearRockSkips()
                 lastScan = 0
             elseif kind == "skip" then
                 local news = {}
                 for name in pairs(sel) do news[name] = true end
                 selectedSkipRocks = news
-                clearRockSkips()
+                Fn.clearRockSkips()
                 lastScan = 0
             elseif kind == "rarity" then
                 local news = {}
@@ -7252,9 +7254,9 @@ local function makeMulti(section, nameKey, kind)
             elseif kind == "boss" then
                 -- เลือกบอสหลายตัวได้ ส่งชื่อจริงเรียงตามลำดับที่แสดง (เกาะ 2 -> 3 -> 4)
                 local names = {}
-                if sel[L("bossTargetSkeleton")] then names[#names + 1] = "Skeleton King" end
-                if sel[L("bossTargetGolem")] then names[#names + 1] = "Golem" end
-                if sel[L("bossTargetAsura")] then names[#names + 1] = "Asura's Incarnate" end
+                if sel[Fn.L("bossTargetSkeleton")] then names[#names + 1] = "Skeleton King" end
+                if sel[Fn.L("bossTargetGolem")] then names[#names + 1] = "Golem" end
+                if sel[Fn.L("bossTargetAsura")] then names[#names + 1] = "Asura's Incarnate" end
                 if Addons.boss and Addons.boss.setBossList then
                     local okSet, changed = pcall(Addons.boss.setBossList, names)
                     if not okSet or changed == false then refreshUI(); return end
@@ -7263,16 +7265,16 @@ local function makeMulti(section, nameKey, kind)
             refreshUI()
         end,
     })
-    addLoc(drop, "Dropdown", nameKey)
+    Fn.addLoc(drop, "Dropdown", nameKey)
     drop._onOpen = function()
         if refreshUI then refreshUI() end
     end
     return drop
 end
 
-local function makeSingle(section, nameKey, callback)
+function Fn.makeSingle(section, nameKey, callback)
     local drop = section:Dropdown({
-        Name = L(nameKey),
+        Name = Fn.L(nameKey),
         Search = false,
         Multi = false,
         Required = true,
@@ -7282,27 +7284,27 @@ local function makeSingle(section, nameKey, callback)
             callback(value)
         end,
     })
-    addLoc(drop, "Dropdown", nameKey)
+    Fn.addLoc(drop, "Dropdown", nameKey)
     return drop
 end
 
-local function makeToggle(section, nameKey, defaultState, callback)
+function Fn.makeToggle(section, nameKey, defaultState, callback)
     local t = section:Toggle({
-        Name = L(nameKey),
+        Name = Fn.L(nameKey),
         Default = defaultState and true or false,
         Callback = function(value)
             if uiSyncing then return end
             callback(value and true or false)
         end,
     })
-    addLoc(t, "Toggle", nameKey)
+    Fn.addLoc(t, "Toggle", nameKey)
     return t
 end
 
-local function makeNumberInput(section, nameKey, defaultText, minv, maxv, callback, allowNeg)
+function Fn.makeNumberInput(section, nameKey, defaultText, minv, maxv, callback, allowNeg)
     local inp
     inp = section:Input({
-        Name = L(nameKey),
+        Name = Fn.L(nameKey),
         Placeholder = "0",
         AcceptedCharacters = function(v)
             -- เก็บตัวเลขล้วน และถ้าให้ค่าลบได้ให้มี '-' ได้แค่ตัวเดียวหน้าเลข (เดิมพิมพ์ "12-3" ได้)
@@ -7325,20 +7327,20 @@ local function makeNumberInput(section, nameKey, defaultText, minv, maxv, callba
             saveConfig()
         end,
     })
-    addLoc(inp, "Input", nameKey)
+    Fn.addLoc(inp, "Input", nameKey)
     return inp
 end
 
-local function addDesc(section, key, bodyKey)
-    local p = section:Paragraph({ Header = L(key), Body = L(bodyKey) })
-    addLoc(p, "Paragraph", key, bodyKey)
+function Fn.addDesc(section, key, bodyKey)
+    local p = section:Paragraph({ Header = Fn.L(key), Body = Fn.L(bodyKey) })
+    Fn.addLoc(p, "Paragraph", key, bodyKey)
     return p
 end
 
 local win
 win = ForgeUI:Window({
-    Title = L("title"),
-    Subtitle = L("tabRockDesc"),
+    Title = Fn.L("title"),
+    Subtitle = Fn.L("tabRockDesc"),
     Size = UDim2.fromOffset(880, 640),
     DragStyle = 1,
     DisabledWindowControls = {},
@@ -7367,43 +7369,43 @@ win:onUnloaded(function()
     if Addons.ms then pcall(Addons.ms.stop) end
 end)
 -- ปุ่ม X ปิดสคริปต์ทั้งหมด (หยุดขุด/แอดออน + ลบ UI)
-local function closeScript()
+function Fn.closeScript()
     if unloading then return end
     unloading = true
     if Addons and Addons.ms and Addons.ms.stop then pcall(Addons.ms.stop) end
     pcall(function() win:Unload() end)
 end
-win.OnClose = closeScript
+win.OnClose = Fn.closeScript
 
 local tabGroup = win:TabGroup()
 local mainTabs = {}
-local tabHome = tabGroup:Tab({ Name = L("tabHome"), Key = "tabHome", Image = "rbxassetid://133344323912973" }); mainTabs[#mainTabs + 1] = tabHome
-local tabMining = tabGroup:Tab({ Name = L("tabMining"), Key = "tabMining", Image = "rbxassetid://83367138989408" }); mainTabs[#mainTabs + 1] = tabMining
-local tabForge = tabGroup:Tab({ Name = L("tabForge"), Key = "tabForge", Image = "rbxassetid://83367138989408" }); mainTabs[#mainTabs + 1] = tabForge
-local tabMonster = tabGroup:Tab({ Name = L("tabMonster"), Key = "tabMonster", Image = "rbxassetid://96078708260290" }); mainTabs[#mainTabs + 1] = tabMonster
-local tabRaid = tabGroup:Tab({ Name = L("tabRaid"), Key = "tabRaid", Image = "rbxassetid://96078708260290" }); mainTabs[#mainTabs + 1] = tabRaid
-local tabEvent = tabGroup:Tab({ Name = L("tabEvent"), Key = "tabEvent", Image = "rbxassetid://133344323912973" }); mainTabs[#mainTabs + 1] = tabEvent
+local tabHome = tabGroup:Tab({ Name = Fn.L("tabHome"), Key = "tabHome", Image = "rbxassetid://133344323912973" }); mainTabs[#mainTabs + 1] = tabHome
+local tabMining = tabGroup:Tab({ Name = Fn.L("tabMining"), Key = "tabMining", Image = "rbxassetid://83367138989408" }); mainTabs[#mainTabs + 1] = tabMining
+local tabForge = tabGroup:Tab({ Name = Fn.L("tabForge"), Key = "tabForge", Image = "rbxassetid://83367138989408" }); mainTabs[#mainTabs + 1] = tabForge
+local tabMonster = tabGroup:Tab({ Name = Fn.L("tabMonster"), Key = "tabMonster", Image = "rbxassetid://96078708260290" }); mainTabs[#mainTabs + 1] = tabMonster
+local tabRaid = tabGroup:Tab({ Name = Fn.L("tabRaid"), Key = "tabRaid", Image = "rbxassetid://96078708260290" }); mainTabs[#mainTabs + 1] = tabRaid
+local tabEvent = tabGroup:Tab({ Name = Fn.L("tabEvent"), Key = "tabEvent", Image = "rbxassetid://133344323912973" }); mainTabs[#mainTabs + 1] = tabEvent
 uiRefs.tabFrostbound = tabEvent
 do
-    local tabGuild = tabGroup:Tab({ Name = L("tabGuild"), Key = "tabGuild", Image = "rbxassetid://133344323912973" })
+    local tabGuild = tabGroup:Tab({ Name = Fn.L("tabGuild"), Key = "tabGuild", Image = "rbxassetid://133344323912973" })
     mainTabs[#mainTabs + 1] = tabGuild
     local guildL = tabGuild:Section({ Side = "Left" })
-    local guildDesc = guildL:Label({ Text = L("cardGuildTravelDesc") })
-    addLoc(guildDesc, "Label", "cardGuildTravelDesc")
-    local guildStatus = guildL:Label({ Text = L("guildTravelIdle") })
+    local guildDesc = guildL:Label({ Text = Fn.L("cardGuildTravelDesc") })
+    Fn.addLoc(guildDesc, "Label", "cardGuildTravelDesc")
+    local guildStatus = guildL:Label({ Text = Fn.L("guildTravelIdle") })
     local guildStatusLoc = { obj = guildStatus, kind = "Label", key = "guildTravelIdle" }
     uiRefs.loc[#uiRefs.loc + 1] = guildStatusLoc
     local guildTravelBusy = false
     local function setGuildStatus(key)
         guildStatusLoc.key = key
-        guildStatus:UpdateName(L(key))
+        guildStatus:UpdateName(Fn.L(key))
     end
     local guildTravelBtn = guildL:Button({
-        Name = L("cardGuildTravel"),
+        Name = Fn.L("cardGuildTravel"),
         Primary = true,
         Callback = function()
             if guildTravelBusy or not alive or unloading then return end
-            local remote = getRemote("GuildService", "TravelToIsland")
+            local remote = Fn.getRemote("GuildService", "TravelToIsland")
             if not remote then
                 setGuildStatus("guildTravelMissing")
                 return
@@ -7421,12 +7423,12 @@ do
             end
         end,
     })
-    addLoc(guildTravelBtn, "Button", "cardGuildTravel")
+    Fn.addLoc(guildTravelBtn, "Button", "cardGuildTravel")
     local guildLeaveBtn = guildL:Button({
-        Name = L("cardGuildLeave"),
+        Name = Fn.L("cardGuildLeave"),
         Callback = function()
             if guildTravelBusy or not alive or unloading then return end
-            local remote = getRemote("GuildService", "LeaveIsland")
+            local remote = Fn.getRemote("GuildService", "LeaveIsland")
             if not remote then
                 setGuildStatus("guildLeaveMissing")
                 return
@@ -7444,37 +7446,37 @@ do
             end
         end,
     })
-    addLoc(guildLeaveBtn, "Button", "cardGuildLeave")
+    Fn.addLoc(guildLeaveBtn, "Button", "cardGuildLeave")
 
     local bossL = tabGuild:Section({ Side = "Right" })
-    local bossHeader = bossL:Header({ Name = L("guildBossTitle") })
-    addLoc(bossHeader, "Header", "guildBossTitle")
-    local bossDesc = bossL:Label({ Text = L("guildBossDesc") })
-    addLoc(bossDesc, "Label", "guildBossDesc")
-    local bossLabel = bossL:Label({ Text = L("guildBossIdle") })
+    local bossHeader = bossL:Header({ Name = Fn.L("guildBossTitle") })
+    Fn.addLoc(bossHeader, "Header", "guildBossTitle")
+    local bossDesc = bossL:Label({ Text = Fn.L("guildBossDesc") })
+    Fn.addLoc(bossDesc, "Label", "guildBossDesc")
+    local bossLabel = bossL:Label({ Text = Fn.L("guildBossIdle") })
     local bossState, bossStatusKey, bossBusy = nil, "guildBossIdle", false
     local function renderGuildBoss()
         if not alive or unloading then return end
         if bossStatusKey then
-            bossLabel:UpdateName(L(bossStatusKey))
+            bossLabel:UpdateName(Fn.L(bossStatusKey))
             return
         end
         local function value(v)
-            return v ~= nil and tostring(v) or L("guildBossUnknown")
+            return v ~= nil and tostring(v) or Fn.L("guildBossUnknown")
         end
         local function flag(v)
-            if v == true then return L("guildBossYes") end
-            if v == false then return L("guildBossNo") end
-            return L("guildBossUnknown")
+            if v == true then return Fn.L("guildBossYes") end
+            if v == false then return Fn.L("guildBossNo") end
+            return Fn.L("guildBossUnknown")
         end
         local function remaining(endsAt)
             if type(endsAt) ~= "number" or endsAt <= 0 or type(bossState.Now) ~= "number" then
-                return L("guildBossUnknown")
+                return Fn.L("guildBossUnknown")
             end
-            return L("guildBossSeconds"):format(math.ceil(math.max(0, endsAt - bossState.Now)))
+            return Fn.L("guildBossSeconds"):format(math.ceil(math.max(0, endsAt - bossState.Now)))
         end
         local ores = type(bossState.RandomOres) == "table" and bossState.RandomOres or {}
-        local lines = { L("guildBossSummary"):format(
+        local lines = { Fn.L("guildBossSummary"):format(
             value(bossState.State), value(bossState.TierName or bossState.Tier),
             value(bossState.Health), value(bossState.MembersHere),
             value(bossState.GuildLevel), value(bossState.GuildXP),
@@ -7486,13 +7488,13 @@ do
             { key = "guildBossRewards", entries = bossState.Rewards },
             { key = "guildBossBonus", entries = bossState.Bonus, bonus = true },
         }) do
-            lines[#lines + 1] = L(group.key)
+            lines[#lines + 1] = Fn.L(group.key)
             local entries = type(group.entries) == "table" and group.entries or {}
-            if #entries == 0 then lines[#lines + 1] = L("guildBossUnknown") end
+            if #entries == 0 then lines[#lines + 1] = Fn.L("guildBossUnknown") end
             for _, item in ipairs(entries) do
                 if type(item) == "table" and type(item.Key) == "string" then
-                    local text = L("guildBossRewardLine"):format(item.Key, value(item.Amount))
-                    if group.bonus then text = text .. L("guildBossChance"):format(value(item.Chance)) end
+                    local text = Fn.L("guildBossRewardLine"):format(item.Key, value(item.Amount))
+                    if group.bonus then text = text .. Fn.L("guildBossChance"):format(value(item.Chance)) end
                     lines[#lines + 1] = text
                 end
             end
@@ -7501,11 +7503,11 @@ do
     end
     uiRefs.guildBossRender = renderGuildBoss
     local bossRefreshBtn = bossL:Button({
-        Name = L("guildBossRefresh"),
+        Name = Fn.L("guildBossRefresh"),
         Callback = function()
             if bossBusy or not alive or unloading then return end
             bossState = nil
-            local remote = getRemote("GuildService", "GetBossState")
+            local remote = Fn.getRemote("GuildService", "GetBossState")
             if not remote then
                 bossStatusKey = "guildBossMissing"
                 renderGuildBoss()
@@ -7526,35 +7528,35 @@ do
             renderGuildBoss()
         end,
     })
-    addLoc(bossRefreshBtn, "Button", "guildBossRefresh")
+    Fn.addLoc(bossRefreshBtn, "Button", "guildBossRefresh")
 end
 local tabDungeon = tabRaid -- Raid + Dungeon รวมเป็นแท็บเดียว (แยกด้วย SubTab)
-local tabSell = tabGroup:Tab({ Name = L("tabSelling"), Key = "tabSelling", Image = "rbxassetid://90615959421366" }); mainTabs[#mainTabs + 1] = tabSell
-local tabSetting = tabGroup:Tab({ Name = L("tabSetting"), Key = "tabSetting", Image = "rbxassetid://90615959421366" }); mainTabs[#mainTabs + 1] = tabSetting
-local tabMisc = tabGroup:Tab({ Name = L("tabMisc"), Key = "tabMisc", Image = "rbxassetid://96078708260290" }); mainTabs[#mainTabs + 1] = tabMisc
+local tabSell = tabGroup:Tab({ Name = Fn.L("tabSelling"), Key = "tabSelling", Image = "rbxassetid://90615959421366" }); mainTabs[#mainTabs + 1] = tabSell
+local tabSetting = tabGroup:Tab({ Name = Fn.L("tabSetting"), Key = "tabSetting", Image = "rbxassetid://90615959421366" }); mainTabs[#mainTabs + 1] = tabSetting
+local tabMisc = tabGroup:Tab({ Name = Fn.L("tabMisc"), Key = "tabMisc", Image = "rbxassetid://96078708260290" }); mainTabs[#mainTabs + 1] = tabMisc
 do
-    local waypointL = tabMisc:Section({ Side = "Left", SubTab = L("tabTeleport") })
-    local waypointHeader = waypointL:Header({ Name = L("waypointTitle") })
-    addLoc(waypointHeader, "Header", "waypointTitle")
-    local waypointDesc = waypointL:Label({ Text = L("waypointDesc") })
-    addLoc(waypointDesc, "Label", "waypointDesc")
-    local waypointStatus = waypointL:Label({ Text = L("waypointIdle") })
+    local waypointL = tabMisc:Section({ Side = "Left", SubTab = Fn.L("tabTeleport") })
+    local waypointHeader = waypointL:Header({ Name = Fn.L("waypointTitle") })
+    Fn.addLoc(waypointHeader, "Header", "waypointTitle")
+    local waypointDesc = waypointL:Label({ Text = Fn.L("waypointDesc") })
+    Fn.addLoc(waypointDesc, "Label", "waypointDesc")
+    local waypointStatus = waypointL:Label({ Text = Fn.L("waypointIdle") })
     local waypointStatusLoc = { obj = waypointStatus, kind = "Label", key = "waypointIdle" }
     uiRefs.loc[#uiRefs.loc + 1] = waypointStatusLoc
     local waypointBusy = false
     local function setWaypointStatus(key)
         waypointStatusLoc.key = key
-        waypointStatus:UpdateName(L(key))
+        waypointStatus:UpdateName(Fn.L(key))
     end
     local function teleportWaypoint(destination)
         if waypointBusy or not alive or unloading then return end
-        local remote = getRemote("WaypointService", "RequestTeleport")
+        local remote = Fn.getRemote("WaypointService", "RequestTeleport")
         if not remote then
             setWaypointStatus("waypointMissing")
             return
         end
         waypointBusy = true
-        if CFG.mining then stopMining() else releaseHover() end
+        if CFG.mining then Fn.stopMining() else Fn.releaseHover() end
         setWaypointStatus("waypointRequesting")
         local ok, res = invokeWithTimeout(remote, CFG.waypointTimeout, destination)
         waypointBusy = false
@@ -7563,15 +7565,15 @@ do
         setWaypointStatus(ok and accepted and "waypointAccepted" or "waypointFailed")
     end
     local asuraBtn = waypointL:Button({
-        Name = L("waypointAsura"),
+        Name = Fn.L("waypointAsura"),
         Callback = function() teleportWaypoint("Asura's Temple") end,
     })
-    addLoc(asuraBtn, "Button", "waypointAsura")
+    Fn.addLoc(asuraBtn, "Button", "waypointAsura")
     local townHallBtn = waypointL:Button({
-        Name = L("waypointTownHall"),
+        Name = Fn.L("waypointTownHall"),
         Callback = function() teleportWaypoint("Town Hall") end,
     })
-    addLoc(townHallBtn, "Button", "waypointTownHall")
+    Fn.addLoc(townHallBtn, "Button", "waypointTownHall")
     -- waypoint อื่นที่ยืนยันจากไฟล์ dump แผนที่ (Workspace.Waypoints ตรงกับแผง Waypoint ของเกม)
     local WAYPOINT_BUTTONS = {
         { dest = "Village", key = "waypointVillage" },
@@ -7587,21 +7589,21 @@ do
     }
     for _, w in ipairs(WAYPOINT_BUTTONS) do
         local btn = waypointL:Button({
-            Name = L(w.key),
+            Name = Fn.L(w.key),
             Callback = function() teleportWaypoint(w.dest) end,
         })
-        addLoc(btn, "Button", w.key)
+        Fn.addLoc(btn, "Button", w.key)
     end
 
     -- ย้ายเกาะ 1-4 (วางประตูวาร์ปก่อนแล้วค่อยย้าย)
-    local islandHeader = waypointL:Header({ Name = L("islandTitle") })
-    addLoc(islandHeader, "Header", "islandTitle")
-    local islandDesc = waypointL:Label({ Text = L("islandDesc") })
-    addLoc(islandDesc, "Label", "islandDesc")
-    local islandLoaderDesc = waypointL:Label({ Text = L("islandLoaderDesc") })
-    addLoc(islandLoaderDesc, "Label", "islandLoaderDesc")
+    local islandHeader = waypointL:Header({ Name = Fn.L("islandTitle") })
+    Fn.addLoc(islandHeader, "Header", "islandTitle")
+    local islandDesc = waypointL:Label({ Text = Fn.L("islandDesc") })
+    Fn.addLoc(islandDesc, "Label", "islandDesc")
+    local islandLoaderDesc = waypointL:Label({ Text = Fn.L("islandLoaderDesc") })
+    Fn.addLoc(islandLoaderDesc, "Label", "islandLoaderDesc")
     local islandLoader = waypointL:Input({
-        Name = L("islandLoaderName"),
+        Name = Fn.L("islandLoaderName"),
         Placeholder = "https://...",
         Default = CFG.loaderUrl or "",
         Callback = function(text)
@@ -7610,20 +7612,20 @@ do
             saveConfig()
         end,
     })
-    addLoc(islandLoader, "Input", "islandLoaderName")
+    Fn.addLoc(islandLoader, "Input", "islandLoaderName")
     uiRefs.islandLoader = islandLoader
-    local islandStatus = waypointL:Label({ Text = L("islandIdle") })
+    local islandStatus = waypointL:Label({ Text = Fn.L("islandIdle") })
     local islandStatusLoc = { obj = islandStatus, kind = "Label", key = "islandIdle" }
     uiRefs.loc[#uiRefs.loc + 1] = islandStatusLoc
     local islandBusy = false
     local function setIslandStatus(key)
         islandStatusLoc.key = key
-        islandStatus:UpdateName(L(key))
+        islandStatus:UpdateName(Fn.L(key))
     end
     local function teleportIsland(num)
         if islandBusy or not alive or unloading then return end
         islandBusy = true
-        if CFG.mining then stopMining() else releaseHover() end
+        if CFG.mining then Fn.stopMining() else Fn.releaseHover() end
         setIslandStatus("islandRequesting")
         local ok, reasonKey = Addons.travelToIsland(num, { requireQueue = false })
         islandBusy = false
@@ -7632,29 +7634,29 @@ do
     end
     for _, def in ipairs(Addons.ISLANDS) do
         local btn = waypointL:Button({
-            Name = L(def.labelKey),
+            Name = Fn.L(def.labelKey),
             Callback = function() teleportIsland(def.num) end,
         })
-        addLoc(btn, "Button", def.labelKey)
+        Fn.addLoc(btn, "Button", def.labelKey)
     end
 end
 Boot.advance(60)
 
 -- Right side: mode, start/stop, status, language
-local function buildRightSection(section)
+function Fn.buildRightSection(section)
     local btn = section:Button({
-        Name = L("start"),
+        Name = Fn.L("start"),
         Primary = true,
         Callback = function()
-            if CFG.mining then stopMining() else startMining() end
+            if CFG.mining then Fn.stopMining() else Fn.startMining() end
         end,
     })
     uiRefs.startButtons[#uiRefs.startButtons + 1] = btn
-    local lab = section:Label({ Text = L("idle") })
+    local lab = section:Label({ Text = Fn.L("idle") })
     uiRefs.statusLabels[#uiRefs.statusLabels + 1] = lab
     statusLabel = uiRefs.statusLabels
     section:Divider()
-    local langDrop = makeSingle(section, "cardLang", function(value)
+    local langDrop = Fn.makeSingle(section, "cardLang", function(value)
         CFG.lang = (value == "English") and "EN" or "TH"
         refreshUI()
     end)
@@ -7669,43 +7671,43 @@ local miscL = tabMisc:Section({ Side = "Left", SubTab = "Claims" })
 local gearL = tabForge:Section({ Side = "Left", SubTab = "Forge" })
 local homeTop = tabHome:Section({ Side = "Left" }) -- Start / status / ภาษา (แสดงก่อน homeL)
 local homeL = tabHome:Section({ Side = "Left" }) -- mode + คำอธิบาย
-local rockHeader = rockL:Header({ Name = L("tabMining") })
-addLoc(rockHeader, "Header", "tabMining")
+local rockHeader = rockL:Header({ Name = Fn.L("tabMining") })
+Fn.addLoc(rockHeader, "Header", "tabMining")
 
-addDesc(rockL, "cardZone", "cardZoneDesc")
-local zoneDrop = makeMulti(rockL, "cardZone", "zone")
+Fn.addDesc(rockL, "cardZone", "cardZoneDesc")
+local zoneDrop = Fn.makeMulti(rockL, "cardZone", "zone")
 
-addDesc(rockL, "cardOre", "cardOreDesc")
-local oreDrop = makeMulti(rockL, "cardOre", "ore")
+Fn.addDesc(rockL, "cardOre", "cardOreDesc")
+local oreDrop = Fn.makeMulti(rockL, "cardOre", "ore")
 
-addDesc(rockL, "cardSkip", "cardSkipDesc")
-local skipDrop = makeMulti(rockL, "cardSkip", "skip")
+Fn.addDesc(rockL, "cardSkip", "cardSkipDesc")
+local skipDrop = Fn.makeMulti(rockL, "cardSkip", "skip")
 
-addDesc(rockL, "cardMineLoadout", "cardMineLoadoutDesc")
-local mineLoadoutDrop = makeSingle(rockL, "cardMineLoadout", function(value)
-    CFG.mineLoadout = math.clamp(math.floor(loadoutFromOption(value)), 0, 6)
+Fn.addDesc(rockL, "cardMineLoadout", "cardMineLoadoutDesc")
+local mineLoadoutDrop = Fn.makeSingle(rockL, "cardMineLoadout", function(value)
+    CFG.mineLoadout = math.clamp(math.floor(Fn.loadoutFromOption(value)), 0, 6)
     saveConfig()
 end)
 uiRefs.mineLoadoutDrops[#uiRefs.mineLoadoutDrops + 1] = mineLoadoutDrop
 
 -- Auto Comet (ย้ายจาก Monster > Parry & Comet มาไว้หน้า Mine)
-addDesc(rockL, "cardComet", "cardCometDesc")
-local cometToggle = makeToggle(rockL, "cardComet", CFG.autoComet, function(value)
+Fn.addDesc(rockL, "cardComet", "cardCometDesc")
+local cometToggle = Fn.makeToggle(rockL, "cardComet", CFG.autoComet, function(value)
     CFG.autoComet = value
     if Addons.comet and Addons.comet.setEnabled then pcall(Addons.comet.setEnabled, CFG.autoComet) end
     saveConfig()
 end)
 uiRefs.autoComet = cometToggle
 
-addDesc(rockL, "cardCometDelay", "cardCometDelayDesc")
-local cometDelayInput = makeNumberInput(rockL, "cardCometDelay", CFG.cometDelayMs, 80, 2000, function(v)
+Fn.addDesc(rockL, "cardCometDelay", "cardCometDelayDesc")
+local cometDelayInput = Fn.makeNumberInput(rockL, "cardCometDelay", CFG.cometDelayMs, 80, 2000, function(v)
     CFG.cometDelayMs = v
     if Addons.comet and Addons.comet.setHitDelay then pcall(Addons.comet.setHitDelay, CFG.cometDelayMs) end
 end)
 uiRefs.cometDelayMs = cometDelayInput
 
-addDesc(sellL, "cardSell", "cardSellDesc")
-local sellToggle = makeToggle(sellL, "cardSell", CFG.autoSell, function(value)
+Fn.addDesc(sellL, "cardSell", "cardSellDesc")
+local sellToggle = Fn.makeToggle(sellL, "cardSell", CFG.autoSell, function(value)
     CFG.autoSell = value
     saveConfig()
     if value then
@@ -7717,92 +7719,92 @@ local sellToggle = makeToggle(sellL, "cardSell", CFG.autoSell, function(value)
 end)
 uiRefs.autoSell = sellToggle
 
-local sellHeader = sellL:Header({ Name = L("tabSelling") })
-addLoc(sellHeader, "Header", "tabSelling")
+local sellHeader = sellL:Header({ Name = Fn.L("tabSelling") })
+Fn.addLoc(sellHeader, "Header", "tabSelling")
 local sellNowBtn = sellL:Button({
-    Name = L("sellNowBtn"),
+    Name = Fn.L("sellNowBtn"),
     Callback = function()
         task.spawn(function()
             print("[ForgeMS][SellManual] manual sell triggered")
-            trySellOres(true)
+            Fn.trySellOres(true)
         end)
     end,
 })
-addLoc(sellNowBtn, "Button", "sellNowBtn")
+Fn.addLoc(sellNowBtn, "Button", "sellNowBtn")
 
 sellL = tabSell:Section({ Side = "Left", SubTab = "Filters" })
-local sellFilterHdr = sellL:Header({ Name = L("hdrFilters") })
-addLoc(sellFilterHdr, "Header", "hdrFilters")
-addDesc(sellL, "cardSellEssence", "cardSellEssenceDesc")
-local essenceToggle = makeToggle(sellL, "cardSellEssence", CFG.sellEssence, function(value)
+local sellFilterHdr = sellL:Header({ Name = Fn.L("hdrFilters") })
+Fn.addLoc(sellFilterHdr, "Header", "hdrFilters")
+Fn.addDesc(sellL, "cardSellEssence", "cardSellEssenceDesc")
+local essenceToggle = Fn.makeToggle(sellL, "cardSellEssence", CFG.sellEssence, function(value)
     CFG.sellEssence = value
     saveConfig()
 end)
 uiRefs.sellEssence = essenceToggle
 
-addDesc(sellL, "cardSellRune", "cardSellRuneDesc")
-local runeToggle = makeToggle(sellL, "cardSellRune", CFG.sellRune, function(value)
+Fn.addDesc(sellL, "cardSellRune", "cardSellRuneDesc")
+local runeToggle = Fn.makeToggle(sellL, "cardSellRune", CFG.sellRune, function(value)
     CFG.sellRune = value
     saveConfig()
 end)
 uiRefs.sellRune = runeToggle
 
-addDesc(sellL, "cardSellQuest", "cardSellQuestDesc")
-local questToggle = makeToggle(sellL, "cardSellQuest", CFG.sellQuest, function(value)
+Fn.addDesc(sellL, "cardSellQuest", "cardSellQuestDesc")
+local questToggle = Fn.makeToggle(sellL, "cardSellQuest", CFG.sellQuest, function(value)
     CFG.sellQuest = value
     saveConfig()
 end)
 uiRefs.sellQuest = questToggle
 
-addDesc(sellL, "cardSellConsumables", "cardSellConsumablesDesc")
-local consumablesToggle = makeToggle(sellL, "cardSellConsumables", CFG.sellConsumables, function(value)
+Fn.addDesc(sellL, "cardSellConsumables", "cardSellConsumablesDesc")
+local consumablesToggle = Fn.makeToggle(sellL, "cardSellConsumables", CFG.sellConsumables, function(value)
     CFG.sellConsumables = value
     saveConfig()
 end)
 uiRefs.sellConsumables = consumablesToggle
 
-addDesc(sellL, "cardRarity", "cardRarityDesc")
-local rarityDrop = makeMulti(sellL, "cardRarity", "rarity")
+Fn.addDesc(sellL, "cardRarity", "cardRarityDesc")
+local rarityDrop = Fn.makeMulti(sellL, "cardRarity", "rarity")
 
-addDesc(sellL, "cardKeep", "cardKeepDesc")
-local keepInput = makeNumberInput(sellL, "cardKeep", CFG.keepOre, 0, 999999, function(v)
+Fn.addDesc(sellL, "cardKeep", "cardKeepDesc")
+local keepInput = Fn.makeNumberInput(sellL, "cardKeep", CFG.keepOre, 0, 999999, function(v)
     CFG.keepOre = v
 end)
 uiRefs.keepOre = keepInput
 
 -- Sell: Auto Potion (ย้ายมาจาก Monster > Boss & Potion)
 local potionL = tabSell:Section({ Side = "Left", SubTab = "Potion" })
-local hdrPotion = potionL:Header({ Name = L("grpPotion") })
-addLoc(hdrPotion, "Header", "grpPotion")
+local hdrPotion = potionL:Header({ Name = Fn.L("grpPotion") })
+Fn.addLoc(hdrPotion, "Header", "grpPotion")
 
-addDesc(potionL, "cardPotion", "cardPotionDesc")
-local potionToggle = makeToggle(potionL, "cardPotion", CFG.autoPotion, function(value)
+Fn.addDesc(potionL, "cardPotion", "cardPotionDesc")
+local potionToggle = Fn.makeToggle(potionL, "cardPotion", CFG.autoPotion, function(value)
     CFG.autoPotion = value
     if Addons.potion and Addons.potion.setEnabled then pcall(Addons.potion.setEnabled, CFG.autoPotion) end
     saveConfig()
 end)
 uiRefs.autoPotion = potionToggle
 
-addDesc(potionL, "cardPotionInterval", "cardPotionIntervalDesc")
-local potionIntervalInput = makeNumberInput(potionL, "cardPotionInterval", CFG.potionIntervalMin, 1, 5, function(v)
+Fn.addDesc(potionL, "cardPotionInterval", "cardPotionIntervalDesc")
+local potionIntervalInput = Fn.makeNumberInput(potionL, "cardPotionInterval", CFG.potionIntervalMin, 1, 5, function(v)
     CFG.potionIntervalMin = v
     if Addons.potion and Addons.potion.setInterval then pcall(Addons.potion.setInterval, CFG.potionIntervalMin) end
 end)
 uiRefs.potionIntervalMin = potionIntervalInput
 
-addDesc(potionL, "cardPotionBuy", "cardPotionBuyDesc")
-local potionBuyInput = makeNumberInput(potionL, "cardPotionBuy", CFG.potionBuyCount, 1, 10, function(v)
+Fn.addDesc(potionL, "cardPotionBuy", "cardPotionBuyDesc")
+local potionBuyInput = Fn.makeNumberInput(potionL, "cardPotionBuy", CFG.potionBuyCount, 1, 10, function(v)
     CFG.potionBuyCount = v
     if Addons.potion and Addons.potion.setBuyCount then pcall(Addons.potion.setBuyCount, CFG.potionBuyCount) end
 end)
 uiRefs.potionBuyCount = potionBuyInput
 
 sellL = tabSell:Section({ Side = "Left", SubTab = "Auto Sell" })
-local sellTimerHdr = sellL:Header({ Name = L("hdrSellTimer") })
-addLoc(sellTimerHdr, "Header", "hdrSellTimer")
-addDesc(sellL, "cardSellTimer", "cardSellTimerDesc")
+local sellTimerHdr = sellL:Header({ Name = Fn.L("hdrSellTimer") })
+Fn.addLoc(sellTimerHdr, "Header", "hdrSellTimer")
+Fn.addDesc(sellL, "cardSellTimer", "cardSellTimerDesc")
 local sellTimerSlider = sellL:Slider({
-    Name = L("cardSellTimer"),
+    Name = Fn.L("cardSellTimer"),
     Default = math.clamp(math.floor(tonumber(CFG.sellInterval) or 60), 1, 180),
     Minimum = 1,
     Maximum = 180,
@@ -7815,23 +7817,23 @@ local sellTimerSlider = sellL:Slider({
     end,
 })
 uiRefs.sellInterval = sellTimerSlider
-local sellTimerLabel = sellL:Label({ Text = L("sellNextOff") })
+local sellTimerLabel = sellL:Label({ Text = Fn.L("sellNextOff") })
 uiRefs.sellTimerLabel = sellTimerLabel
 
 rockL = tabSetting:Section({ Side = "Left", SubTab = "Targeting & Move" })
-local rockOptHdr = rockL:Header({ Name = L("hdrTargetingMove") })
-addLoc(rockOptHdr, "Header", "hdrTargetingMove")
-addDesc(rockL, "cardCrit", "cardCritDesc")
-local critToggle = makeToggle(rockL, "cardCrit", CFG.hitCrit, function(value)
+local rockOptHdr = rockL:Header({ Name = Fn.L("hdrTargetingMove") })
+Fn.addLoc(rockOptHdr, "Header", "hdrTargetingMove")
+Fn.addDesc(rockL, "cardCrit", "cardCritDesc")
+local critToggle = Fn.makeToggle(rockL, "cardCrit", CFG.hitCrit, function(value)
     CFG.hitCrit = value
     if not value then critFn = nil end
     saveConfig()
 end)
 uiRefs.hitCrit = critToggle
 
-addDesc(rockL, "cardSpeed", "cardSpeedDesc")
+Fn.addDesc(rockL, "cardSpeed", "cardSpeedDesc")
 local speedSlider = rockL:Slider({
-    Name = L("cardSpeed"),
+    Name = Fn.L("cardSpeed"),
     Default = CFG.tweenSpeed,
     Minimum = 1,
     Maximum = 100,
@@ -7845,25 +7847,25 @@ local speedSlider = rockL:Slider({
 })
 uiRefs.tweenSpeed = speedSlider
 
-addDesc(rockL, "cardAttackSide", "cardAttackSideDesc")
-local attackSideDrop = makeSingle(rockL, "cardAttackSide", function(value)
-    if value == L("valSideSide") then CFG.attackSide = "side"
-    elseif value == L("valSideBottom") then CFG.attackSide = "bottom"
+Fn.addDesc(rockL, "cardAttackSide", "cardAttackSideDesc")
+local attackSideDrop = Fn.makeSingle(rockL, "cardAttackSide", function(value)
+    if value == Fn.L("valSideSide") then CFG.attackSide = "side"
+    elseif value == Fn.L("valSideBottom") then CFG.attackSide = "bottom"
     else CFG.attackSide = "top" end
     saveConfig()
 end)
 uiRefs.attackSideDrop = attackSideDrop
 
-addDesc(rockL, "cardAttackOffset", "cardAttackOffsetDesc")
-local attackOffXInput = makeNumberInput(rockL, "cardAttackOffsetX", CFG.attackOffsetX, -50, 50, function(v)
+Fn.addDesc(rockL, "cardAttackOffset", "cardAttackOffsetDesc")
+local attackOffXInput = Fn.makeNumberInput(rockL, "cardAttackOffsetX", CFG.attackOffsetX, -50, 50, function(v)
     CFG.attackOffsetX = v
 end, true)
 uiRefs.attackOffsetX = attackOffXInput
-local attackOffYInput = makeNumberInput(rockL, "cardAttackOffsetY", CFG.attackOffsetY, -50, 50, function(v)
+local attackOffYInput = Fn.makeNumberInput(rockL, "cardAttackOffsetY", CFG.attackOffsetY, -50, 50, function(v)
     CFG.attackOffsetY = v
 end, true)
 uiRefs.attackOffsetY = attackOffYInput
-local attackOffZInput = makeNumberInput(rockL, "cardAttackOffsetZ", CFG.attackOffsetZ, -50, 50, function(v)
+local attackOffZInput = Fn.makeNumberInput(rockL, "cardAttackOffsetZ", CFG.attackOffsetZ, -50, 50, function(v)
     CFG.attackOffsetZ = v
 end, true)
 uiRefs.attackOffsetZ = attackOffZInput
@@ -7873,30 +7875,30 @@ uiRefs.oreDrop = oreDrop
 uiRefs.skipDrop = skipDrop
 uiRefs.rarityDrop = rarityDrop
 
-addDesc(homeL, "cardMode", "cardModeDesc")
-local modeDrop = makeSingle(homeL, "cardMode", function(value)
-    switchMode(value == L("valMob") and "mob" or "mine")
+Fn.addDesc(homeL, "cardMode", "cardModeDesc")
+local modeDrop = Fn.makeSingle(homeL, "cardMode", function(value)
+    Fn.switchMode(value == Fn.L("valMob") and "mob" or "mine")
 end)
 uiRefs.modeDrops[#uiRefs.modeDrops + 1] = modeDrop
-local homeNote = homeL:Label({ Text = L("tabRockDesc") })
-addLoc(homeNote, "Label", "tabRockDesc")
+local homeNote = homeL:Label({ Text = Fn.L("tabRockDesc") })
+Fn.addLoc(homeNote, "Label", "tabRockDesc")
 
 -- Farm Monster tab
 local mobL = combatL
-local mobHeader = mobL:Header({ Name = L("tabMonster") })
-addLoc(mobHeader, "Header", "tabMonster")
-local mobDescLab = mobL:Label({ Text = L("tabMonsterDesc") })
-addLoc(mobDescLab, "Label", "tabMonsterDesc")
+local mobHeader = mobL:Header({ Name = Fn.L("tabMonster") })
+Fn.addLoc(mobHeader, "Header", "tabMonster")
+local mobDescLab = mobL:Label({ Text = Fn.L("tabMonsterDesc") })
+Fn.addLoc(mobDescLab, "Label", "tabMonsterDesc")
 
-addDesc(mobL, "cardMob", "cardMobDesc")
-local mobDrop = makeMulti(mobL, "cardMob", "mob")
+Fn.addDesc(mobL, "cardMob", "cardMobDesc")
+local mobDrop = Fn.makeMulti(mobL, "cardMob", "mob")
 
-addDesc(mobL, "cardMobZone", "cardMobZoneDesc")
-local mobZoneDrop = makeMulti(mobL, "cardMobZone", "mobzone")
+Fn.addDesc(mobL, "cardMobZone", "cardMobZoneDesc")
+local mobZoneDrop = Fn.makeMulti(mobL, "cardMobZone", "mobzone")
 
-addDesc(mobL, "cardMobLoadout", "cardMobLoadoutDesc")
-local mobLoadoutDrop = makeSingle(mobL, "cardMobLoadout", function(value)
-    CFG.mobLoadout = math.clamp(math.floor(loadoutFromOption(value)), 0, 6)
+Fn.addDesc(mobL, "cardMobLoadout", "cardMobLoadoutDesc")
+local mobLoadoutDrop = Fn.makeSingle(mobL, "cardMobLoadout", function(value)
+    CFG.mobLoadout = math.clamp(math.floor(Fn.loadoutFromOption(value)), 0, 6)
     saveConfig()
 end)
 uiRefs.mobLoadoutDrops[#uiRefs.mobLoadoutDrops + 1] = mobLoadoutDrop
@@ -7909,61 +7911,61 @@ Boot.advance(65)
 local parryL = tabMonster:Section({ Side = "Left", SubTab = "Parry & Comet" })
 local addL = parryL
 local addR = miscL
-local hdrCombat = addL:Header({ Name = L("grpCombat") })
-addLoc(hdrCombat, "Header", "grpCombat")
+local hdrCombat = addL:Header({ Name = Fn.L("grpCombat") })
+Fn.addLoc(hdrCombat, "Header", "grpCombat")
 
-addDesc(addL, "cardParry", "cardParryDesc")
-local parryToggle = makeToggle(addL, "cardParry", CFG.autoParry, function(value)
+Fn.addDesc(addL, "cardParry", "cardParryDesc")
+local parryToggle = Fn.makeToggle(addL, "cardParry", CFG.autoParry, function(value)
     CFG.autoParry = value
     if Addons.parry and Addons.parry.setEnabled then pcall(Addons.parry.setEnabled, CFG.autoParry) end
     saveConfig()
 end)
 uiRefs.autoParry = parryToggle
 
-addDesc(addL, "cardParryDelay", "cardParryDelayDesc")
-local parryDelayInput = makeNumberInput(addL, "cardParryDelay", CFG.parryDelayMs, 0, 2000, function(v)
+Fn.addDesc(addL, "cardParryDelay", "cardParryDelayDesc")
+local parryDelayInput = Fn.makeNumberInput(addL, "cardParryDelay", CFG.parryDelayMs, 0, 2000, function(v)
     CFG.parryDelayMs = v
     if Addons.parry and Addons.parry.setDelay then pcall(Addons.parry.setDelay, CFG.parryDelayMs) end
 end)
 uiRefs.parryDelayMs = parryDelayInput
 
 do
-    local presentsL = tabEvent:Section({ Side = "Left", SubTab = L("tabPresents") })
-    local presentsHeader = presentsL:Header({ Name = L("grpPresents") })
-    addLoc(presentsHeader, "Header", "grpPresents")
+    local presentsL = tabEvent:Section({ Side = "Left", SubTab = Fn.L("tabPresents") })
+    local presentsHeader = presentsL:Header({ Name = Fn.L("grpPresents") })
+    Fn.addLoc(presentsHeader, "Header", "grpPresents")
 
-    addDesc(presentsL, "cardClaimSeasonal", "cardClaimSeasonalDesc")
-    local seasonalToggle = makeToggle(presentsL, "cardClaimSeasonal", CFG.autoClaimSeasonal, function(value)
+    Fn.addDesc(presentsL, "cardClaimSeasonal", "cardClaimSeasonalDesc")
+    local seasonalToggle = Fn.makeToggle(presentsL, "cardClaimSeasonal", CFG.autoClaimSeasonal, function(value)
         CFG.autoClaimSeasonal = value
         if Addons.claim and Addons.claim.setSeasonal then pcall(Addons.claim.setSeasonal, value) end
         saveConfig()
     end)
     uiRefs.autoClaimSeasonal = seasonalToggle
 
-    addDesc(presentsL, "cardClaimSeasonalMinReady", "cardClaimSeasonalMinReadyDesc")
-    local seasonalMinReadyInput = makeNumberInput(presentsL, "cardClaimSeasonalMinReady", CFG.autoClaimSeasonalMinReady, 1, 3, function(v)
+    Fn.addDesc(presentsL, "cardClaimSeasonalMinReady", "cardClaimSeasonalMinReadyDesc")
+    local seasonalMinReadyInput = Fn.makeNumberInput(presentsL, "cardClaimSeasonalMinReady", CFG.autoClaimSeasonalMinReady, 1, 3, function(v)
         CFG.autoClaimSeasonalMinReady = v
         if Addons.claim and Addons.claim.setSeasonalMinReady then pcall(Addons.claim.setSeasonalMinReady, v) end
     end)
     uiRefs.autoClaimSeasonalMinReady = seasonalMinReadyInput
 
-    addDesc(presentsL, "cardClaimSeasonalPoll", "cardClaimSeasonalPollDesc")
-    local seasonalPollInput = makeNumberInput(presentsL, "cardClaimSeasonalPoll", CFG.autoClaimSeasonalPoll, 1, 60, function(v)
+    Fn.addDesc(presentsL, "cardClaimSeasonalPoll", "cardClaimSeasonalPollDesc")
+    local seasonalPollInput = Fn.makeNumberInput(presentsL, "cardClaimSeasonalPoll", CFG.autoClaimSeasonalPoll, 1, 60, function(v)
         CFG.autoClaimSeasonalPoll = v
         if Addons.claim and Addons.claim.setSeasonalPoll then pcall(Addons.claim.setSeasonalPoll, v) end
     end)
     uiRefs.autoClaimSeasonalPoll = seasonalPollInput
 
-    addDesc(presentsL, "cardSanta", "cardSantaDesc")
-    local santaToggle = makeToggle(presentsL, "cardSanta", CFG.autoSantaGift, function(value)
+    Fn.addDesc(presentsL, "cardSanta", "cardSantaDesc")
+    local santaToggle = Fn.makeToggle(presentsL, "cardSanta", CFG.autoSantaGift, function(value)
         CFG.autoSantaGift = value
         if Addons.santa and Addons.santa.setEnabled then pcall(Addons.santa.setEnabled, CFG.autoSantaGift) end
         saveConfig()
     end)
     uiRefs.autoSantaGift = santaToggle
 
-    addDesc(presentsL, "cardSantaTimeout", "cardSantaTimeoutDesc")
-    local santaTimeoutInput = makeNumberInput(presentsL, "cardSantaTimeout", CFG.santaGiftTimeout, 5, 120, function(v)
+    Fn.addDesc(presentsL, "cardSantaTimeout", "cardSantaTimeoutDesc")
+    local santaTimeoutInput = Fn.makeNumberInput(presentsL, "cardSantaTimeout", CFG.santaGiftTimeout, 5, 120, function(v)
         CFG.santaGiftTimeout = v
         if Addons.santa and Addons.santa.setTimeout then pcall(Addons.santa.setTimeout, CFG.santaGiftTimeout) end
     end)
@@ -7971,81 +7973,81 @@ do
 end
 
 addR = gearL
-local hdrForge = addR:Header({ Name = L("grpForge") })
-addLoc(hdrForge, "Header", "grpForge")
+local hdrForge = addR:Header({ Name = Fn.L("grpForge") })
+Fn.addLoc(hdrForge, "Header", "grpForge")
 
-addDesc(addR, "cardForge", "cardForgeDesc")
-local forgeToggle = makeToggle(addR, "cardForge", CFG.autoForge, function(value)
+Fn.addDesc(addR, "cardForge", "cardForgeDesc")
+local forgeToggle = Fn.makeToggle(addR, "cardForge", CFG.autoForge, function(value)
     CFG.autoForge = value
     if Addons.forge and Addons.forge.setEnabled then pcall(Addons.forge.setEnabled, CFG.autoForge) end
     saveConfig()
 end)
 uiRefs.autoForge = forgeToggle
 
-addDesc(addR, "cardForgeType", "cardForgeTypeDesc")
-local forgeTypeDrop = makeSingle(addR, "cardForgeType", function(value)
+Fn.addDesc(addR, "cardForgeType", "cardForgeTypeDesc")
+local forgeTypeDrop = Fn.makeSingle(addR, "cardForgeType", function(value)
     CFG.forgeItemType = (value == "Armor" or value == "Golem") and value or "Weapon"
     if Addons.forge and Addons.forge.setItemType then pcall(Addons.forge.setItemType, CFG.forgeItemType) end
     saveConfig()
 end)
 uiRefs.forgeType = forgeTypeDrop
 
-addDesc(addR, "cardForgeOres", "cardForgeOresDesc")
-local forgeOresInput = makeNumberInput(addR, "cardForgeOres", CFG.forgeOresPerCraft, 3, 10, function(v)
+Fn.addDesc(addR, "cardForgeOres", "cardForgeOresDesc")
+local forgeOresInput = Fn.makeNumberInput(addR, "cardForgeOres", CFG.forgeOresPerCraft, 3, 10, function(v)
     CFG.forgeOresPerCraft = v
     if Addons.forge and Addons.forge.setOresPerForge then pcall(Addons.forge.setOresPerForge, CFG.forgeOresPerCraft) end
 end)
 uiRefs.forgeOres = forgeOresInput
 
-addDesc(addR, "cardForgeSelectOres", "cardForgeSelectOresDesc")
-local forgeOreDrop = makeMulti(addR, "cardForgeSelectOres", "forgeOre")
+Fn.addDesc(addR, "cardForgeSelectOres", "cardForgeSelectOresDesc")
+local forgeOreDrop = Fn.makeMulti(addR, "cardForgeSelectOres", "forgeOre")
 uiRefs.forgeOreDrop = forgeOreDrop
 
 addR = tabForge:Section({ Side = "Left", SubTab = "Forge Steps" })
-local hdrForgeSteps = addR:Header({ Name = L("hdrForgeSteps") })
-addLoc(hdrForgeSteps, "Header", "hdrForgeSteps")
-addDesc(addR, "cardForgePerfect", "cardForgePerfectDesc")
-local forgePerfectToggle = makeToggle(addR, "cardForgePerfect", CFG.forgePerfect, function(value)
+local hdrForgeSteps = addR:Header({ Name = Fn.L("hdrForgeSteps") })
+Fn.addLoc(hdrForgeSteps, "Header", "hdrForgeSteps")
+Fn.addDesc(addR, "cardForgePerfect", "cardForgePerfectDesc")
+local forgePerfectToggle = Fn.makeToggle(addR, "cardForgePerfect", CFG.forgePerfect, function(value)
     CFG.forgePerfect = value
     if Addons.forge and Addons.forge.setPerfect then pcall(Addons.forge.setPerfect, CFG.forgePerfect) end
     saveConfig()
 end)
 uiRefs.forgePerfect = forgePerfectToggle
 
-addDesc(addR, "cardForgeMelt", "cardForgeMeltDesc")
-local forgeMeltToggle = makeToggle(addR, "cardForgeMelt", CFG.forgeMelt, function(value)
+Fn.addDesc(addR, "cardForgeMelt", "cardForgeMeltDesc")
+local forgeMeltToggle = Fn.makeToggle(addR, "cardForgeMelt", CFG.forgeMelt, function(value)
     CFG.forgeMelt = value
     if Addons.forge and Addons.forge.setMelt then pcall(Addons.forge.setMelt, CFG.forgeMelt) end
     saveConfig()
 end)
 uiRefs.forgeMelt = forgeMeltToggle
 
-addDesc(addR, "cardForgePour", "cardForgePourDesc")
-local forgePourToggle = makeToggle(addR, "cardForgePour", CFG.forgePour, function(value)
+Fn.addDesc(addR, "cardForgePour", "cardForgePourDesc")
+local forgePourToggle = Fn.makeToggle(addR, "cardForgePour", CFG.forgePour, function(value)
     CFG.forgePour = value
     if Addons.forge and Addons.forge.setPour then pcall(Addons.forge.setPour, CFG.forgePour) end
     saveConfig()
 end)
 uiRefs.forgePour = forgePourToggle
 
-addDesc(addR, "cardForgeMold", "cardForgeMoldDesc")
-local forgeMoldToggle = makeToggle(addR, "cardForgeMold", CFG.forgeMold, function(value)
+Fn.addDesc(addR, "cardForgeMold", "cardForgeMoldDesc")
+local forgeMoldToggle = Fn.makeToggle(addR, "cardForgeMold", CFG.forgeMold, function(value)
     CFG.forgeMold = value
     if Addons.forge and Addons.forge.setMold then pcall(Addons.forge.setMold, CFG.forgeMold) end
     saveConfig()
 end)
 uiRefs.forgeMold = forgeMoldToggle
 
-addDesc(addR, "cardForgeHammer", "cardForgeHammerDesc")
-local forgeHammerToggle = makeToggle(addR, "cardForgeHammer", CFG.forgeHammer, function(value)
+Fn.addDesc(addR, "cardForgeHammer", "cardForgeHammerDesc")
+local forgeHammerToggle = Fn.makeToggle(addR, "cardForgeHammer", CFG.forgeHammer, function(value)
     CFG.forgeHammer = value
     if Addons.forge and Addons.forge.setHammer then pcall(Addons.forge.setHammer, CFG.forgeHammer) end
     saveConfig()
 end)
 uiRefs.forgeHammer = forgeHammerToggle
 
-addDesc(addR, "cardForgeAccept", "cardForgeAcceptDesc")
-local forgeAcceptToggle = makeToggle(addR, "cardForgeAccept", CFG.forgeAccept, function(value)
+Fn.addDesc(addR, "cardForgeAccept", "cardForgeAcceptDesc")
+local forgeAcceptToggle = Fn.makeToggle(addR, "cardForgeAccept", CFG.forgeAccept, function(value)
     CFG.forgeAccept = value
     if Addons.forge and Addons.forge.setAccept then pcall(Addons.forge.setAccept, CFG.forgeAccept) end
     saveConfig()
@@ -8053,51 +8055,51 @@ end)
 uiRefs.forgeAccept = forgeAcceptToggle
 
 addR = miscL
-local hdrClaim = addR:Header({ Name = L("grpClaim") })
-addLoc(hdrClaim, "Header", "grpClaim")
+local hdrClaim = addR:Header({ Name = Fn.L("grpClaim") })
+Fn.addLoc(hdrClaim, "Header", "grpClaim")
 
-addDesc(addR, "cardClaimCodex", "cardClaimCodexDesc")
-local claimCodexToggle = makeToggle(addR, "cardClaimCodex", CFG.autoClaimCodex, function(value)
+Fn.addDesc(addR, "cardClaimCodex", "cardClaimCodexDesc")
+local claimCodexToggle = Fn.makeToggle(addR, "cardClaimCodex", CFG.autoClaimCodex, function(value)
     CFG.autoClaimCodex = value
     if Addons.claim and Addons.claim.setCodex then pcall(Addons.claim.setCodex, value) end
     saveConfig()
 end)
 uiRefs.autoClaimCodex = claimCodexToggle
 
-addDesc(addR, "cardClaimMail", "cardClaimMailDesc")
-local claimMailToggle = makeToggle(addR, "cardClaimMail", CFG.autoClaimMail, function(value)
+Fn.addDesc(addR, "cardClaimMail", "cardClaimMailDesc")
+local claimMailToggle = Fn.makeToggle(addR, "cardClaimMail", CFG.autoClaimMail, function(value)
     CFG.autoClaimMail = value
     if Addons.claim and Addons.claim.setMail then pcall(Addons.claim.setMail, value) end
     saveConfig()
 end)
 uiRefs.autoClaimMail = claimMailToggle
 
-addDesc(addR, "cardClaimLevel", "cardClaimLevelDesc")
-local claimLevelToggle = makeToggle(addR, "cardClaimLevel", CFG.autoClaimLevel, function(value)
+Fn.addDesc(addR, "cardClaimLevel", "cardClaimLevelDesc")
+local claimLevelToggle = Fn.makeToggle(addR, "cardClaimLevel", CFG.autoClaimLevel, function(value)
     CFG.autoClaimLevel = value
     if Addons.claim and Addons.claim.setLevel then pcall(Addons.claim.setLevel, value) end
     saveConfig()
 end)
 uiRefs.autoClaimLevel = claimLevelToggle
 
-addDesc(addR, "cardClaimMedal", "cardClaimMedalDesc")
-local claimMedalToggle = makeToggle(addR, "cardClaimMedal", CFG.autoClaimMedal, function(value)
+Fn.addDesc(addR, "cardClaimMedal", "cardClaimMedalDesc")
+local claimMedalToggle = Fn.makeToggle(addR, "cardClaimMedal", CFG.autoClaimMedal, function(value)
     CFG.autoClaimMedal = value
     if Addons.claim and Addons.claim.setMedal then pcall(Addons.claim.setMedal, value) end
     saveConfig()
 end)
 uiRefs.autoClaimMedal = claimMedalToggle
 
-addDesc(addR, "cardClaimQuestBoard", "cardClaimQuestBoardDesc")
-local claimQuestBoardToggle = makeToggle(addR, "cardClaimQuestBoard", CFG.autoClaimQuestBoard, function(value)
+Fn.addDesc(addR, "cardClaimQuestBoard", "cardClaimQuestBoardDesc")
+local claimQuestBoardToggle = Fn.makeToggle(addR, "cardClaimQuestBoard", CFG.autoClaimQuestBoard, function(value)
     CFG.autoClaimQuestBoard = value
     if Addons.claim and Addons.claim.setQuestBoard then pcall(Addons.claim.setQuestBoard, value) end
     saveConfig()
 end)
 uiRefs.autoClaimQuestBoard = claimQuestBoardToggle
 
-addDesc(addR, "cardClaimInterval", "cardClaimIntervalDesc")
-local claimIntervalInput = makeNumberInput(addR, "cardClaimInterval", CFG.claimInterval, 5, 600, function(v)
+Fn.addDesc(addR, "cardClaimInterval", "cardClaimIntervalDesc")
+local claimIntervalInput = Fn.makeNumberInput(addR, "cardClaimInterval", CFG.claimInterval, 5, 600, function(v)
     CFG.claimInterval = v
     if Addons.claim and Addons.claim.setInterval then pcall(Addons.claim.setInterval, v) end
 end)
@@ -8110,8 +8112,8 @@ local claimMore = {
     { ui = "autoClaimReturning", card = "cardClaimReturning", desc = "cardClaimReturningDesc", cfg = "autoClaimReturning", setter = "setReturning" },
 }
 for _, c in ipairs(claimMore) do
-    addDesc(addR, c.card, c.desc)
-    local t = makeToggle(addR, c.card, CFG[c.cfg], function(value)
+    Fn.addDesc(addR, c.card, c.desc)
+    local t = Fn.makeToggle(addR, c.card, CFG[c.cfg], function(value)
         CFG[c.cfg] = value
         if Addons.claim and Addons.claim[c.setter] then pcall(Addons.claim[c.setter], value) end
         saveConfig()
@@ -8120,47 +8122,47 @@ for _, c in ipairs(claimMore) do
 end
 
 addR = tabDungeon:Section({ Side = "Left", SubTab = "Dungeon" })
-local hdrDungeon = addR:Header({ Name = L("grpDungeon") })
-addLoc(hdrDungeon, "Header", "grpDungeon")
+local hdrDungeon = addR:Header({ Name = Fn.L("grpDungeon") })
+Fn.addLoc(hdrDungeon, "Header", "grpDungeon")
 
-addDesc(addR, "cardDungeon", "cardDungeonDesc")
-local dungeonToggle = makeToggle(addR, "cardDungeon", CFG.autoDungeon, function(value)
+Fn.addDesc(addR, "cardDungeon", "cardDungeonDesc")
+local dungeonToggle = Fn.makeToggle(addR, "cardDungeon", CFG.autoDungeon, function(value)
     CFG.autoDungeon = value
     if Addons.dungeon and Addons.dungeon.setEnabled then pcall(Addons.dungeon.setEnabled, value) end
     saveConfig()
 end)
 uiRefs.autoDungeon = dungeonToggle
 
-addDesc(addR, "cardDungeonIndex", "cardDungeonIndexDesc")
-local dungeonIndexInput = makeNumberInput(addR, "cardDungeonIndex", CFG.dungeonIndex, 1, 2, function(v)
+Fn.addDesc(addR, "cardDungeonIndex", "cardDungeonIndexDesc")
+local dungeonIndexInput = Fn.makeNumberInput(addR, "cardDungeonIndex", CFG.dungeonIndex, 1, 2, function(v)
     CFG.dungeonIndex = v
     if Addons.dungeon and Addons.dungeon.setIndex then pcall(Addons.dungeon.setIndex, v) end
 end)
 uiRefs.dungeonIndex = dungeonIndexInput
 
-addDesc(addR, "cardDungeonTier", "cardDungeonTierDesc")
-local dungeonTierInput = makeNumberInput(addR, "cardDungeonTier", CFG.dungeonTier, 1, 10, function(v)
+Fn.addDesc(addR, "cardDungeonTier", "cardDungeonTierDesc")
+local dungeonTierInput = Fn.makeNumberInput(addR, "cardDungeonTier", CFG.dungeonTier, 1, 10, function(v)
     CFG.dungeonTier = v
     if Addons.dungeon and Addons.dungeon.setTier then pcall(Addons.dungeon.setTier, v) end
 end)
 uiRefs.dungeonTier = dungeonTierInput
 
-addDesc(addR, "cardDungeonDelay", "cardDungeonDelayDesc")
-local dungeonDelayInput = makeNumberInput(addR, "cardDungeonDelay", CFG.dungeonDelay, 3, 120, function(v)
+Fn.addDesc(addR, "cardDungeonDelay", "cardDungeonDelayDesc")
+local dungeonDelayInput = Fn.makeNumberInput(addR, "cardDungeonDelay", CFG.dungeonDelay, 3, 120, function(v)
     CFG.dungeonDelay = v
     if Addons.dungeon and Addons.dungeon.setDelay then pcall(Addons.dungeon.setDelay, v) end
 end)
 uiRefs.dungeonDelay = dungeonDelayInput
 
-addDesc(addR, "cardDungeonStay", "cardDungeonStayDesc")
-local dungeonStayInput = makeNumberInput(addR, "cardDungeonStay", CFG.dungeonStay, 5, 600, function(v)
+Fn.addDesc(addR, "cardDungeonStay", "cardDungeonStayDesc")
+local dungeonStayInput = Fn.makeNumberInput(addR, "cardDungeonStay", CFG.dungeonStay, 5, 600, function(v)
     CFG.dungeonStay = v
     if Addons.dungeon and Addons.dungeon.setStay then pcall(Addons.dungeon.setStay, v) end
 end)
 uiRefs.dungeonStay = dungeonStayInput
 
 local dungeonLeaveBtn = addR:Button({
-    Name = L("cardDungeonLeave"),
+    Name = Fn.L("cardDungeonLeave"),
     Callback = function()
         if Addons.dungeon and Addons.dungeon.leave then
             local ok, err = Addons.dungeon.leave()
@@ -8168,7 +8170,7 @@ local dungeonLeaveBtn = addR:Button({
         end
     end,
 })
-addLoc(dungeonLeaveBtn, "Button", "cardDungeonLeave")
+Fn.addLoc(dungeonLeaveBtn, "Button", "cardDungeonLeave")
 
 
 -- [AutoFrostbound] Standalone module (แทนที่ระบบ Frostbound เดิมใน Addons.raid)
@@ -8232,7 +8234,7 @@ local function log(msg)
     print(LOG_PREFIX .. " " .. tostring(msg))
 end
 
-local function logWarn(msg)
+function Fn.logWarn(msg)
     warn(LOG_PREFIX .. " " .. tostring(msg))
 end
 
@@ -8241,24 +8243,24 @@ local function setStatus(text)
     if type(Config.onStatus) == "function" then
         local ok, err = pcall(Config.onStatus, currentStatus)
         if not ok then
-            logWarn("onStatus callback error: " .. tostring(err))
+            Fn.logWarn("onStatus callback error: " .. tostring(err))
         end
     end
 end
 
-local function isRunning(myGen)
+function Fn.isRunning(myGen)
     return alive and Config.enabled and (myGen == nil or myGen == runGen)
 end
 
 ----------------------------------------------------------------
 -- Character helpers (nil-safe + รองรับ respawn)
 ----------------------------------------------------------------
-local function getCharacter()
+function Fn.getCharacter()
     return lp and lp.Character or nil
 end
 
-local function getHRP()
-    local char = getCharacter()
+function Fn.getHRP()
+    local char = Fn.getCharacter()
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if root and root:IsA("BasePart") then
         return root
@@ -8267,25 +8269,25 @@ local function getHRP()
 end
 
 local function getHumanoid()
-    local char = getCharacter()
+    local char = Fn.getCharacter()
     return char and char:FindFirstChildOfClass("Humanoid") or nil
 end
 
-local function isPlayerAlive()
+function Fn.isPlayerAlive()
     local hum = getHumanoid()
-    local root = getHRP()
+    local root = Fn.getHRP()
     return hum ~= nil and root ~= nil and hum.Health > 0
 end
 
-local function waitForCharacter(myGen, timeoutSec)
+function Fn.waitForCharacter(myGen, timeoutSec)
     local deadline = os.clock() + (timeoutSec or 15)
-    while isRunning(myGen) and os.clock() < deadline do
-        if isPlayerAlive() then
+    while Fn.isRunning(myGen) and os.clock() < deadline do
+        if Fn.isPlayerAlive() then
             return true
         end
         task.wait(0.25)
     end
-    return isPlayerAlive()
+    return Fn.isPlayerAlive()
 end
 
 ----------------------------------------------------------------
@@ -8304,16 +8306,16 @@ local function cancelTween()
     end
 end
 
-local function stopNoclip()
+function Fn.stopNoclip()
     Addons.collision.setEnabled("frostbound", false)
 end
 
-local function startNoclip()
+function Fn.startNoclip()
     Addons.collision.setEnabled("frostbound", true)
 end
 
 local function faceTo(targetPos)
-    local root = getHRP()
+    local root = Fn.getHRP()
     if not (root and targetPos) then return end
     local p = root.Position
     local flat = Vector3.new(targetPos.X, p.Y, targetPos.Z)
@@ -8325,7 +8327,7 @@ end
 -- exactPos = true -> บินไปที่พิกัดเป๊ะๆ ไม่บวก flyHeight (ใช้กับจุดยืนรอ Sleigh)
 local function flyTo(targetPos, stopDist, timeoutSec, myGen, shouldContinue, exactPos)
     if not targetPos or regenActive then return false end
-    local root = getHRP()
+    local root = Fn.getHRP()
     if not root then return false end
 
     local myCharGen = charGen
@@ -8352,15 +8354,15 @@ local function flyTo(targetPos, stopDist, timeoutSec, myGen, shouldContinue, exa
     end)
     if not okCreate or not tw then
         move:Destroy()
-        logWarn("TweenService:Create failed: " .. tostring(tw))
+        Fn.logWarn("TweenService:Create failed: " .. tostring(tw))
         return false
     end
 
     activeTween, moveValue = tw, move
     local lastPosition = root.Position
     RunService:BindToRenderStep(FROSTBOUND_RENDER_STEP, Enum.RenderPriority.Camera.Value - 1, function()
-        if activeTween ~= tw or not isRunning(myGen) or charGen ~= myCharGen or hoverCF or regenActive then return end
-        local curRoot = getHRP()
+        if activeTween ~= tw or not Fn.isRunning(myGen) or charGen ~= myCharGen or hoverCF or regenActive then return end
+        local curRoot = Fn.getHRP()
         if not curRoot or not curRoot.Parent then return end
         -- เกมย้ายตัวจริงต้องปล่อยสิทธิ์ ไม่ดึงกลับไปที่ตำแหน่งค้าง
         if (curRoot.Position - lastPosition).Magnitude > 6 then cancelTween(); return end
@@ -8374,18 +8376,18 @@ local function flyTo(targetPos, stopDist, timeoutSec, myGen, shouldContinue, exa
     local okPlay, errPlay = pcall(function() tw:Play() end)
     if not okPlay then
         cancelTween()
-        logWarn("Tween:Play failed: " .. tostring(errPlay))
+        Fn.logWarn("Tween:Play failed: " .. tostring(errPlay))
         return false
     end
 
     local arrived = false
     local curRoot = root
-    while isRunning(myGen) and charGen == myCharGen and os.clock() - t0 < maxSec do
+    while Fn.isRunning(myGen) and charGen == myCharGen and os.clock() - t0 < maxSec do
         if activeTween ~= tw or hoverCF or regenActive then break end
         if shouldContinue and not shouldContinue() then
             break
         end
-        curRoot = getHRP()
+        curRoot = Fn.getHRP()
         if not curRoot then break end
         if (curRoot.Position - goalPos).Magnitude <= stopR then
             arrived = true
@@ -8410,27 +8412,27 @@ end
 -- Knit Remote Helpers
 ----------------------------------------------------------------
 local function getKnitRF(serviceName, rfName)
-    return getRemote(serviceName, rfName)
+    return Fn.getRemote(serviceName, rfName)
 end
 
 -- เรียก Knit RF แบบทั่วไป (ใช้กับ ChooseTier / Search / Respond / Enter)
 -- คืน ok (เรียกได้ไหม ไม่ error) กับ res (ค่าที่เซิร์ฟเวอร์ตอบ)
-local function invokeRF(serviceName, rfName, ...)
+function Fn.invokeRF(serviceName, rfName, ...)
     local rf = getKnitRF(serviceName, rfName)
     if not rf then
-        logWarn((serviceName .. "." .. rfName .. " not found"))
+        Fn.logWarn((serviceName .. "." .. rfName .. " not found"))
         return false, "not found"
     end
     local ok, res = invokeWithTimeout(rf, 8, ...)
     if not ok then
-        logWarn((serviceName .. "." .. rfName .. " error: " .. tostring(res)))
+        Fn.logWarn((serviceName .. "." .. rfName .. " error: " .. tostring(res)))
         return false, res
     end
     log((serviceName .. "." .. rfName .. " -> " .. tostring(res)))
     return true, res
 end
 
-local function invokeMatchmakingSearch()
+function Fn.invokeMatchmakingSearch()
     local rf = getKnitRF("MatchmakingService", "Search")
     if not rf then
         return false, "MatchmakingService.RF.Search not found"
@@ -8439,7 +8441,7 @@ local function invokeMatchmakingSearch()
     local size = math.clamp(math.floor(tonumber(Config.partySize) or 1), 1, 4)
     local ok, res = invokeWithTimeout(rf, 8, DUNGEON_NAME, diff, size, 0)
     if not ok then
-        logWarn("Matchmaking Search error: " .. tostring(res))
+        Fn.logWarn("Matchmaking Search error: " .. tostring(res))
         return false, res
     end
     log(("Matchmaking Search(%s, diff=%d, size=%d, 0) -> %s"):format(DUNGEON_NAME, diff, size, tostring(res)))
@@ -8447,14 +8449,14 @@ local function invokeMatchmakingSearch()
     return accepted, res
 end
 
-local function invokeRaidRetry()
+function Fn.invokeRaidRetry()
     local rf = getKnitRF("RaidService", "Vote")
     if not rf then
         return false, "RaidService.RF.Vote not found"
     end
     local ok, res = invokeWithTimeout(rf, 8, "Retry")
     if not ok then
-        logWarn("RaidService Vote(Retry) error: " .. tostring(res))
+        Fn.logWarn("RaidService Vote(Retry) error: " .. tostring(res))
         return false, res
     end
     log("RaidService Vote(Retry) -> " .. tostring(res))
@@ -8465,20 +8467,20 @@ end
 -- Combat Helpers (Standalone)
 ----------------------------------------------------------------
 local function equipWeapon()
-    local held = getTool()
+    local held = Fn.getTool()
     if held then return held end
-    for _, item in ipairs(allTools()) do
-        if equipTool(item, 0) then return item end
+    for _, item in ipairs(Fn.allTools()) do
+        if Fn.equipTool(item, 0) then return item end
     end
     return nil
 end
 
-local function attackWeapon()
+function Fn.attackWeapon()
     local rf = getKnitRF("ToolService", "ToolActivated")
     if rf then
         local ok, err = invokeWithTimeout(rf, 8, "Weapon")
         if not ok then
-            logWarn("ToolActivated error: " .. tostring(err))
+            Fn.logWarn("ToolActivated error: " .. tostring(err))
         end
     end
     local tool = equipWeapon()
@@ -8501,7 +8503,7 @@ local function modelPart(m)
     return m:FindFirstChildWhichIsA("BasePart", true)
 end
 
-local function isMobAlive(m)
+function Fn.isMobAlive(m)
     if not (m and m.Parent) then return false end
     if Players:GetPlayerFromCharacter(m) then return false end
 
@@ -8516,14 +8518,14 @@ local function isMobAlive(m)
     return hum.Health > 0
 end
 
-local function getAliveMobs(originPos, maxRadius)
+function Fn.getAliveMobs(originPos, maxRadius)
     local living = Workspace:FindFirstChild("Living")
     if not living then return {} end
 
     local list = {}
     local r = maxRadius or Config.mobSearchRadius or 400
     for _, m in ipairs(living:GetChildren()) do
-        if m:IsA("Model") and isMobAlive(m) then
+        if m:IsA("Model") and Fn.isMobAlive(m) then
             local p = modelPart(m)
             if p then
                 local dist = originPos and (p.Position - originPos).Magnitude or 0
@@ -8537,15 +8539,15 @@ local function getAliveMobs(originPos, maxRadius)
     return list
 end
 
-local function findNearestMob(originPos, maxRadius)
-    local list = getAliveMobs(originPos, maxRadius)
+function Fn.findNearestMob(originPos, maxRadius)
+    local list = Fn.getAliveMobs(originPos, maxRadius)
     if list[1] then
         return list[1].model, list[1].part
     end
     return nil, nil
 end
 
-local function findBossLavaGolem()
+function Fn.findBossLavaGolem()
     local living = Workspace:FindFirstChild("Living")
     if not living then return nil, nil end
 
@@ -8564,7 +8566,7 @@ local function findBossLavaGolem()
 
     local fallback = nil
     for _, m in ipairs(living:GetChildren()) do
-        if m:IsA("Model") and isMobAlive(m) then
+        if m:IsA("Model") and Fn.isMobAlive(m) then
             if isLavaGolemName(m) then
                 return m, modelPart(m)
             end
@@ -8588,7 +8590,7 @@ end
 ----------------------------------------------------------------
 -- Stage Objects & Objective Trackers (ตาม path ที่ระบุ)
 ----------------------------------------------------------------
-local function getFrostboundMap()
+function Fn.getFrostboundMap()
     local ok, stage = pcall(function()
         return Workspace.RaidLevels["1"].Map["Stage 1"]
     end)
@@ -8598,11 +8600,11 @@ local function getFrostboundMap()
     return nil
 end
 
-local function inFrostboundPlace()
+function Fn.inFrostboundPlace()
     return game.PlaceId == FROSTBOUND_PLACE_ID
 end
 
-local function getSleighPart()
+function Fn.getSleighPart()
     local ok, obj = pcall(function()
         return Workspace.RaidLevels["1"].Map["Stage 1"]["Sleigh, Path"].Sleigh
     end)
@@ -8610,7 +8612,7 @@ local function getSleighPart()
     return modelPart(obj)
 end
 
-local function getSleighCenter()
+function Fn.getSleighCenter()
     local ok, obj = pcall(function()
         return Workspace.RaidLevels["1"].Map["Stage 1"]["Sleigh, Path"].Sleigh
     end)
@@ -8628,7 +8630,7 @@ end
 -- ตำแหน่ง Sleigh สำหรับ escort: ใช้ Part "Cube.022" ใน Sleigh ตาม path ที่ Garnt ให้ไว้
 -- (path: Workspace.RaidLevels["1"].Map["Stage 1"]["Sleigh, Path"].Sleigh["Cube.022"])
 -- ถ้าหาไม่เจอค่อย fallback ไป getSleighCenter() (bounding box ของ model)
-local function getSleighCubePos()
+function Fn.getSleighCubePos()
     local ok, pos = pcall(function()
         local cube = Workspace.RaidLevels["1"].Map["Stage 1"]["Sleigh, Path"].Sleigh["Cube.022"]
         if cube and cube:IsA("BasePart") then
@@ -8637,11 +8639,11 @@ local function getSleighCubePos()
         return nil
     end)
     if ok and pos then return pos end
-    return getSleighCenter()
+    return Fn.getSleighCenter()
 end
 
 -- เช็คลูกศรชี้นำ MoldWay.Arrows.EdgeArrow (ปรากฏเมื่อจบ quest Sleigh / ต้นคริสต์มาส)
-local function getEdgeArrow()
+function Fn.getEdgeArrow()
     local ok, arrow = pcall(function()
         local pg = lp and lp:FindFirstChildOfClass("PlayerGui")
         local mw = pg and pg:FindFirstChild("MoldWay")
@@ -8654,8 +8656,8 @@ local function getEdgeArrow()
     return nil
 end
 
-local function isEdgeArrowActive()
-    local arrow = getEdgeArrow()
+function Fn.isEdgeArrowActive()
+    local arrow = Fn.getEdgeArrow()
     if not arrow then return false end
     local sg = arrow:FindFirstAncestorOfClass("ScreenGui")
     if sg and sg.Enabled == false then
@@ -8681,7 +8683,7 @@ end
 
 -- ตำแหน่งของต้นคริสต์มาส: ใช้ Cube ของ children ตัวที่ 5 (ตามที่ Garnt ให้ path ไว้) เป็นหลัก
 -- ถ้าหา Cube ไม่เจอค่อย fallback ไป pivot ของ model
-local function getChristmasTreePos()
+function Fn.getChristmasTreePos()
     local okCube, cubePos = pcall(function()
         local tree = Workspace.RaidLevels["1"].Map["Stage 1"].Environment.Trees["Christmas Tree"]
         local fifth = tree:GetChildren()[5]
@@ -8706,7 +8708,7 @@ local function getChristmasTreePos()
     return p and p.Position or nil
 end
 
-local function getBossDoorPart()
+function Fn.getBossDoorPart()
     local ok, obj = pcall(function()
         return Workspace.RaidLevels["1"].Map["Stage 1"].Terrain.Meshes.Stone:GetChildren()[2].Folder.Door
     end)
@@ -8716,7 +8718,7 @@ end
 
 -- ตำแหน่งเป้าหมาย Stage 4 เมื่อ tracker ขึ้น "Go through the frozen cave"
 -- path: Terrain.Meshes.Stone:GetChildren()[2].Folder.Door.DoorAnim.Right:GetChildren()[2]:GetChildren()[8]
-local function getFrozenCavePos()
+function Fn.getFrozenCavePos()
     local ok, pos = pcall(function()
         local part = Workspace.RaidLevels["1"].Map["Stage 1"].Terrain.Meshes.Stone:GetChildren()[2].Folder.Door.DoorAnim.Right:GetChildren()[2]:GetChildren()[8]
         if not part then return nil end
@@ -8729,7 +8731,7 @@ local function getFrozenCavePos()
 end
 
 -- จุดรอบอสเกิด Stage 4: พื้นที่ Stone:GetChildren()[199] (uneven terrain)
-local function getBossSpawnAreaPos()
+function Fn.getBossSpawnAreaPos()
     local ok, pos = pcall(function()
         local part = Workspace.RaidLevels["1"].Map["Stage 1"].Terrain.Meshes.Stone:GetChildren()[199]
         if not part then return nil end
@@ -8742,7 +8744,7 @@ local function getBossSpawnAreaPos()
 end
 
 -- จุดที่ใช้บินเข้าตีบอส Lava Golem: <Boss>.LavaGolem.UpperTorsoScarf
-local function getBossAttackPart(boss)
+function Fn.getBossAttackPart(boss)
     if not boss then return nil end
     local ok, part = pcall(function()
         local golem = boss:FindFirstChild("LavaGolem")
@@ -8758,7 +8760,7 @@ local function getBossAttackPart(boss)
     return modelPart(boss)
 end
 
-local function getObjectivesContainer()
+function Fn.getObjectivesContainer()
     local ok, objs = pcall(function()
         return lp.PlayerGui.Main.Screen.Tracker.Body.Focus.Objectives
     end)
@@ -8768,7 +8770,7 @@ local function getObjectivesContainer()
     return nil
 end
 
-local function readObjectiveText(inst)
+function Fn.readObjectiveText(inst)
     if not inst then return nil end
     if inst:IsA("TextLabel") or inst:IsA("TextBox") then
         return tostring(inst.Text or "")
@@ -8781,26 +8783,26 @@ local function readObjectiveText(inst)
 end
 
 -- ขั้นที่ 2: อ่าน % ของ Sleigh จาก ObjectiveRow.Count
-local function getSleighPercent()
+function Fn.getSleighPercent()
     local ok, countObj = pcall(function()
         return lp.PlayerGui.Main.Screen.Tracker.Body.Focus.Objectives.ObjectiveRow.Count
     end)
     if not ok or not countObj then return nil, "" end
-    local text = readObjectiveText(countObj) or ""
+    local text = Fn.readObjectiveText(countObj) or ""
     local num = tonumber(text:match("(%d+)"))
     return num, text
 end
 
 -- ขั้นที่ 2: อ่านข้อความเควสจาก ObjectiveRow.Text (เช่น "Go to big door")
-local function getObjectiveRowText()
+function Fn.getObjectiveRowText()
     local ok, textObj = pcall(function()
         return lp.PlayerGui.Main.Screen.Tracker.Body.Focus.Objectives.ObjectiveRow.Text
     end)
     if not ok or not textObj then return "" end
-    return readObjectiveText(textObj) or ""
+    return Fn.readObjectiveText(textObj) or ""
 end
 
-local function isGoToBigDoorText(text)
+function Fn.isGoToBigDoorText(text)
     if not text or text == "" then return false end
     local lower = tostring(text):lower()
     return lower:find("go to big door", 1, true) ~= nil
@@ -8814,8 +8816,8 @@ end
 local objDescsCache = { obj = nil, descs = nil, conns = nil, text = "", at = 0 }
 local OBJ_TEXT_MIN_INTERVAL = 0.25
 
-local function getObjectivesText()
-    local objs = getObjectivesContainer()
+function Fn.getObjectivesText()
+    local objs = Fn.getObjectivesContainer()
     if not objs then return "" end
 
     local cache = objDescsCache
@@ -8862,39 +8864,39 @@ local function getObjectivesText()
     cache.text = table.concat(parts, " | "):lower()
     local dt = os.clock() - now
     if dt > 1 then
-        logWarn(("getObjectivesText ใช้เวลา %.2fs (descs=%d)"):format(dt, #cache.descs))
+        Fn.logWarn(("getObjectivesText ใช้เวลา %.2fs (descs=%d)"):format(dt, #cache.descs))
     end
     return cache.text
 end
 
-local function isGetCloseSleighText(text)
+function Fn.isGetCloseSleighText(text)
     if not text or text == "" then return false end
     local lower = tostring(text):lower()
     return lower:find("get close to the sleigh", 1, true) ~= nil
         or lower:find("close to the sleigh", 1, true) ~= nil
 end
 
-local function isEnemiesBlockingText(text)
+function Fn.isEnemiesBlockingText(text)
     if not text or text == "" then return false end
     local lower = tostring(text):lower()
     return lower:find("enemies are blocking", 1, true) ~= nil
         or lower:find("blocking the sleigh", 1, true) ~= nil
 end
 
-local function isGoThroughBigDoorsText(text)
+function Fn.isGoThroughBigDoorsText(text)
     if not text or text == "" then return false end
     -- ต้องเป็น "go through the big door(s)" เท่านั้น
     -- คำว่า big door เฉยๆ (เช่นข้อความขั้น 2 "Go to big door") ไม่ใช่ข้อความขั้น 3
     return tostring(text):lower():find("go through the big door", 1, true) ~= nil
 end
 
-local function isGoThroughFrozenCaveText(text)
+function Fn.isGoThroughFrozenCaveText(text)
     if not text or text == "" then return false end
     return tostring(text):lower():find("go through the frozen cave", 1, true) ~= nil
 end
 
 -- ข้อความ Stage 3: "Hold out until the attack ends" = กำลังป้องกัน Christmas Tree อยู่ (แปลว่าอยู่ใน stage 3 แล้ว)
-local function isHoldOutText(text)
+function Fn.isHoldOutText(text)
     if not text or text == "" then return false end
     local lower = tostring(text):lower()
     return lower:find("hold out until the attack ends", 1, true) ~= nil
@@ -8902,7 +8904,7 @@ local function isHoldOutText(text)
 end
 
 -- ข้อความ Stage 5: "Workshop Save..." (เช่น "Workshop Saved!") = จบบอสแล้ว พร้อมโหวต Retry
-local function isWorkshopSaveText(text)
+function Fn.isWorkshopSaveText(text)
     if not text or text == "" then return false end
     local lower = tostring(text):lower()
     return lower:find("workshop save", 1, true) ~= nil
@@ -8918,34 +8920,34 @@ end
 --   3    = Christmas Tree ("Go through the big doors", "Hold out until the attack ends")
 --   4    = Frozen Cave / Lava Golem ("Go through the frozen cave")
 --   5    = จบบอส ("Workshop Save...")
-local function detectStageFromTracker()
-    local text = getObjectivesText()
+function Fn.detectStageFromTracker()
+    local text = Fn.getObjectivesText()
     if text == "" then return 1, text end
-    if isWorkshopSaveText(text) then return 5, text end
-    if isGoThroughFrozenCaveText(text) then return 4, text end
-    if isHoldOutText(text) then return 3, text end
-    if isGetCloseSleighText(text) or isEnemiesBlockingText(text) then return 2, text end
-    if isGoThroughBigDoorsText(text) then return 3, text end
+    if Fn.isWorkshopSaveText(text) then return 5, text end
+    if Fn.isGoThroughFrozenCaveText(text) then return 4, text end
+    if Fn.isHoldOutText(text) then return 3, text end
+    if Fn.isGetCloseSleighText(text) or Fn.isEnemiesBlockingText(text) then return 2, text end
+    if Fn.isGoThroughBigDoorsText(text) then return 3, text end
     return nil, text
 end
 
 -- ขั้นที่ 3: อ่านตัวจับเวลาจาก Objectives:GetChildren()[2].Count
 -- คืน nil ถ้า Count ว่าง (เกมล้างข้อความทิ้งหลังเวลาหมด) ไม่งั้นจะค้างใน stage 3 เพราะได้ "" ตลอด
-local function getTreeTimerText()
+function Fn.getTreeTimerText()
     local ok, countObj = pcall(function()
         local objs = lp.PlayerGui.Main.Screen.Tracker.Body.Focus.Objectives
         local row2 = objs:GetChildren()[2]
         return row2 and row2:FindFirstChild("Count") or nil
     end)
     if not ok or not countObj then return nil end
-    local text = readObjectiveText(countObj)
+    local text = Fn.readObjectiveText(countObj)
     if text == nil then return nil end
     text = tostring(text):gsub("^%s+", ""):gsub("%s+$", "")
     if text == "" then return nil end
     return text
 end
 
-local function isTimerFinished(text)
+function Fn.isTimerFinished(text)
     if not text then return false end
     local trimmed = text:gsub("^%s+", ""):gsub("%s+$", "")
     if trimmed == "" then return false end
@@ -8975,8 +8977,8 @@ end
 -- Combat step helper: ตีมอน 1 ตัว (จนตายหรือเปลี่ยนเป้าหมาย)
 -- ใช้วิธีตีแบบ Auto Farm ผ่าน Addons.ms.combatAttack (tween เข้าจุดยืนด้านที่เลือก + หันหน้า + ตีระหว่าง tween)
 ----------------------------------------------------------------
-local function engageTargetLegacy(target, myGen, maxHoldSec, targetPart)
-    if not (target and isMobAlive(target)) then return false end
+function Fn.engageTargetLegacy(target, myGen, maxHoldSec, targetPart)
+    if not (target and Fn.isMobAlive(target)) then return false end
     local deadline = os.clock() + (maxHoldSec or 10)
     -- targetPart (optional) = จุดที่ใช้บินเข้า/หันหน้า/วัดระยะแทน modelPart(target) เช่น UpperTorsoScarf ของบอส
     local cachedPart = nil
@@ -8991,16 +8993,16 @@ local function engageTargetLegacy(target, myGen, maxHoldSec, targetPart)
     -- บังคับหันหน้าตัวละครเข้าหามอนทุกเฟรมระหว่างตี
     -- (เซ็ต CFrame แค่ครั้งเดียวก่อน swing เกม/local script อาจหมุนตัวกลับทิศเดิม)
     local faceConn = RunService.RenderStepped:Connect(function()
-        if not isMobAlive(target) then return end
+        if not Fn.isMobAlive(target) then return end
         local t = resolvePart()
         if t then faceTo(t.Position) end
     end)
 
-    while isRunning(myGen) and isMobAlive(target) and os.clock() < deadline do
-        if not isPlayerAlive() then
+    while Fn.isRunning(myGen) and Fn.isMobAlive(target) and os.clock() < deadline do
+        if not Fn.isPlayerAlive() then
             break
         end
-        local root = getHRP()
+        local root = Fn.getHRP()
         local tp = resolvePart()
         if not (root and tp) then
             task.wait(0.1)
@@ -9010,18 +9012,18 @@ local function engageTargetLegacy(target, myGen, maxHoldSec, targetPart)
         local dist = (root.Position - tp.Position).Magnitude
         if dist > Config.attackDist then
             flyTo(tp.Position, Config.attackDist - 1, 8, myGen, function()
-                return isMobAlive(target)
+                return Fn.isMobAlive(target)
             end)
         end
 
-        if isMobAlive(target) and isPlayerAlive() then
+        if Fn.isMobAlive(target) and Fn.isPlayerAlive() then
             local tp2 = resolvePart()
             if tp2 then
                 faceTo(tp2.Position)
-                attackWeapon()
+                Fn.attackWeapon()
                 faceTo(tp2.Position)
-                skillUse("Z", "SkillA", 6)
-                skillUse("X", "SkillB", 10)
+                Fn.skillUse("Z", "SkillA", 6)
+                Fn.skillUse("X", "SkillB", 10)
                 faceTo(tp2.Position)
             end
         end
@@ -9029,11 +9031,11 @@ local function engageTargetLegacy(target, myGen, maxHoldSec, targetPart)
     end
 
     pcall(function() faceConn:Disconnect() end)
-    return not isMobAlive(target)
+    return not Fn.isMobAlive(target)
 end
 
-local function engageTarget(target, myGen, maxHoldSec, targetPart)
-    if not (target and isMobAlive(target)) then return false end
+function Fn.engageTarget(target, myGen, maxHoldSec, targetPart)
+    if not (target and Fn.isMobAlive(target)) then return false end
     local ms = Addons.ms
     if ms and ms.combatAttack then
         local cachedPart = nil
@@ -9046,20 +9048,20 @@ local function engageTarget(target, myGen, maxHoldSec, targetPart)
         -- บังคับปล่อย hover/tween ของ frostbound เองก่อน ให้ ms คุมตัวละคร
         cancelTween()
         ms.combatAttack(resolvePart, {
-            isAlive = function() return isMobAlive(target) end,
-            shouldContinue = function() return isRunning(myGen) and isPlayerAlive() end,
+            isAlive = function() return Fn.isMobAlive(target) end,
+            shouldContinue = function() return Fn.isRunning(myGen) and Fn.isPlayerAlive() end,
             timeout = maxHoldSec or 10,
         })
-        return not isMobAlive(target)
+        return not Fn.isMobAlive(target)
     end
-    return engageTargetLegacy(target, myGen, maxHoldSec, targetPart)
+    return Fn.engageTargetLegacy(target, myGen, maxHoldSec, targetPart)
 end
 
 ----------------------------------------------------------------
 -- Step 1: ตรวจ PlaceId แล้วสร้างห้องเข้า Frostbound
 ----------------------------------------------------------------
-local function stepEnsureInDungeon(myGen)
-    if inFrostboundPlace() then
+function Fn.stepEnsureInDungeon(myGen)
+    if Fn.inFrostboundPlace() then
         log("อยู่ใน Frostbound Workshop แล้ว (PlaceId=" .. tostring(game.PlaceId) .. ")")
         return true
     end
@@ -9068,32 +9070,32 @@ local function stepEnsureInDungeon(myGen)
     local size = math.clamp(math.floor(tonumber(Config.partySize) or 1), 1, 4)
 
     setStatus("Auto Frostbound: กำลังสร้างห้อง...")
-    while isRunning(myGen) and not inFrostboundPlace() do
+    while Fn.isRunning(myGen) and not Fn.inFrostboundPlace() do
         -- ลำดับเดียวกับโค้ดเก่าที่ใช้ได้ (attemptEnterFrostbound):
         -- ChooseTier -> Search -> Respond(true) -> DungeonService.Enter
-        invokeRF("DungeonService", "ChooseTier", diff)
+        Fn.invokeRF("DungeonService", "ChooseTier", diff)
         task.wait(0.3)
-        invokeRF("MatchmakingService", "Search", DUNGEON_NAME, diff, size, 0)
+        Fn.invokeRF("MatchmakingService", "Search", DUNGEON_NAME, diff, size, 0)
         task.wait(0.3)
-        invokeRF("MatchmakingService", "Respond", true)
+        Fn.invokeRF("MatchmakingService", "Respond", true)
         task.wait(0.3)
-        invokeRF("DungeonService", "Enter", 1)
+        Fn.invokeRF("DungeonService", "Enter", 1)
 
         -- ไม่ดูค่าที่ remote คืน แต่ดูว่าวาร์ปเข้า PlaceId ของดันจริงไหม
         setStatus("Auto Frostbound: ส่งคำขอเข้าดันแล้ว รอวาร์ป...")
         local waitEnd = os.clock() + 30
-        while isRunning(myGen) and not inFrostboundPlace() and os.clock() < waitEnd do
+        while Fn.isRunning(myGen) and not Fn.inFrostboundPlace() and os.clock() < waitEnd do
             task.wait(0.5)
         end
-        if inFrostboundPlace() then
+        if Fn.inFrostboundPlace() then
             return true
         end
 
-        logWarn("ยังไม่เข้าดัน (PlaceId=" .. tostring(game.PlaceId) .. ") ลองใหม่ใน " .. tostring(Config.matchmakingRetrySec) .. " วิ")
+        Fn.logWarn("ยังไม่เข้าดัน (PlaceId=" .. tostring(game.PlaceId) .. ") ลองใหม่ใน " .. tostring(Config.matchmakingRetrySec) .. " วิ")
         setStatus("Auto Frostbound: เข้าดันไม่สำเร็จ ลองใหม่...")
         task.wait(Config.matchmakingRetrySec)
     end
-    return inFrostboundPlace()
+    return Fn.inFrostboundPlace()
 end
 
 ----------------------------------------------------------------
@@ -9104,28 +9106,28 @@ end
 -- ลำดับใหม่: หา/ตีมอนรอบๆ ตัวก่อนทุกครั้งที่เจอ -> มอนหมดค่อยบินไปชิด Sleigh ให้ Sleigh เดิน
 -- (ไม่บินตาม Sleigh ตลอดเวลาแล้วรอให้มอนมาอยู่ใกล้ Sleigh ค่อยตี)
 ----------------------------------------------------------------
-local function stepEscortSleigh(myGen)
+function Fn.stepEscortSleigh(myGen)
     setStatus("Auto Frostbound [2/4]: เริ่ม escort Sleigh (ตีมอนรอบๆ ก่อน)")
     log("เริ่ม Stage 2: Escort Sleigh")
 
     local t0 = os.clock()
     local lastText = nil
 
-    while isRunning(myGen) and inFrostboundPlace() and (os.clock() - t0 < Config.stageMaxSec) do
-        if not waitForCharacter(myGen, 10) then
+    while Fn.isRunning(myGen) and Fn.inFrostboundPlace() and (os.clock() - t0 < Config.stageMaxSec) do
+        if not Fn.waitForCharacter(myGen, 10) then
             setStatus("Auto Frostbound [2/4]: รอตัวละครเกิดใหม่...")
             task.wait(0.5)
         else
-            local objText = getObjectivesText()
-            local root = getHRP()
-            local cubePos = getSleighCubePos()
+            local objText = Fn.getObjectivesText()
+            local root = Fn.getHRP()
+            local cubePos = Fn.getSleighCubePos()
 
             if objText ~= lastText then
                 lastText = objText
                 log(("Stage 2: ContentText = %q"):format(objText))
             end
 
-            if isGoThroughBigDoorsText(objText) or isHoldOutText(objText) then
+            if Fn.isGoThroughBigDoorsText(objText) or Fn.isHoldOutText(objText) then
                 -- "Go through the big doors" = Sleigh ถึงประตูแล้ว / "Hold out until the attack ends" = เข้า stage 3 แล้ว
                 log(("Stage 2 จบ: ContentText = %q (%.1f วิ)"):format(objText, os.clock() - t0))
                 setStatus("Auto Frostbound [2/4]: เข้า stage 3 แล้ว ไปคุ้มกันต้นคริสต์มาส")
@@ -9135,16 +9137,16 @@ local function stepEscortSleigh(myGen)
 
             -- 1) หามอนรอบตัว/รอบ Sleigh ก่อน -> ตีให้หมด (ใช้ sleighMobRadius = ระยะรอบจุดยืนรอ)
             local origin = (root and root.Position) or cubePos
-            local mob = origin and findNearestMob(origin, Config.sleighMobRadius or 10)
+            local mob = origin and Fn.findNearestMob(origin, Config.sleighMobRadius or 10)
             if mob then
                 setStatus(("Auto Frostbound [2/4]: ตีมอนรอบๆ (%s)"):format(tostring(mob.Name)))
-                engageTarget(mob, myGen, 20)
+                Fn.engageTarget(mob, myGen, 20)
                 task.wait(0.1)
             elseif cubePos and root and (root.Position - cubePos).Magnitude > 4 then
                 -- 2) มอนหมดแล้ว -> บินไปชิด Sleigh (Cube.022) ให้ Sleigh เดิน
                 setStatus("Auto Frostbound [2/4]: มอนหมดแล้ว บินไปที่ Sleigh (Cube.022)")
                 flyTo(cubePos, 3, 25, myGen, function()
-                    return isRunning(myGen) and isPlayerAlive()
+                    return Fn.isRunning(myGen) and Fn.isPlayerAlive()
                 end, true)
             elseif cubePos then
                 setStatus("Auto Frostbound [2/4]: อยู่ชิด Sleigh แล้ว รอ Sleigh เดิน")
@@ -9156,30 +9158,30 @@ local function stepEscortSleigh(myGen)
         end
     end
 
-    logWarn("Stage 2: หมดเวลาหรือถูกหยุดก่อนเห็น \"Go through the big doors\"")
+    Fn.logWarn("Stage 2: หมดเวลาหรือถูกหยุดก่อนเห็น \"Go through the big doors\"")
     return false
 end
 
 ----------------------------------------------------------------
 -- Step 3: ป้องกัน Christmas Tree จนเวลาหมดและฆ่ามอนหมด
 ----------------------------------------------------------------
-local function stepDefendChristmasTree(myGen)
+function Fn.stepDefendChristmasTree(myGen)
     log("เริ่ม Stage 3: Christmas Tree")
-    if isGoThroughBigDoorsText(getObjectivesText()) then
-        setStatus(L("frostboundStatusDoors"))
+    if Fn.isGoThroughBigDoorsText(Fn.getObjectivesText()) then
+        setStatus(Fn.L("frostboundStatusDoors"))
         local ok, door = pcall(function()
             return Workspace.RaidLevels["1"].Map["Stage 2"].Exterior:GetChildren()[3].Doors.Door
         end)
         local doorPart = ok and modelPart(door)
         if not doorPart then
-            setStatus(L("frostboundStatusDoorWait"))
+            setStatus(Fn.L("frostboundStatusDoorWait"))
             return false
         end
-        if not flyTo(doorPart.Position, 3, 25, myGen, nil, true) or not isRunning(myGen) then return false end
+        if not flyTo(doorPart.Position, 3, 25, myGen, nil, true) or not Fn.isRunning(myGen) then return false end
     end
     setStatus("Auto Frostbound [3/4]: กำลังบินไปที่ Christmas Tree")
 
-    local treePos = getChristmasTreePos()
+    local treePos = Fn.getChristmasTreePos()
     if treePos then
         flyTo(treePos, 10, 25, myGen)
     end
@@ -9190,25 +9192,25 @@ local function stepDefendChristmasTree(myGen)
     local timerDone = false
     local clearConfirmAt = nil
 
-    while isRunning(myGen) and inFrostboundPlace() and (os.clock() - t0 < Config.stageMaxSec) do
-        if not waitForCharacter(myGen, 10) then
+    while Fn.isRunning(myGen) and Fn.inFrostboundPlace() and (os.clock() - t0 < Config.stageMaxSec) do
+        if not Fn.waitForCharacter(myGen, 10) then
             setStatus("Auto Frostbound [3/4]: รอตัวละครเกิดใหม่...")
             task.wait(0.5)
         else
-            local objText = getObjectivesText()
+            local objText = Fn.getObjectivesText()
             if objText ~= lastObjText then
                 lastObjText = objText
                 log(("Stage 3: ContentText = %q"):format(objText))
             end
-            if isGoThroughFrozenCaveText(objText) then
+            if Fn.isGoThroughFrozenCaveText(objText) then
                 -- ข้อความเปลี่ยนเป็นของ stage 4 = การป้องกันจบแล้ว
                 timerDone = true
             end
 
-            local timerText = getTreeTimerText()
+            local timerText = Fn.getTreeTimerText()
             if timerText ~= nil then
                 sawTimerRow = true
-                if isTimerFinished(timerText) then
+                if Fn.isTimerFinished(timerText) then
                     timerDone = true
                 end
             elseif sawTimerRow then
@@ -9218,17 +9220,17 @@ local function stepDefendChristmasTree(myGen)
             end
 
             -- จบ Stage 3 ต้องดูจาก timer ของต้นคริสต์มาสเท่านั้น (ไม่ใช้ EdgeArrow ซึ่งอาจขึ้นจากอย่างอื่น)
-            treePos = getChristmasTreePos() or treePos
-            local root = getHRP()
+            treePos = Fn.getChristmasTreePos() or treePos
+            local root = Fn.getHRP()
             local anchorPos = treePos or (root and root.Position)
 
             if timerDone then
                 -- เวลาหมดแล้ว: เคลียร์มอนที่ยังเหลือทั้งหมดใน Living ก่อนจบ ("รอเวลาหมดและมอนตายหมด")
-                local straggler = findNearestMob((root and root.Position) or anchorPos, math.huge)
+                local straggler = Fn.findNearestMob((root and root.Position) or anchorPos, math.huge)
                 if straggler then
                     clearConfirmAt = nil
                     setStatus(("Auto Frostbound [3/4]: เวลาหมดแล้ว เคลียร์มอนที่เหลือใน Living (%s)"):format(tostring(straggler.Name)))
-                    engageTarget(straggler, myGen, 20)
+                    Fn.engageTarget(straggler, myGen, 20)
                     task.wait(0.15)
                 elseif treePos and root and (root.Position - treePos).Magnitude > 14 then
                     setStatus("Auto Frostbound [3/4]: บินกลับไปที่ Christmas Tree")
@@ -9245,10 +9247,10 @@ local function stepDefendChristmasTree(myGen)
                 end
             else
                 -- ยังไม่หมดเวลา: ไล่ตีมอนที่เกิดรอบต้นคริสต์มาสเรื่อยๆ
-                local mob = findNearestMob(anchorPos, Config.mobSearchRadius)
+                local mob = Fn.findNearestMob(anchorPos, Config.mobSearchRadius)
                 if mob then
                     setStatus(("Auto Frostbound [3/4]: ตีมอนป้องกันต้นคริสต์มาส (%s)"):format(timerText or "running"))
-                    engageTarget(mob, myGen, 10)
+                    Fn.engageTarget(mob, myGen, 10)
                     -- หลังตีจบ ลูปจะเช็คมอนตัวถัดไปเอง (ถ้าหมดจะเข้า branch else แล้วบินกลับต้นคริสต์มาส)
                 else
                     if treePos and root and (root.Position - treePos).Magnitude > 14 then
@@ -9263,34 +9265,34 @@ local function stepDefendChristmasTree(myGen)
     end
 
     if timerDone then
-        local h = getHRP()
-        local origin = (h and h.Position) or getChristmasTreePos()
-        if not findNearestMob(origin, math.huge) then
+        local h = Fn.getHRP()
+        local origin = (h and h.Position) or Fn.getChristmasTreePos()
+        if not Fn.findNearestMob(origin, math.huge) then
             return true
         end
     end
-    logWarn("Stage 3: หมดเวลาหรือถูกหยุดก่อนเวลาจบ/ยังมีมอนเหลือ")
+    Fn.logWarn("Stage 3: หมดเวลาหรือถูกหยุดก่อนเวลาจบ/ยังมีมอนเหลือ")
     return false
 end
 
 ----------------------------------------------------------------
 -- Step 4: บินไปประตูห้องบอส แล้วตีบอส Lava Golem
 ----------------------------------------------------------------
-local function stepBossFight(myGen)
+function Fn.stepBossFight(myGen)
     setStatus("Auto Frostbound [4/4]: กำลังไป Stage 4 (Frozen Cave)")
-    local stage, objText = detectStageFromTracker()
+    local stage, objText = Fn.detectStageFromTracker()
     log(("Stage 4: tracker stage=%s ContentText=%q"):format(tostring(stage), tostring(objText)))
 
     -- 1) "Go through the frozen cave" = อยู่ Stage 4 -> บินไปประตู Frozen Cave ฝั่ง Right
-    if isGoThroughFrozenCaveText(objText) then
-        local cavePos = getFrozenCavePos()
+    if Fn.isGoThroughFrozenCaveText(objText) then
+        local cavePos = Fn.getFrozenCavePos()
         if cavePos then
             setStatus("Auto Frostbound [4/4]: บินไปตาม \"Go through the frozen cave\"")
             log("Stage 4: บินไปประตู Frozen Cave (Right) pos=" .. tostring(cavePos))
             flyTo(cavePos, 6, 25, myGen)
         else
-            logWarn("Stage 4: เจอ \"Go through the frozen cave\" แต่หาจุดประตู Right ไม่เจอ -> ใช้ประตูเดิม")
-            local door = getBossDoorPart()
+            Fn.logWarn("Stage 4: เจอ \"Go through the frozen cave\" แต่หาจุดประตู Right ไม่เจอ -> ใช้ประตูเดิม")
+            local door = Fn.getBossDoorPart()
             if door then
                 flyTo(door.Position, 8, 25, myGen)
             end
@@ -9298,22 +9300,22 @@ local function stepBossFight(myGen)
     end
 
     -- 2) บินไปจุดรอบอสเกิด (uneven terrain)
-    local spawnPos = getBossSpawnAreaPos()
+    local spawnPos = Fn.getBossSpawnAreaPos()
     if spawnPos then
         setStatus("Auto Frostbound [4/4]: บินไปจุดรอบอสเกิด")
         log("Stage 4: บินไปจุดรอบอสเกิด pos=" .. tostring(spawnPos))
         flyTo(spawnPos, 8, 25, myGen)
     else
-        logWarn("Stage 4: หาจุดรอบอสเกิด (Stone:GetChildren()[199]) ไม่เจอ")
+        Fn.logWarn("Stage 4: หาจุดรอบอสเกิด (Stone:GetChildren()[199]) ไม่เจอ")
     end
 
     -- 3) รอบอส Lava Golem เกิด/โหลดเข้า Workspace.Living
     local waitBossStart = os.clock()
     local boss = nil
-    while isRunning(myGen) and inFrostboundPlace() and os.clock() - waitBossStart < 45 do
-        boss = findBossLavaGolem()
+    while Fn.isRunning(myGen) and Fn.inFrostboundPlace() and os.clock() - waitBossStart < 45 do
+        boss = Fn.findBossLavaGolem()
         if boss then break end
-        if detectStageFromTracker() == 5 then
+        if Fn.detectStageFromTracker() == 5 then
             log("Stage 4 จบ: tracker ขึ้น Workshop Save ระหว่างรอบอส")
             return true
         end
@@ -9322,25 +9324,25 @@ local function stepBossFight(myGen)
     end
 
     if not boss then
-        logWarn("ไม่พบบอส Lava Golem ภายในเวลาที่กำหนด")
+        Fn.logWarn("ไม่พบบอส Lava Golem ภายในเวลาที่กำหนด")
         return false
     end
 
     -- 4) บินเข้าตีบอสโดยใช้จุด LavaGolem.UpperTorsoScarf (บังคับหันหน้าเข้าหาบอสระหว่างตี)
     local t0 = os.clock()
-    while isRunning(myGen) and inFrostboundPlace() and (os.clock() - t0 < Config.stageMaxSec) do
-        if detectStageFromTracker() == 5 then
+    while Fn.isRunning(myGen) and Fn.inFrostboundPlace() and (os.clock() - t0 < Config.stageMaxSec) do
+        if Fn.detectStageFromTracker() == 5 then
             log("Stage 4 เสร็จ: tracker ขึ้น Workshop Save")
             return true
         end
-        if not waitForCharacter(myGen, 10) then
+        if not Fn.waitForCharacter(myGen, 10) then
             setStatus("Auto Frostbound [4/4]: รอตัวละครเกิดใหม่...")
             task.wait(0.5)
         else
-            if not isMobAlive(boss) then
+            if not Fn.isMobAlive(boss) then
                 -- เช็คอีกทีเผื่อมี Lava Golem ตัวใหม่เกิดซ้ำ
-                local another = findBossLavaGolem()
-                if another and isMobAlive(another) then
+                local another = Fn.findBossLavaGolem()
+                if another and Fn.isMobAlive(another) then
                     boss = another
                 else
                     log("Stage 4 เสร็จ: กำจัดบอส Lava Golem แล้ว")
@@ -9348,71 +9350,71 @@ local function stepBossFight(myGen)
                 end
             end
 
-            local atkPart = getBossAttackPart(boss)
+            local atkPart = Fn.getBossAttackPart(boss)
             local hum = boss:FindFirstChildOfClass("Humanoid")
             local hpText = hum and ("%d/%d"):format(math.floor(hum.Health), math.floor(hum.MaxHealth)) or "?"
             setStatus("Auto Frostbound [4/4]: กำลังตีบอส " .. tostring(boss.Name) .. " (" .. hpText .. ")")
 
             if atkPart then
-                engageTarget(boss, myGen, 6, atkPart)
+                Fn.engageTarget(boss, myGen, 6, atkPart)
             else
                 task.wait(0.2)
             end
         end
     end
 
-    return not isMobAlive(boss)
+    return not Fn.isMobAlive(boss)
 end
 
 ----------------------------------------------------------------
 -- Step 5: โหวต Retry แล้วรอรอบใหม่
 ----------------------------------------------------------------
-local function stepRetry(myGen)
+function Fn.stepRetry(myGen)
     if not Config.autoRetry then
         setStatus("Auto Frostbound: จบรอบแล้ว (Auto Retry ปิดอยู่)")
         return false
     end
 
     setStatus("Auto Frostbound [5/5]: เห็น \"Workshop Save\" -> รอ 7 วิแล้วกด Retry")
-    log(("Stage 5: auto retry in 7s (ContentText = %q)"):format(getObjectivesText()))
+    log(("Stage 5: auto retry in 7s (ContentText = %q)"):format(Fn.getObjectivesText()))
     local waitStart = os.clock()
-    while isRunning(myGen) and os.clock() - waitStart < 7 do
+    while Fn.isRunning(myGen) and os.clock() - waitStart < 7 do
         task.wait(0.2)
     end
-    if not isRunning(myGen) then return false end
+    if not Fn.isRunning(myGen) then return false end
     -- ปล่อย hover/noclip ของ ms ก่อนโหวต Retry เกมจะได้รีเซ็ตรอบ/วาร์ปตัวละครได้โดยไม่ชนกับ CFrame ที่ค้างอยู่
     cancelTween()
     local msr = Addons.ms
     if msr and msr.cancelTween then pcall(msr.cancelTween) end
-    local ok, _ = invokeRaidRetry()
+    local ok, _ = Fn.invokeRaidRetry()
     if not ok then
         task.wait(1.5)
-        if isRunning(myGen) then
-            invokeRaidRetry()
+        if Fn.isRunning(myGen) then
+            Fn.invokeRaidRetry()
         end
     end
 
     -- รอ tracker ออกจากข้อความ Workshop Save / Sleigh % รีเซ็ตก่อนวน loop ถัดไป (ไม่นาน)
     local waitEnd = os.clock() + 10
     local reset = false
-    while isRunning(myGen) and os.clock() < waitEnd do
-        if not isWorkshopSaveText(getObjectivesText()) then
+    while Fn.isRunning(myGen) and os.clock() < waitEnd do
+        if not Fn.isWorkshopSaveText(Fn.getObjectivesText()) then
             reset = true
             break
         end
-        local pct = getSleighPercent()
+        local pct = Fn.getSleighPercent()
         if pct and pct < 100 then
             reset = true
             break
         end
         task.wait(0.5)
     end
-    if isRunning(myGen) and not reset then
-        logWarn("Stage 5: Retry แล้วแต่ tracker ยังไม่รีเซ็ตภายใน 10 วิ (วน loop ต่อ)")
+    if Fn.isRunning(myGen) and not reset then
+        Fn.logWarn("Stage 5: Retry แล้วแต่ tracker ยังไม่รีเซ็ตภายใน 10 วิ (วน loop ต่อ)")
     end
     -- รอรอบใหม่นิ่งก่อน (เกมกำลังสร้างแมพ/ตัวละคร/UI) กัน loop ไปตีมอน/อ่าน UI ระหว่างเกมโหลด
     local settleEnd = os.clock() + 1.5
-    while isRunning(myGen) and os.clock() < settleEnd do
+    while Fn.isRunning(myGen) and os.clock() < settleEnd do
         task.wait(0.2)
     end
     return true
@@ -9421,25 +9423,25 @@ end
 ----------------------------------------------------------------
 -- Main Standalone Loop
 ----------------------------------------------------------------
-local function runLoop(myGen)
+function Fn.runLoop(myGen)
     log("เริ่มทำงาน (diff=" .. tostring(Config.difficulty) .. ", partySize=" .. tostring(Config.partySize) .. ", autoRetry=" .. tostring(Config.autoRetry) .. ")")
-    startNoclip()
+    Fn.startNoclip()
 
     local okLoop, errLoop = pcall(function()
-        while isRunning(myGen) do
+        while Fn.isRunning(myGen) do
             -- 1) ตรวจ PlaceId ก่อนสร้างห้อง
-            if not stepEnsureInDungeon(myGen) then
+            if not Fn.stepEnsureInDungeon(myGen) then
                 break
             end
 
             -- รอแมพ Stage 1 โหลด
             local mapWait = os.clock() + 30
-            while isRunning(myGen) and inFrostboundPlace() and not getFrostboundMap() and os.clock() < mapWait do
+            while Fn.isRunning(myGen) and Fn.inFrostboundPlace() and not Fn.getFrostboundMap() and os.clock() < mapWait do
                 setStatus("Auto Frostbound: รอโหลด Stage 1...")
                 task.wait(0.5)
             end
-            if not isRunning(myGen) then break end
-            if not waitForCharacter(myGen, 15) then
+            if not Fn.isRunning(myGen) then break end
+            if not Fn.waitForCharacter(myGen, 15) then
                 task.wait(1)
                 continue
             end
@@ -9449,8 +9451,8 @@ local function runLoop(myGen)
             --   stage ไหนยังไม่จบ step จะคืนค่าออกมาแล้ววนเข้า stage เดิมซ้ำ
             local needRetry = false
             local lastStage, lastText = nil, nil
-            while isRunning(myGen) and inFrostboundPlace() and not needRetry do
-                local stage, objText = detectStageFromTracker()
+            while Fn.isRunning(myGen) and Fn.inFrostboundPlace() and not needRetry do
+                local stage, objText = Fn.detectStageFromTracker()
                 if stage ~= lastStage or objText ~= lastText then
                     lastStage, lastText = stage, objText
                     log(("Tracker: stage=%s ContentText=%q"):format(tostring(stage), tostring(objText)))
@@ -9458,18 +9460,18 @@ local function runLoop(myGen)
 
                 if stage == 5 then
                     -- "Workshop Save..." = จบบอสแล้ว -> auto retry แล้ววน loop ใหม่ทันที
-                    needRetry = stepRetry(myGen)
+                    needRetry = Fn.stepRetry(myGen)
                     if not needRetry then
                         return -- Auto Retry ปิดอยู่: จบการทำงาน
                     end
                 elseif stage == 4 then
-                    stepBossFight(myGen)
+                    Fn.stepBossFight(myGen)
                     task.wait(0.3)
                 elseif stage == 3 then
-                    stepDefendChristmasTree(myGen)
+                    Fn.stepDefendChristmasTree(myGen)
                     task.wait(0.3)
                 elseif stage == 2 then
-                    stepEscortSleigh(myGen)
+                    Fn.stepEscortSleigh(myGen)
                     task.wait(0.3)
                 elseif stage == 1 then
                     setStatus("Auto Frostbound: รอข้อความ Objective ใน tracker...")
@@ -9480,20 +9482,20 @@ local function runLoop(myGen)
                     task.wait(0.5)
                 end
             end
-            if not isRunning(myGen) then break end
+            if not Fn.isRunning(myGen) then break end
             -- needRetry = true -> วนกลับไปเริ่มรอบใหม่ด้านบน (ตรวจ PlaceId/รอแมพ/อ่าน tracker ใหม่)
             -- ถ้าออกจาก loop เพราะหลุดดันเจี้ยน -> วนกลับไปสร้างห้องใหม่ด้านบนเหมือนกัน
         end
     end)
 
     if not okLoop then
-        logWarn("Main loop error: " .. tostring(errLoop))
+        Fn.logWarn("Main loop error: " .. tostring(errLoop))
     end
 
     if myGen == runGen then
         Config.enabled = false -- loop จบเอง/error: ปลดสถานะ enabled เพื่อให้กด Start ใหม่ได้และปุ่มไม่ค้าง On
         cancelTween()
-        stopNoclip()
+        Fn.stopNoclip()
         setStatus("Stopped")
         local ms = Addons.ms
         if ms and ms.refreshUI then pcall(ms.refreshUI) end
@@ -9529,7 +9531,7 @@ function AutoFrostbound.start()
             return
         end
         task.wait(0.05)
-        runLoop(myGen)
+        Fn.runLoop(myGen)
     end)
 end
 
@@ -9540,7 +9542,7 @@ function AutoFrostbound.stop()
     -- ยกเลิก tween กลางของ The Forge ด้วย ไม่งั้นตัวละครค้างบินต่อหลังปิดสวิตช์
     local ms0 = Addons.ms
     if ms0 and ms0.cancelTween then pcall(ms0.cancelTween) end
-    stopNoclip()
+    Fn.stopNoclip()
     setStatus("Stopped")
     log("หยุดทำงาน")
     local ms = Addons.ms
@@ -9637,7 +9639,7 @@ Addons.noclip = {
 
 -- Dedicated Auto Frostbound Tab (แยกออกจาก Combat/Raid และอยู่ใน do..end กันเกินลิมิต 200 locals)
 do
-local fbLeft = uiRefs.tabFrostbound:Section({ Side = "Left", SubTab = L("tabFrostbound") })
+local fbLeft = uiRefs.tabFrostbound:Section({ Side = "Left", SubTab = Fn.L("tabFrostbound") })
 fbLeft:Header({ Name = "Frostbound Workshop" })
 
 local fbStatusPara = fbLeft:Paragraph({
@@ -9655,22 +9657,22 @@ if Addons.frostbound and Addons.frostbound.setOnStatus then
     end)
 end
 
-local frostboundToggle = makeToggle(fbLeft, "cardFrostbound", (Addons.frostbound and Addons.frostbound.isEnabled and Addons.frostbound.isEnabled()) or false, function(value)
+local frostboundToggle = Fn.makeToggle(fbLeft, "cardFrostbound", (Addons.frostbound and Addons.frostbound.isEnabled and Addons.frostbound.isEnabled()) or false, function(value)
     CFG.autoFrostbound = value and true or false
     if Addons.frostbound and Addons.frostbound.setEnabled then pcall(Addons.frostbound.setEnabled, value) end
     saveConfig()
 end)
 uiRefs.autoFrostbound = frostboundToggle
 
-addDesc(fbLeft, "cardFrostboundRetry", "cardFrostboundRetryDesc")
-local frostboundRetryToggle = makeToggle(fbLeft, "cardFrostboundRetry", (Addons.frostbound and Addons.frostbound.getAutoRetry and Addons.frostbound.getAutoRetry()) == true, function(value)
+Fn.addDesc(fbLeft, "cardFrostboundRetry", "cardFrostboundRetryDesc")
+local frostboundRetryToggle = Fn.makeToggle(fbLeft, "cardFrostboundRetry", (Addons.frostbound and Addons.frostbound.getAutoRetry and Addons.frostbound.getAutoRetry()) == true, function(value)
     CFG.frostboundAutoRetry = value and true or false
     if Addons.frostbound and Addons.frostbound.setAutoRetry then pcall(Addons.frostbound.setAutoRetry, value) end
     saveConfig()
 end)
 uiRefs.autoFrostboundRetry = frostboundRetryToggle
 
-local fbRight = uiRefs.tabFrostbound:Section({ Side = "Right", SubTab = L("tabFrostbound") })
+local fbRight = uiRefs.tabFrostbound:Section({ Side = "Right", SubTab = Fn.L("tabFrostbound") })
 fbRight:Header({ Name = "ตั้งค่าดันเจี้ยน" })
 
 local FROSTBOUND_DIFF_OPTIONS = { "Normal (1)", "Hard (2)" }
@@ -9738,11 +9740,11 @@ end
 Boot.advance(70)
 
 addR = tabRaid:Section({ Side = "Left", SubTab = "Raid" })
-local hdrRaid = addR:Header({ Name = L("grpRaid") })
-addLoc(hdrRaid, "Header", "grpRaid")
+local hdrRaid = addR:Header({ Name = Fn.L("grpRaid") })
+Fn.addLoc(hdrRaid, "Header", "grpRaid")
 
-addDesc(addR, "cardRaid", "cardRaidDesc")
-local raidToggle = makeToggle(addR, "cardRaid", CFG.autoRaid, function(value)
+Fn.addDesc(addR, "cardRaid", "cardRaidDesc")
+local raidToggle = Fn.makeToggle(addR, "cardRaid", CFG.autoRaid, function(value)
     CFG.autoRaid = value
     if value then CFG.autoAbyss = false; syncToggle(uiRefs.autoAbyss, false) end
     if Addons.raid and Addons.raid.setRaidEnabled then pcall(Addons.raid.setRaidEnabled, value)
@@ -9751,52 +9753,52 @@ local raidToggle = makeToggle(addR, "cardRaid", CFG.autoRaid, function(value)
 end)
 uiRefs.autoRaid = raidToggle
 
-addDesc(addR, "cardRaidDelay", "cardRaidDelayDesc")
-local raidDelayInput = makeNumberInput(addR, "cardRaidDelay", CFG.raidDelay, 3, 120, function(v)
+Fn.addDesc(addR, "cardRaidDelay", "cardRaidDelayDesc")
+local raidDelayInput = Fn.makeNumberInput(addR, "cardRaidDelay", CFG.raidDelay, 3, 120, function(v)
     CFG.raidDelay = v
     if Addons.raid and Addons.raid.setDelay then pcall(Addons.raid.setDelay, v) end
 end)
 uiRefs.raidDelay = raidDelayInput
 
-addDesc(addR, "cardRaidMax", "cardRaidMaxDesc")
-local raidMaxInput = makeNumberInput(addR, "cardRaidMax", CFG.raidMaxSec, 30, 1800, function(v)
+Fn.addDesc(addR, "cardRaidMax", "cardRaidMaxDesc")
+local raidMaxInput = Fn.makeNumberInput(addR, "cardRaidMax", CFG.raidMaxSec, 30, 1800, function(v)
     CFG.raidMaxSec = v
     if Addons.raid and Addons.raid.setMaxSec then pcall(Addons.raid.setMaxSec, v) end
 end)
 uiRefs.raidMaxSec = raidMaxInput
 
-addDesc(addR, "cardRaidDiff", "cardRaidDiffDesc")
-local raidDiffInput = makeNumberInput(addR, "cardRaidDiff", CFG.raidDiff, 1, 5, function(v)
+Fn.addDesc(addR, "cardRaidDiff", "cardRaidDiffDesc")
+local raidDiffInput = Fn.makeNumberInput(addR, "cardRaidDiff", CFG.raidDiff, 1, 5, function(v)
     CFG.raidDiff = v
     if Addons.raid and Addons.raid.setRaidDiff then pcall(Addons.raid.setRaidDiff, v) end
 end)
 uiRefs.raidDiff = raidDiffInput
 
-addDesc(addR, "cardRaidSize", "cardRaidSizeDesc")
-local raidSizeInput = makeNumberInput(addR, "cardRaidSize", CFG.raidSize, 1, 4, function(v)
+Fn.addDesc(addR, "cardRaidSize", "cardRaidSizeDesc")
+local raidSizeInput = Fn.makeNumberInput(addR, "cardRaidSize", CFG.raidSize, 1, 4, function(v)
     CFG.raidSize = v
     if Addons.raid and Addons.raid.setRaidSize then pcall(Addons.raid.setRaidSize, v) end
 end)
 uiRefs.raidSize = raidSizeInput
 
-addDesc(addR, "cardRaidRevive", "cardRaidReviveDesc")
-local raidReviveToggle = makeToggle(addR, "cardRaidRevive", CFG.raidAutoRevive, function(value)
+Fn.addDesc(addR, "cardRaidRevive", "cardRaidReviveDesc")
+local raidReviveToggle = Fn.makeToggle(addR, "cardRaidRevive", CFG.raidAutoRevive, function(value)
     CFG.raidAutoRevive = value
     if Addons.raid and Addons.raid.setRevive then pcall(Addons.raid.setRevive, value) end
     saveConfig()
 end)
 uiRefs.raidAutoRevive = raidReviveToggle
 
-addDesc(addR, "cardRaidVote", "cardRaidVoteDesc")
-local raidVoteToggle = makeToggle(addR, "cardRaidVote", CFG.raidAutoVote, function(value)
+Fn.addDesc(addR, "cardRaidVote", "cardRaidVoteDesc")
+local raidVoteToggle = Fn.makeToggle(addR, "cardRaidVote", CFG.raidAutoVote, function(value)
     CFG.raidAutoVote = value
     if Addons.raid and Addons.raid.setVote then pcall(Addons.raid.setVote, value) end
     saveConfig()
 end)
 uiRefs.raidAutoVote = raidVoteToggle
 
-addDesc(addR, "cardRaidSkipCutscene", "cardRaidSkipCutsceneDesc")
-local raidSkipToggle = makeToggle(addR, "cardRaidSkipCutscene", CFG.raidSkipCutscene, function(value)
+Fn.addDesc(addR, "cardRaidSkipCutscene", "cardRaidSkipCutsceneDesc")
+local raidSkipToggle = Fn.makeToggle(addR, "cardRaidSkipCutscene", CFG.raidSkipCutscene, function(value)
     CFG.raidSkipCutscene = value
     if Addons.raid and Addons.raid.setSkipCutscene then pcall(Addons.raid.setSkipCutscene, value) end
     saveConfig()
@@ -9804,7 +9806,7 @@ end)
 uiRefs.raidSkipCutscene = raidSkipToggle
 
 local raidLeaveBtn = addR:Button({
-    Name = L("cardRaidLeave"),
+    Name = Fn.L("cardRaidLeave"),
     Callback = function()
         if Addons.raid and Addons.raid.leave then
             local ok, err = Addons.raid.leave()
@@ -9812,64 +9814,64 @@ local raidLeaveBtn = addR:Button({
         end
     end,
 })
-addLoc(raidLeaveBtn, "Button", "cardRaidLeave")
+Fn.addLoc(raidLeaveBtn, "Button", "cardRaidLeave")
 
 -- Auto Boss (ย้ายมารวมกับ Raid / Tower of Hell)
-local hdrBoss = addR:Header({ Name = L("grpBoss") })
-addLoc(hdrBoss, "Header", "grpBoss")
+local hdrBoss = addR:Header({ Name = Fn.L("grpBoss") })
+Fn.addLoc(hdrBoss, "Header", "grpBoss")
 
-addDesc(addR, "cardBossTarget", "cardBossTargetDesc")
+Fn.addDesc(addR, "cardBossTarget", "cardBossTargetDesc")
 -- แปลงชื่อที่แสดงใน dropdown กับชื่อบอสจริงในเกม (ใช้ตอนซิงก์ UI)
-local function bossNameFromLabel(value)
-    if value == L("bossTargetGolem") then return "Golem" end
-    if value == L("bossTargetAsura") then return "Asura's Incarnate" end
+function Fn.bossNameFromLabel(value)
+    if value == Fn.L("bossTargetGolem") then return "Golem" end
+    if value == Fn.L("bossTargetAsura") then return "Asura's Incarnate" end
     return "Skeleton King"
 end
-local bossTargetDrop = makeMulti(addR, "cardBossTarget", "boss")
+local bossTargetDrop = Fn.makeMulti(addR, "cardBossTarget", "boss")
 uiRefs.bossTarget = bossTargetDrop
 
-addDesc(addR, "cardBossTravel", "cardBossTravelDesc")
-local bossTravelDrop = makeSingle(addR, "cardBossTravel", function(value)
-    local mode = (value == L("bossTravelTween")) and "tween" or "waypoint"
+Fn.addDesc(addR, "cardBossTravel", "cardBossTravelDesc")
+local bossTravelDrop = Fn.makeSingle(addR, "cardBossTravel", function(value)
+    local mode = (value == Fn.L("bossTravelTween")) and "tween" or "waypoint"
     CFG.bossTravelMode = mode
     if Addons.boss and Addons.boss.setTravelMode then pcall(Addons.boss.setTravelMode, mode) end
     saveConfig()
 end)
 uiRefs.bossTravelDrop = bossTravelDrop
 
-addDesc(addR, "cardBoss", "cardBossDesc")
-local bossToggle = makeToggle(addR, "cardBoss", CFG.autoBoss, function(value)
+Fn.addDesc(addR, "cardBoss", "cardBossDesc")
+local bossToggle = Fn.makeToggle(addR, "cardBoss", CFG.autoBoss, function(value)
     CFG.autoBoss = value
     if Addons.boss and Addons.boss.setEnabled then pcall(Addons.boss.setEnabled, CFG.autoBoss) end
     saveConfig()
 end)
 uiRefs.autoBoss = bossToggle
 
-addDesc(addR, "cardBossTier", "cardBossTierDesc")
-local bossTierSkInput = makeNumberInput(addR, "cardBossTierSkeleton", CFG.bossTier, 1, 4, function(v)
+Fn.addDesc(addR, "cardBossTier", "cardBossTierDesc")
+local bossTierSkInput = Fn.makeNumberInput(addR, "cardBossTierSkeleton", CFG.bossTier, 1, 4, function(v)
     CFG.bossTier = v
     if Addons.boss and Addons.boss.setTierFor then pcall(Addons.boss.setTierFor, "Skeleton King", v) end
 end)
 uiRefs.bossTierSk = bossTierSkInput
-local bossTierGolemInput = makeNumberInput(addR, "cardBossTierGolem", 1, 1, 4, function(v)
+local bossTierGolemInput = Fn.makeNumberInput(addR, "cardBossTierGolem", 1, 1, 4, function(v)
     if Addons.boss and Addons.boss.setTierFor then pcall(Addons.boss.setTierFor, "Golem", v) end
 end)
 uiRefs.bossTierGolem = bossTierGolemInput
-local bossTierAsuraInput = makeNumberInput(addR, "cardBossTierAsura", 3, 1, 4, function(v)
+local bossTierAsuraInput = Fn.makeNumberInput(addR, "cardBossTierAsura", 3, 1, 4, function(v)
     if Addons.boss and Addons.boss.setTierFor then pcall(Addons.boss.setTierFor, "Asura's Incarnate", v) end
 end)
 uiRefs.bossTierAsura = bossTierAsuraInput
 
-addDesc(addR, "cardBossCd", "cardBossCdDesc")
-local bossCdInput = makeNumberInput(addR, "cardBossCd", CFG.bossCooldown, 600, 3600, function(v)
+Fn.addDesc(addR, "cardBossCd", "cardBossCdDesc")
+local bossCdInput = Fn.makeNumberInput(addR, "cardBossCd", CFG.bossCooldown, 600, 3600, function(v)
     CFG.bossCooldown = v
     if Addons.boss and Addons.boss.setCooldownWait then pcall(Addons.boss.setCooldownWait, CFG.bossCooldown) end
 end)
 uiRefs.bossCooldown = bossCdInput
 
 addR = tabMisc:Section({ Side = "Left", SubTab = "Extras" })
-local hdrExtras = addR:Header({ Name = L("grpExtras") })
-addLoc(hdrExtras, "Header", "grpExtras")
+local hdrExtras = addR:Header({ Name = Fn.L("grpExtras") })
+Fn.addLoc(hdrExtras, "Header", "grpExtras")
 
 local extrasMore = {
     { ui = "autoExMastery", card = "cardExMastery", desc = "cardExMasteryDesc", cfg = "autoExMastery", setter = "setMastery" },
@@ -9878,8 +9880,8 @@ local extrasMore = {
     { ui = "autoExRestartWarn", card = "cardExRestartWarn", desc = "cardExRestartWarnDesc", cfg = "autoExRestartWarn", setter = "setRestartWarn" },
 }
 for _, c in ipairs(extrasMore) do
-    addDesc(addR, c.card, c.desc)
-    local t = makeToggle(addR, c.card, CFG[c.cfg], function(value)
+    Fn.addDesc(addR, c.card, c.desc)
+    local t = Fn.makeToggle(addR, c.card, CFG[c.cfg], function(value)
         CFG[c.cfg] = value
         if Addons.extras and Addons.extras[c.setter] then pcall(Addons.extras[c.setter], value) end
         saveConfig()
@@ -9887,8 +9889,8 @@ for _, c in ipairs(extrasMore) do
     uiRefs[c.ui] = t
 end
 
-addDesc(addR, "cardExInterval", "cardExIntervalDesc")
-local extrasIntervalInput = makeNumberInput(addR, "cardExInterval", CFG.autoExInterval, 15, 600, function(v)
+Fn.addDesc(addR, "cardExInterval", "cardExIntervalDesc")
+local extrasIntervalInput = Fn.makeNumberInput(addR, "cardExInterval", CFG.autoExInterval, 15, 600, function(v)
     CFG.autoExInterval = v
     if Addons.extras and Addons.extras.setInterval then pcall(Addons.extras.setInterval, v) end
 end)
@@ -9896,13 +9898,13 @@ uiRefs.extrasInterval = extrasIntervalInput
 
 -- สแกน remote ในแผนที่ (อ่านอย่างเดียว ไม่เรียก ไม่ hook)
 do
-    addDesc(addR, "cardExScan", "cardExScanDesc")
-    local scanStatus = addR:Label({ Text = L("scanIdle") })
+    Fn.addDesc(addR, "cardExScan", "cardExScanDesc")
+    local scanStatus = addR:Label({ Text = Fn.L("scanIdle") })
     local scanStatusLoc = { obj = scanStatus, kind = "Label", key = "scanIdle" }
     uiRefs.loc[#uiRefs.loc + 1] = scanStatusLoc
     local function setScanStatus(key)
         scanStatusLoc.key = key
-        scanStatus:UpdateName(L(key))
+        scanStatus:UpdateName(Fn.L(key))
     end
     local lastScanText = nil
     -- คืนข้อความรายงาน, จำนวนรวม, จำนวน Knit (nil = อ่านไม่ได้)
@@ -9929,8 +9931,8 @@ do
             end
         end
         local lines = {}
-        lines[#lines + 1] = L("scanRepHead"):format(total, knitCount, total - knitCount)
-        lines[#lines + 1] = L("scanRepKnit")
+        lines[#lines + 1] = Fn.L("scanRepHead"):format(total, knitCount, total - knitCount)
+        lines[#lines + 1] = Fn.L("scanRepKnit")
         local keys = {}
         for gk in pairs(knit) do keys[#keys + 1] = gk end
         table.sort(keys)
@@ -9941,7 +9943,7 @@ do
         end
         if #other > 0 then
             table.sort(other)
-            lines[#lines + 1] = L("scanRepOther")
+            lines[#lines + 1] = Fn.L("scanRepOther")
             for _, line in ipairs(other) do
                 lines[#lines + 1] = "  " .. line
             end
@@ -9949,7 +9951,7 @@ do
         return table.concat(lines, "\n"), total, knitCount
     end
     local scanNowBtn = addR:Button({
-        Name = L("cardExScanNow"),
+        Name = Fn.L("cardExScanNow"),
         Callback = function()
             local text, total, knitCount = buildRemoteScanReport()
             if not text then
@@ -9961,12 +9963,12 @@ do
             for line in string.gmatch(text, "[^\n]+") do
                 print("[ForgeMS][Scan] " .. line)
             end
-            logToFile("[Scan] remotes=" .. tostring(total) .. " knit=" .. tostring(knitCount) .. " other=" .. tostring(total - knitCount))
+            Fn.logToFile("[Scan] remotes=" .. tostring(total) .. " knit=" .. tostring(knitCount) .. " other=" .. tostring(total - knitCount))
         end,
     })
-    addLoc(scanNowBtn, "Button", "cardExScanNow")
+    Fn.addLoc(scanNowBtn, "Button", "cardExScanNow")
     local scanCopyBtn = addR:Button({
-        Name = L("cardExScanCopy"),
+        Name = Fn.L("cardExScanCopy"),
         Callback = function()
             if not lastScanText then
                 setScanStatus("scanCopyEmpty")
@@ -9980,32 +9982,32 @@ do
             setScanStatus(ok and "scanCopyDone" or "scanCopyNoApi")
         end,
     })
-    addLoc(scanCopyBtn, "Button", "cardExScanCopy")
+    Fn.addLoc(scanCopyBtn, "Button", "cardExScanCopy")
 end
 
 -- ตรวจของสำคัญในแผนที่ตอนเปิด (อ่านอย่างเดียว ไม่ปิดหรือแก้ค่าอะไรเอง)
 do
-    addDesc(addR, "cardExCheck", "cardExCheckDesc")
-    local mapCheckLabel = addR:Label({ Text = L("checkRunning") })
+    Fn.addDesc(addR, "cardExCheck", "cardExCheckDesc")
+    local mapCheckLabel = addR:Label({ Text = Fn.L("checkRunning") })
     local mapCheckState = { missing = nil, failed = false }
     local function renderMapCheck()
         if not alive or unloading then return end
         if mapCheckState.failed then
-            mapCheckLabel:UpdateName(L("checkFailed"))
+            mapCheckLabel:UpdateName(Fn.L("checkFailed"))
             return
         end
         local missing = mapCheckState.missing
         if not missing then
-            mapCheckLabel:UpdateName(L("checkRunning"))
+            mapCheckLabel:UpdateName(Fn.L("checkRunning"))
             return
         end
         if #missing == 0 then
-            mapCheckLabel:UpdateName(L("checkAllOk"))
+            mapCheckLabel:UpdateName(Fn.L("checkAllOk"))
             return
         end
-        local lines = { L("checkMissingHead"):format(#missing) }
+        local lines = { Fn.L("checkMissingHead"):format(#missing) }
         for _, item in ipairs(missing) do
-            lines[#lines + 1] = L("checkLine"):format(item.name, L(item.feat))
+            lines[#lines + 1] = Fn.L("checkLine"):format(item.name, Fn.L(item.feat))
         end
         mapCheckLabel:UpdateName(table.concat(lines, "\n"))
     end
@@ -10041,7 +10043,7 @@ do
         }
         for _, r in ipairs(remotes) do
             local label = r[1] .. ".RF." .. r[2]
-            local checkOk, found = pcall(getRemote, r[1], r[2])
+            local checkOk, found = pcall(Fn.getRemote, r[1], r[2])
             if (not checkOk) or (not found) then addMiss(label, r[3]) end
         end
 
@@ -10106,7 +10108,7 @@ do
                 print("[ForgeMS][Check] - missing " .. item.name .. " (" .. item.feat .. ")")
                 names[#names + 1] = item.name
             end
-            logToFile("[Check] missing=" .. #missing .. ": " .. table.concat(names, ", "))
+            Fn.logToFile("[Check] missing=" .. #missing .. ": " .. table.concat(names, ", "))
         end
     end
 
@@ -10124,15 +10126,15 @@ end
 -- Forge & Gear: Craft
 addR = tabForge:Section({ Side = "Left", SubTab = "Craft" })
 local hdrCraft = addR:Header({ Name = "CRAFT" })
-addDesc(addR, "cardExCraft", "cardExCraftDesc")
-local exCraftToggle = makeToggle(addR, "cardExCraft", CFG.autoExCraft, function(value)
+Fn.addDesc(addR, "cardExCraft", "cardExCraftDesc")
+local exCraftToggle = Fn.makeToggle(addR, "cardExCraft", CFG.autoExCraft, function(value)
     CFG.autoExCraft = value
     if Addons.extras and Addons.extras.setCraft then pcall(Addons.extras.setCraft, value) end
     saveConfig()
 end)
 uiRefs.autoExCraft = exCraftToggle
 local craftNowBtn = addR:Button({
-    Name = L("cardCraftNow"),
+    Name = Fn.L("cardCraftNow"),
     Callback = function()
         if Addons.extras and Addons.extras.claimCraftNow then
             local ok, msg = Addons.extras.claimCraftNow()
@@ -10140,20 +10142,20 @@ local craftNowBtn = addR:Button({
         end
     end,
 })
-addLoc(craftNowBtn, "Button", "cardCraftNow")
+Fn.addLoc(craftNowBtn, "Button", "cardCraftNow")
 
 -- Forge & Gear: Runes
 addR = tabForge:Section({ Side = "Left", SubTab = "Runes" })
 local hdrRunes = addR:Header({ Name = "RUNES" })
-addDesc(addR, "cardExRunes", "cardExRunesDesc")
-local exRunesToggle = makeToggle(addR, "cardExRunes", CFG.autoExRunes, function(value)
+Fn.addDesc(addR, "cardExRunes", "cardExRunesDesc")
+local exRunesToggle = Fn.makeToggle(addR, "cardExRunes", CFG.autoExRunes, function(value)
     CFG.autoExRunes = value
     if Addons.extras and Addons.extras.setRunes then pcall(Addons.extras.setRunes, value) end
     saveConfig()
 end)
 uiRefs.autoExRunes = exRunesToggle
 local runesNowBtn = addR:Button({
-    Name = L("cardRunesNow"),
+    Name = Fn.L("cardRunesNow"),
     Callback = function()
         if Addons.extras and Addons.extras.runesNow then
             local ok, msg = Addons.extras.runesNow()
@@ -10161,33 +10163,33 @@ local runesNowBtn = addR:Button({
         end
     end,
 })
-addLoc(runesNowBtn, "Button", "cardRunesNow")
+Fn.addLoc(runesNowBtn, "Button", "cardRunesNow")
 
 -- Forge & Gear: Enhancer
 addR = tabForge:Section({ Side = "Left", SubTab = "Enhancer" })
 local hdrEnh = addR:Header({ Name = "ENHANCER" })
-addDesc(addR, "cardExEnhance", "cardExEnhanceDesc")
-local exEnhanceToggle = makeToggle(addR, "cardExEnhance", CFG.autoExEnhance, function(value)
+Fn.addDesc(addR, "cardExEnhance", "cardExEnhanceDesc")
+local exEnhanceToggle = Fn.makeToggle(addR, "cardExEnhance", CFG.autoExEnhance, function(value)
     CFG.autoExEnhance = value
     if Addons.extras and Addons.extras.setEnhance then pcall(Addons.extras.setEnhance, value) end
     saveConfig()
 end)
 uiRefs.autoExEnhance = exEnhanceToggle
-addDesc(addR, "cardExEnhanceMin", "cardExEnhanceMinDesc")
-local exEnhanceMinInput = makeNumberInput(addR, "cardExEnhanceMin", math.floor((tonumber(CFG.autoExEnhanceMinChance) or 0.5) * 100), 5, 100, function(v)
+Fn.addDesc(addR, "cardExEnhanceMin", "cardExEnhanceMinDesc")
+local exEnhanceMinInput = Fn.makeNumberInput(addR, "cardExEnhanceMin", math.floor((tonumber(CFG.autoExEnhanceMinChance) or 0.5) * 100), 5, 100, function(v)
     CFG.autoExEnhanceMinChance = v / 100
     if Addons.extras and Addons.extras.setEnhanceMinChance then pcall(Addons.extras.setEnhanceMinChance, CFG.autoExEnhanceMinChance) end
 end)
 uiRefs.autoExEnhanceMin = exEnhanceMinInput
-addDesc(addR, "cardExSeal", "cardExSealDesc")
-local exSealToggle = makeToggle(addR, "cardExSeal", CFG.autoExSeal, function(value)
+Fn.addDesc(addR, "cardExSeal", "cardExSealDesc")
+local exSealToggle = Fn.makeToggle(addR, "cardExSeal", CFG.autoExSeal, function(value)
     CFG.autoExSeal = value
     if Addons.extras and Addons.extras.setSealFailStack then pcall(Addons.extras.setSealFailStack, value) end
     saveConfig()
 end)
 uiRefs.autoExSeal = exSealToggle
 local enhanceNowBtn = addR:Button({
-    Name = L("cardEnhanceNow"),
+    Name = Fn.L("cardEnhanceNow"),
     Callback = function()
         if Addons.extras and Addons.extras.enhanceNow then
             local ok, msg = Addons.extras.enhanceNow()
@@ -10195,13 +10197,13 @@ local enhanceNowBtn = addR:Button({
         end
     end,
 })
-addLoc(enhanceNowBtn, "Button", "cardEnhanceNow")
+Fn.addLoc(enhanceNowBtn, "Button", "cardEnhanceNow")
 
 -- Forge & Gear: Accessories
 addR = tabForge:Section({ Side = "Left", SubTab = "Accessories" })
 local hdrAcc = addR:Header({ Name = "ACCESSORIES" })
-addDesc(addR, "cardExAccessory", "cardExAccessoryDesc")
-local exAccessoryToggle = makeToggle(addR, "cardExAccessory", CFG.autoExAccessory, function(value)
+Fn.addDesc(addR, "cardExAccessory", "cardExAccessoryDesc")
+local exAccessoryToggle = Fn.makeToggle(addR, "cardExAccessory", CFG.autoExAccessory, function(value)
     CFG.autoExAccessory = value
     if Addons.extras and Addons.extras.setAccessory then pcall(Addons.extras.setAccessory, value) end
     saveConfig()
@@ -10211,54 +10213,54 @@ uiRefs.autoExAccessory = exAccessoryToggle
 -- Combat: Abyss
 addR = tabRaid:Section({ Side = "Left", SubTab = "Abyss" })
 local hdrAbyss = addR:Header({ Name = "ABYSS" })
-addDesc(addR, "cardAbyss", "cardAbyssDesc")
-local abyssAutoToggle = makeToggle(addR, "cardAbyss", CFG.autoAbyss, function(value)
+Fn.addDesc(addR, "cardAbyss", "cardAbyssDesc")
+local abyssAutoToggle = Fn.makeToggle(addR, "cardAbyss", CFG.autoAbyss, function(value)
     CFG.autoAbyss = value
     if value then CFG.autoRaid = false; syncToggle(uiRefs.autoRaid, false) end
     if Addons.raid and Addons.raid.setAbyssEnabled then pcall(Addons.raid.setAbyssEnabled, value) end
     saveConfig()
 end)
 uiRefs.autoAbyss = abyssAutoToggle
-addDesc(addR, "cardAbyssPick", "cardAbyssPickDesc")
-local abyssPickToggle = makeToggle(addR, "cardAbyssPick", CFG.raidAbyssPick, function(value)
+Fn.addDesc(addR, "cardAbyssPick", "cardAbyssPickDesc")
+local abyssPickToggle = Fn.makeToggle(addR, "cardAbyssPick", CFG.raidAbyssPick, function(value)
     CFG.raidAbyssPick = value
     if Addons.raid and Addons.raid.setAbyssPick then pcall(Addons.raid.setAbyssPick, value) end
     saveConfig()
 end)
 uiRefs.raidAbyssPick = abyssPickToggle
-addDesc(addR, "cardAbyssReroll", "cardAbyssRerollDesc")
-local abyssRerollToggle = makeToggle(addR, "cardAbyssReroll", CFG.raidAbyssReroll, function(value)
+Fn.addDesc(addR, "cardAbyssReroll", "cardAbyssRerollDesc")
+local abyssRerollToggle = Fn.makeToggle(addR, "cardAbyssReroll", CFG.raidAbyssReroll, function(value)
     CFG.raidAbyssReroll = value
     if Addons.raid and Addons.raid.setAbyssReroll then pcall(Addons.raid.setAbyssReroll, value) end
     saveConfig()
 end)
 uiRefs.raidAbyssReroll = abyssRerollToggle
-addDesc(addR, "cardAbyssStopFloor", "cardAbyssStopFloorDesc")
-local abyssStopInput = makeNumberInput(addR, "cardAbyssStopFloor", CFG.raidAbyssStopFloor, 0, 999, function(v)
+Fn.addDesc(addR, "cardAbyssStopFloor", "cardAbyssStopFloorDesc")
+local abyssStopInput = Fn.makeNumberInput(addR, "cardAbyssStopFloor", CFG.raidAbyssStopFloor, 0, 999, function(v)
     CFG.raidAbyssStopFloor = v
     if Addons.raid and Addons.raid.setAbyssStopFloor then pcall(Addons.raid.setAbyssStopFloor, v) end
 end)
 uiRefs.raidAbyssStopFloor = abyssStopInput
-addDesc(addR, "cardAbyssHealPct", "cardAbyssHealPctDesc")
-local abyssHealInput = makeNumberInput(addR, "cardAbyssHealPct", CFG.raidAbyssHealPct, 10, 95, function(v)
+Fn.addDesc(addR, "cardAbyssHealPct", "cardAbyssHealPctDesc")
+local abyssHealInput = Fn.makeNumberInput(addR, "cardAbyssHealPct", CFG.raidAbyssHealPct, 10, 95, function(v)
     CFG.raidAbyssHealPct = v
     if Addons.raid and Addons.raid.setAbyssHealPct then pcall(Addons.raid.setAbyssHealPct, v) end
 end)
 uiRefs.raidAbyssHealPct = abyssHealInput
-addDesc(addR, "cardAbyssDiff", "cardAbyssDiffDesc")
-local abyssDiffInput = makeNumberInput(addR, "cardAbyssDiff", CFG.abyssDiff, 1, 15, function(v)
+Fn.addDesc(addR, "cardAbyssDiff", "cardAbyssDiffDesc")
+local abyssDiffInput = Fn.makeNumberInput(addR, "cardAbyssDiff", CFG.abyssDiff, 1, 15, function(v)
     CFG.abyssDiff = v
     if Addons.raid and Addons.raid.setAbyssDiff then pcall(Addons.raid.setAbyssDiff, v) end
 end)
 uiRefs.abyssDiff = abyssDiffInput
-addDesc(addR, "cardAbyssSize", "cardAbyssSizeDesc")
-local abyssSizeInput = makeNumberInput(addR, "cardAbyssSize", CFG.abyssSize, 1, 4, function(v)
+Fn.addDesc(addR, "cardAbyssSize", "cardAbyssSizeDesc")
+local abyssSizeInput = Fn.makeNumberInput(addR, "cardAbyssSize", CFG.abyssSize, 1, 4, function(v)
     CFG.abyssSize = v
     if Addons.raid and Addons.raid.setAbyssSize then pcall(Addons.raid.setAbyssSize, v) end
 end)
 uiRefs.abyssSize = abyssSizeInput
 local abyssLeaveBtn = addR:Button({
-    Name = L("cardAbyssLeave"),
+    Name = Fn.L("cardAbyssLeave"),
     Callback = function()
         if Addons.raid and Addons.raid.leave then
             local ok, err = Addons.raid.leave()
@@ -10266,26 +10268,26 @@ local abyssLeaveBtn = addR:Button({
         end
     end,
 })
-addLoc(abyssLeaveBtn, "Button", "cardAbyssLeave")
+Fn.addLoc(abyssLeaveBtn, "Button", "cardAbyssLeave")
 
 -- Combat: Multi-Activity
 addR = tabRaid:Section({ Side = "Left", SubTab = "Multi-Activity" })
 local hdrMulti = addR:Header({ Name = "MULTI-ACTIVITY" })
-addDesc(addR, "cardMulti", "cardMultiDesc")
-local multiToggle = makeToggle(addR, "cardMulti", CFG.autoMulti, function(value)
+Fn.addDesc(addR, "cardMulti", "cardMultiDesc")
+local multiToggle = Fn.makeToggle(addR, "cardMulti", CFG.autoMulti, function(value)
     CFG.autoMulti = value
     if Addons.multi and Addons.multi.setEnabled then pcall(Addons.multi.setEnabled, value) end
     saveConfig()
 end)
 uiRefs.autoMulti = multiToggle
-addDesc(addR, "cardMultiAbyssMin", "cardMultiAbyssMinDesc")
-local multiAbyssInput = makeNumberInput(addR, "cardMultiAbyssMin", CFG.multiAbyssMin, 1, 180, function(v)
+Fn.addDesc(addR, "cardMultiAbyssMin", "cardMultiAbyssMinDesc")
+local multiAbyssInput = Fn.makeNumberInput(addR, "cardMultiAbyssMin", CFG.multiAbyssMin, 1, 180, function(v)
     CFG.multiAbyssMin = v
     if Addons.multi and Addons.multi.setAbyssMin then pcall(Addons.multi.setAbyssMin, v) end
 end)
 uiRefs.multiAbyssMin = multiAbyssInput
-addDesc(addR, "cardMultiDungeonMin", "cardMultiDungeonMinDesc")
-local multiDungeonInput = makeNumberInput(addR, "cardMultiDungeonMin", CFG.multiDungeonMin, 1, 180, function(v)
+Fn.addDesc(addR, "cardMultiDungeonMin", "cardMultiDungeonMinDesc")
+local multiDungeonInput = Fn.makeNumberInput(addR, "cardMultiDungeonMin", CFG.multiDungeonMin, 1, 180, function(v)
     CFG.multiDungeonMin = v
     if Addons.multi and Addons.multi.setDungeonMin then pcall(Addons.multi.setDungeonMin, v) end
 end)
@@ -10293,18 +10295,18 @@ uiRefs.multiDungeonMin = multiDungeonInput
 
 -- Misc & QoL: Auto Reroll Race
 addR = tabMisc:Section({ Side = "Left", SubTab = "Race" })
-local hdrRace = addR:Header({ Name = L("grpRace") })
-addLoc(hdrRace, "Header", "grpRace")
-addDesc(addR, "cardRaceReroll", "cardRaceRerollDesc")
-local raceRerollToggle = makeToggle(addR, "cardRaceReroll", CFG.autoRerollRace, function(value)
+local hdrRace = addR:Header({ Name = Fn.L("grpRace") })
+Fn.addLoc(hdrRace, "Header", "grpRace")
+Fn.addDesc(addR, "cardRaceReroll", "cardRaceRerollDesc")
+local raceRerollToggle = Fn.makeToggle(addR, "cardRaceReroll", CFG.autoRerollRace, function(value)
     CFG.autoRerollRace = value and true or false
     if Addons.race and Addons.race.setEnabled then pcall(Addons.race.setEnabled, value) end
     saveConfig()
 end)
 uiRefs.autoRerollRace = raceRerollToggle
-addDesc(addR, "cardRaceTargets", "cardRaceTargetsDesc")
+Fn.addDesc(addR, "cardRaceTargets", "cardRaceTargetsDesc")
 local raceDrop = addR:Dropdown({
-    Name = L("cardRaceTargets"),
+    Name = Fn.L("cardRaceTargets"),
     Search = true,
     Multi = true,
     Required = false,
@@ -10326,22 +10328,22 @@ local raceDrop = addR:Dropdown({
         refreshUI()
     end,
 })
-addLoc(raceDrop, "Dropdown", "cardRaceTargets")
+Fn.addLoc(raceDrop, "Dropdown", "cardRaceTargets")
 raceDrop._onOpen = function()
     if refreshUI then refreshUI() end
 end
 uiRefs.raceDrop = raceDrop
 local raceRefreshBtn = addR:Button({
-    Name = L("refreshRaces"),
+    Name = Fn.L("refreshRaces"),
     Callback = function()
         if Addons.race and Addons.race.refresh then pcall(Addons.race.refresh) end
         if refreshUI then refreshUI() end
     end,
 })
-addLoc(raceRefreshBtn, "Button", "refreshRaces")
-addDesc(addR, "cardRaceNow", "cardRaceNowDesc")
+Fn.addLoc(raceRefreshBtn, "Button", "refreshRaces")
+Fn.addDesc(addR, "cardRaceNow", "cardRaceNowDesc")
 local raceNowBtn = addR:Button({
-    Name = L("cardRaceNow"),
+    Name = Fn.L("cardRaceNow"),
     Callback = function()
         if Addons.race and Addons.race.rerollOnce then
             local ok, res = Addons.race.rerollOnce()
@@ -10349,13 +10351,13 @@ local raceNowBtn = addR:Button({
         end
     end,
 })
-addLoc(raceNowBtn, "Button", "cardRaceNow")
+Fn.addLoc(raceNowBtn, "Button", "cardRaceNow")
 
 -- Misc: Fun (Noclip)
 addR = tabMisc:Section({ Side = "Left", SubTab = "Fun" })
 local hdrFun = addR:Header({ Name = "FUN" })
-addDesc(addR, "cardNoclip", "cardNoclipDesc")
-local noclipToggle = makeToggle(addR, "cardNoclip", CFG.noclip, function(value)
+Fn.addDesc(addR, "cardNoclip", "cardNoclipDesc")
+local noclipToggle = Fn.makeToggle(addR, "cardNoclip", CFG.noclip, function(value)
     CFG.noclip = value
     if Addons.noclip and Addons.noclip.setEnabled then pcall(Addons.noclip.setEnabled, value) end
     saveConfig()
@@ -10365,15 +10367,15 @@ uiRefs.noclip = noclipToggle
 -- Setting: Themes
 addR = tabSetting:Section({ Side = "Left", SubTab = "Themes" })
 local hdrThemes = addR:Header({ Name = "THEMES" })
-addDesc(addR, "cardUiTheme", "cardUiThemeDesc")
-local uiThemeDrop = makeSingle(addR, "cardUiTheme", function(value)
+Fn.addDesc(addR, "cardUiTheme", "cardUiThemeDesc")
+local uiThemeDrop = Fn.makeSingle(addR, "cardUiTheme", function(value)
     CFG.uiTheme = value
     if win and win.ApplyTheme then pcall(win.ApplyTheme, value) end
     saveConfig()
 end)
 uiRefs.uiTheme = uiThemeDrop
-addDesc(addR, "cardUiOpacity", "cardUiOpacityDesc")
-local uiOpacityInput = makeNumberInput(addR, "cardUiOpacity", math.floor((tonumber(CFG.uiOpacity) or 0) * 100), 0, 80, function(v)
+Fn.addDesc(addR, "cardUiOpacity", "cardUiOpacityDesc")
+local uiOpacityInput = Fn.makeNumberInput(addR, "cardUiOpacity", math.floor((tonumber(CFG.uiOpacity) or 0) * 100), 0, 80, function(v)
     CFG.uiOpacity = v / 100
     if win and win.SetOpacity then pcall(win.SetOpacity, CFG.uiOpacity) end
     saveConfig()
@@ -10395,7 +10397,7 @@ do
     for i, d in ipairs(decorated) do tabRaid.sectionList[i] = d.sec end
 end
 
-buildRightSection(homeTop)
+Fn.buildRightSection(homeTop)
 if (CFG.uiTheme or "Dark Red") ~= "Aether" then pcall(function() win:ApplyTheme(CFG.uiTheme) end) end
 if (tonumber(CFG.uiOpacity) or 0) > 0 then pcall(function() win:SetOpacity(CFG.uiOpacity) end) end
 
@@ -10526,26 +10528,26 @@ refreshUI = function()
     end
 
     local mobMode = (CFG.mode == "mob")
-    win:UpdateTitle(L("title"))
-    win:UpdateSubtitle(mobMode and L("tabMonsterDesc") or L("tabRockDesc"))
+    win:UpdateTitle(Fn.L("title"))
+    win:UpdateSubtitle(mobMode and Fn.L("tabMonsterDesc") or Fn.L("tabRockDesc"))
     for _, t in ipairs(mainTabs) do
-        if t.nameKey and t.label then t.label.Text = L(t.nameKey) end
+        if t.nameKey and t.label then t.label.Text = Fn.L(t.nameKey) end
     end
 
     for _, e in ipairs(uiRefs.loc) do
         if e.kind == "Header" or e.kind == "Button" then
-            e.obj:UpdateName(L(e.key))
+            e.obj:UpdateName(Fn.L(e.key))
         elseif e.kind == "Label" then
-            e.obj:UpdateName(L(e.key))
+            e.obj:UpdateName(Fn.L(e.key))
         elseif e.kind == "Paragraph" then
-            e.obj:UpdateHeader(L(e.key))
-            if e.bodyKey then e.obj:UpdateBody(L(e.bodyKey)) end
+            e.obj:UpdateHeader(Fn.L(e.key))
+            if e.bodyKey then e.obj:UpdateBody(Fn.L(e.bodyKey)) end
         elseif e.kind == "Toggle" then
-            e.obj:UpdateName(L(e.key))
+            e.obj:UpdateName(Fn.L(e.key))
         elseif e.kind == "Input" then
-            e.obj:UpdateName(L(e.key))
+            e.obj:UpdateName(Fn.L(e.key))
         elseif e.kind == "Dropdown" then
-            e.obj:UpdateName(L(e.key))
+            e.obj:UpdateName(Fn.L(e.key))
         end
     end
     if uiRefs.guildBossRender then uiRefs.guildBossRender() end
@@ -10633,7 +10635,7 @@ refreshUI = function()
     syncInput(uiRefs.uiOpacity, tostring(math.floor((tonumber(CFG.uiOpacity) or 0) * 100)))
     if uiRefs.uiTheme then
         local thOpts = { "Dark Red", "Aether", "Light", "Midnight", "Emerald", "Sakura" }
-        syncDropdownOptions(uiRefs.uiTheme, thOpts)
+        Fn.syncDropdownOptions(uiRefs.uiTheme, thOpts)
         local curTheme = CFG.uiTheme or "Dark Red"
         local found = false
         for _, nm in ipairs(thOpts) do if nm == curTheme then found = true end end
@@ -10642,20 +10644,20 @@ refreshUI = function()
     syncInput(uiRefs.forgeOres, tostring(CFG.forgeOresPerCraft))
     -- forge ores dropdown
     if uiRefs.forgeOreDrop then
-        local foOpts = buildForgeOreOptions()
-        syncDropdownOptions(uiRefs.forgeOreDrop, foOpts)
+        local foOpts = Fn.buildForgeOreOptions()
+        Fn.syncDropdownOptions(uiRefs.forgeOreDrop, foOpts)
         local selKeys = {}
         if Addons.forge and Addons.forge.getSelectedOres then
             local ok, sel = pcall(Addons.forge.getSelectedOres)
             if ok and type(sel) == "table" then
-                for _, n in ipairs(sel) do selKeys[oreNameKey(n)] = true end
+                for _, n in ipairs(sel) do selKeys[Fn.oreNameKey(n)] = true end
             end
         end
-        uiRefs.forgeOreDrop:UpdateSelection(pickSelected(foOpts, function(n) return selKeys[oreNameKey(n)] == true end))
+        uiRefs.forgeOreDrop:UpdateSelection(Fn.pickSelected(foOpts, function(n) return selKeys[Fn.oreNameKey(n)] == true end))
     end
     if uiRefs.forgeType then
         local fOpts = { "Weapon", "Armor", "Golem" }
-        syncDropdownOptions(uiRefs.forgeType, fOpts)
+        Fn.syncDropdownOptions(uiRefs.forgeType, fOpts)
         local curType = (CFG.forgeItemType == "Armor" or CFG.forgeItemType == "Golem") and CFG.forgeItemType or "Weapon"
         uiRefs.forgeType:UpdateSelection(curType)
     end
@@ -10665,8 +10667,8 @@ refreshUI = function()
     syncInput(uiRefs.cometDelayMs, tostring(CFG.cometDelayMs))
     syncInput(uiRefs.santaGiftTimeout, tostring(CFG.santaGiftTimeout))
     if uiRefs.bossTarget then
-        local bossOpts = { L("bossTargetSkeleton"), L("bossTargetGolem"), L("bossTargetAsura") }
-        syncDropdownOptions(uiRefs.bossTarget, bossOpts)
+        local bossOpts = { Fn.L("bossTargetSkeleton"), Fn.L("bossTargetGolem"), Fn.L("bossTargetAsura") }
+        Fn.syncDropdownOptions(uiRefs.bossTarget, bossOpts)
         local bossSel = {}
         if Addons.boss and Addons.boss.getBossList then
             local okList, list = pcall(Addons.boss.getBossList)
@@ -10676,19 +10678,19 @@ refreshUI = function()
         else
             bossSel[CFG.bossName] = true
         end
-        uiRefs.bossTarget:UpdateSelection(pickSelected(bossOpts, function(label)
-            return bossSel[bossNameFromLabel(label)] == true
+        uiRefs.bossTarget:UpdateSelection(Fn.pickSelected(bossOpts, function(label)
+            return bossSel[Fn.bossNameFromLabel(label)] == true
         end))
     end
     if uiRefs.bossTravelDrop then
-        local travelOpts = { L("bossTravelWaypoint"), L("bossTravelTween") }
-        syncDropdownOptions(uiRefs.bossTravelDrop, travelOpts)
+        local travelOpts = { Fn.L("bossTravelWaypoint"), Fn.L("bossTravelTween") }
+        Fn.syncDropdownOptions(uiRefs.bossTravelDrop, travelOpts)
         local curMode = CFG.bossTravelMode
         if Addons.boss and Addons.boss.getTravelMode then
             local okM, mode = pcall(Addons.boss.getTravelMode)
             if okM and type(mode) == "string" then curMode = mode end
         end
-        uiRefs.bossTravelDrop:UpdateSelection(curMode == "tween" and L("bossTravelTween") or L("bossTravelWaypoint"))
+        uiRefs.bossTravelDrop:UpdateSelection(curMode == "tween" and Fn.L("bossTravelTween") or Fn.L("bossTravelWaypoint"))
     end
     if uiRefs.bossTierSk then
         local gotTier = CFG.bossTier or 1
@@ -10722,10 +10724,10 @@ refreshUI = function()
     end
     if uiRefs.tweenSpeed then uiRefs.tweenSpeed:UpdateValue(CFG.tweenSpeed) end
     if uiRefs.attackSideDrop then
-        local aOpts = { L("valSideTop"), L("valSideSide"), L("valSideBottom") }
-        syncDropdownOptions(uiRefs.attackSideDrop, aOpts)
-        local cur = CFG.attackSide == "side" and L("valSideSide")
-            or (CFG.attackSide == "bottom" and L("valSideBottom") or L("valSideTop"))
+        local aOpts = { Fn.L("valSideTop"), Fn.L("valSideSide"), Fn.L("valSideBottom") }
+        Fn.syncDropdownOptions(uiRefs.attackSideDrop, aOpts)
+        local cur = CFG.attackSide == "side" and Fn.L("valSideSide")
+            or (CFG.attackSide == "bottom" and Fn.L("valSideBottom") or Fn.L("valSideTop"))
         uiRefs.attackSideDrop:UpdateSelection(cur)
     end
     syncInput(uiRefs.attackOffsetX, tostring(CFG.attackOffsetX))
@@ -10733,10 +10735,10 @@ refreshUI = function()
     syncInput(uiRefs.attackOffsetZ, tostring(CFG.attackOffsetZ))
 
     -- mode dropdowns
-    local mOpts = modeOptions()
-    local mSel = mobMode and L("valMob") or L("valMine")
+    local mOpts = Fn.modeOptions()
+    local mSel = mobMode and Fn.L("valMob") or Fn.L("valMine")
     for _, drop in ipairs(uiRefs.modeDrops) do
-        syncDropdownOptions(drop, mOpts)
+        Fn.syncDropdownOptions(drop, mOpts)
         drop:UpdateSelection(mSel)
     end
 
@@ -10744,70 +10746,70 @@ refreshUI = function()
     local lOpts = { "ไทย", "English" }
     local lSel = (CFG.lang == "EN") and "English" or "ไทย"
     for _, drop in ipairs(uiRefs.langDrops) do
-        syncDropdownOptions(drop, lOpts)
+        Fn.syncDropdownOptions(drop, lOpts)
         drop:UpdateSelection(lSel)
     end
 
     -- loadout dropdowns
-    local loOpts = loadoutOptions()
-    local mineSel = loadoutOptionFor(CFG.mineLoadout)
+    local loOpts = Fn.loadoutOptions()
+    local mineSel = Fn.loadoutOptionFor(CFG.mineLoadout)
     for _, drop in ipairs(uiRefs.mineLoadoutDrops) do
-        syncDropdownOptions(drop, loOpts)
+        Fn.syncDropdownOptions(drop, loOpts)
         drop:UpdateSelection(mineSel)
     end
-    local mobSel = loadoutOptionFor(CFG.mobLoadout)
+    local mobSel = Fn.loadoutOptionFor(CFG.mobLoadout)
     for _, drop in ipairs(uiRefs.mobLoadoutDrops) do
-        syncDropdownOptions(drop, loOpts)
+        Fn.syncDropdownOptions(drop, loOpts)
         drop:UpdateSelection(mobSel)
     end
 
     -- zone dropdown
-    local zOpts = buildZoneOptions()
-    syncDropdownOptions(uiRefs.zoneDrop, zOpts)
-    uiRefs.zoneDrop:UpdateSelection(pickSelected(zOpts, function(n) return selectedAreas[n] == true end))
+    local zOpts = Fn.buildZoneOptions()
+    Fn.syncDropdownOptions(uiRefs.zoneDrop, zOpts)
+    uiRefs.zoneDrop:UpdateSelection(Fn.pickSelected(zOpts, function(n) return selectedAreas[n] == true end))
 
     -- ore dropdown
-    local oOpts = buildOreOptions()
-    syncDropdownOptions(uiRefs.oreDrop, oOpts)
-    uiRefs.oreDrop:UpdateSelection(pickSelected(oOpts, function(n) return isOreSelected(n) end))
+    local oOpts = Fn.buildOreOptions()
+    Fn.syncDropdownOptions(uiRefs.oreDrop, oOpts)
+    uiRefs.oreDrop:UpdateSelection(Fn.pickSelected(oOpts, function(n) return Fn.isOreSelected(n) end))
 
     -- skip rocks dropdown
-    local sOpts = buildSkipOptions()
-    syncDropdownOptions(uiRefs.skipDrop, sOpts)
-    uiRefs.skipDrop:UpdateSelection(pickSelected(sOpts, function(n) return isSkipRockName(n) end))
+    local sOpts = Fn.buildSkipOptions()
+    Fn.syncDropdownOptions(uiRefs.skipDrop, sOpts)
+    uiRefs.skipDrop:UpdateSelection(Fn.pickSelected(sOpts, function(n) return Fn.isSkipRockName(n) end))
 
     -- sell rarity dropdown
-    local rOpts = buildRarityOptions()
-    syncDropdownOptions(uiRefs.rarityDrop, rOpts)
-    uiRefs.rarityDrop:UpdateSelection(pickSelected(rOpts, function(n) return selectedSellRarities[n] == true end))
+    local rOpts = Fn.buildRarityOptions()
+    Fn.syncDropdownOptions(uiRefs.rarityDrop, rOpts)
+    uiRefs.rarityDrop:UpdateSelection(Fn.pickSelected(rOpts, function(n) return selectedSellRarities[n] == true end))
 
     -- mob dropdown
-    local mbOpts = buildMobOptions()
-    syncDropdownOptions(uiRefs.mobDrop, mbOpts)
-    uiRefs.mobDrop:UpdateSelection(pickSelected(mbOpts, function(n) return selectedMobs[n] == true end))
+    local mbOpts = Fn.buildMobOptions()
+    Fn.syncDropdownOptions(uiRefs.mobDrop, mbOpts)
+    uiRefs.mobDrop:UpdateSelection(Fn.pickSelected(mbOpts, function(n) return selectedMobs[n] == true end))
 
     -- mob zone dropdown
-    local mzOpts = buildMobZoneOptions()
-    syncDropdownOptions(uiRefs.mobZoneDrop, mzOpts)
-    uiRefs.mobZoneDrop:UpdateSelection(pickSelected(mzOpts, function(n) return selectedMobAreas[n] == true end))
+    local mzOpts = Fn.buildMobZoneOptions()
+    Fn.syncDropdownOptions(uiRefs.mobZoneDrop, mzOpts)
+    uiRefs.mobZoneDrop:UpdateSelection(Fn.pickSelected(mzOpts, function(n) return selectedMobAreas[n] == true end))
 
     -- race dropdown
     if uiRefs.autoRerollRace then syncToggle(uiRefs.autoRerollRace, CFG.autoRerollRace) end
     if uiRefs.noclip then syncToggle(uiRefs.noclip, CFG.noclip) end
     if uiRefs.raceDrop then
-        local rcOpts = buildRaceOptions()
-        syncDropdownOptions(uiRefs.raceDrop, rcOpts)
+        local rcOpts = Fn.buildRaceOptions()
+        Fn.syncDropdownOptions(uiRefs.raceDrop, rcOpts)
         local raceSel = {}
         for _, n in ipairs(CFG.raceTargets or {}) do raceSel[n] = true end
-        uiRefs.raceDrop:UpdateSelection(pickSelected(rcOpts, function(n) return raceSel[n] == true end))
+        uiRefs.raceDrop:UpdateSelection(Fn.pickSelected(rcOpts, function(n) return raceSel[n] == true end))
     end
 
     -- start/stop labels
-    local startText = CFG.mining and L("stop") or (mobMode and L("startMob") or L("start"))
+    local startText = CFG.mining and Fn.L("stop") or (mobMode and Fn.L("startMob") or Fn.L("start"))
     for _, btn in ipairs(uiRefs.startButtons) do
         btn:UpdateName(startText)
     end
-    if not CFG.mining then setStatus(L("idle")) end
+    if not CFG.mining then setStatus(Fn.L("idle")) end
 
     saveConfig()
     uiSyncing = false
@@ -10825,8 +10827,8 @@ task.spawn(function()
         if alive then
             local sig, okSig
             okSig, sig = pcall(function()
-                local islandKey = currentIsland()
-                return tostring(islandKey) .. "#" .. table.concat(buildZoneOptions(), "|")
+                local islandKey = Fn.currentIsland()
+                return tostring(islandKey) .. "#" .. table.concat(Fn.buildZoneOptions(), "|")
             end)
             local dirty = listsDirty
             listsDirty = false
@@ -10857,61 +10859,61 @@ end)
 end
 
 Boot.advance(45)
-buildGui()
+Fn.buildGui()
 Boot.advance(80)
 
 ------------------------------------------------------------
 -- Auto sell loop (ขายของในกระเป๋าตามรอบเวลา)
 ------------------------------------------------------------
-local function updateSellTimerText()
+function Fn.updateSellTimerText()
     local lab = uiRefs.sellTimerLabel
     if not lab then return end
-    local now = wallNow()
+    local now = Fn.wallNow()
     local line1
     if not CFG.autoSell then
-        line1 = L("sellNextOff")
+        line1 = Fn.L("sellNextOff")
     elseif not CFG.mining then
-        line1 = L("sellNextStopped")
+        line1 = Fn.L("sellNextStopped")
     else
             local rem = CFG.sellInterval or 0
         if lastSellOres and lastSellOres > 0 then
             rem = math.max(0, math.ceil((lastSellOres + CFG.sellInterval) - now))
         end
-        if rem <= 0 and addonBusy() then
-            line1 = L("sellNextBusy")
+        if rem <= 0 and Fn.addonBusy() then
+            line1 = Fn.L("sellNextBusy")
         else
-            line1 = L("sellNextIn"):format(rem)
+            line1 = Fn.L("sellNextIn"):format(rem)
         end
     end
     local st = lastSellInfo.state
     local line2
     if st == "ok" then
-        line2 = L("sellLastOk"):format(lastSellInfo.items or 0)
+        line2 = Fn.L("sellLastOk"):format(lastSellInfo.items or 0)
     elseif st == "fail" then
-        line2 = L("sellLastFail"):format(L(lastSellInfo.reasonKey or "sellError"))
+        line2 = Fn.L("sellLastFail"):format(Fn.L(lastSellInfo.reasonKey or "sellError"))
     elseif st == "none" then
-        line2 = L("sellLastNone")
+        line2 = Fn.L("sellLastNone")
     elseif st == "selling" then
-        line2 = L("sellLastSelling")
+        line2 = Fn.L("sellLastSelling")
     else
-        line2 = L("sellLastNever")
+        line2 = Fn.L("sellLastNever")
     end
     if lastSellInfo.at > 0 and (st == "ok" or st == "fail" or st == "none") then
-        line2 = line2 .. " (" .. L("sellAgo"):format(math.max(0, math.floor(now - lastSellInfo.at))) .. ")"
+        line2 = line2 .. " (" .. Fn.L("sellAgo"):format(math.max(0, math.floor(now - lastSellInfo.at))) .. ")"
     end
     lab.UpdateName(lab, line1 .. "\n" .. line2)
 end
 
 task.spawn(function()
     while alive do
-        trySellOres() -- เช็คเงื่อนไขครบในฟังก์ชันเดียว (autoSell / Start Farm / interval / addonBusy)
+        Fn.trySellOres() -- เช็คเงื่อนไขครบในฟังก์ชันเดียว (autoSell / Start Farm / interval / addonBusy)
         task.wait(1)
     end
 end)
 
 task.spawn(function()
     while alive do
-        pcall(updateSellTimerText)
+        pcall(Fn.updateSellTimerText)
         task.wait(0.5)
     end
 end)
@@ -10921,7 +10923,7 @@ local regenLastPos = nil
 task.spawn(function()
     if not Boot.waitReady() then return end
     while alive do
-        local pct = hpPercent()
+        local pct = Fn.hpPercent()
         if regenActive then
             if pct >= REGEN_TARGET then
                 -- เลือดถึงเป้าแล้ว: บินลงจาก Y=80 กลับระดับเดิมก่อน (เดิมแค่ปิด flag -> ตัวค้างลอยอยู่ที่ Y=80)
@@ -10941,7 +10943,7 @@ task.spawn(function()
                     regenLastPos = nil
                 end
             else
-                if not hoverCF then startHover() end
+                if not hoverCF then Fn.startHover() end
                 if hoverCF then
                     local p = hoverCF.Position
                     regenGoal = Vector3.new(p.X, REGEN_Y, p.Z)
@@ -10952,7 +10954,7 @@ task.spawn(function()
             local rockMining = (CFG.mining and CFG.mode ~= "mob")
             if pct <= REGEN_TRIGGER and not rockMining then
                 regenActive = true
-                if not hoverCF then startHover() end
+                if not hoverCF then Fn.startHover() end
                 regenLastPos = hoverCF and hoverCF.Position or nil
                 regenGoal = regenLastPos and Vector3.new(regenLastPos.X, REGEN_Y, regenLastPos.Z) or nil
             end
@@ -10973,7 +10975,7 @@ Addons.ms = {
         if hideConn then hideConn:Disconnect() end
         if oreWatchConn then oreWatchConn:Disconnect() end
         if indexWatchConn then indexWatchConn:Disconnect() end
-        releaseHover()
+        Fn.releaseHover()
         if mainFrame and mainFrame.Unload then pcall(mainFrame.Unload) end
         Boot.cancel(true)
         if Addons.parry and Addons.parry.stop then pcall(Addons.parry.stop) end
@@ -11004,7 +11006,7 @@ Addons.ms = {
     end,
     -- เริ่มฟาร์มแทนการกดปุ่ม Start Farm (Auto Boss ใช้รันต่อหลังย้ายเกาะ)
     startFarm = function()
-        if not CFG.mining then startMining() end
+        if not CFG.mining then Fn.startMining() end
     end,
     getMode = function()
         return CFG.mode
@@ -11020,10 +11022,10 @@ Addons.ms = {
         return items, counts
     end,
     tweenTo = function(targetOrFn, stopDist, timeout, shouldContinue)
-        return addonTweenTo(targetOrFn, stopDist, timeout, shouldContinue)
+        return Fn.addonTweenTo(targetOrFn, stopDist, timeout, shouldContinue)
     end,
     faceTo = function(pos, force)
-        return addonFaceTo(pos, force)
+        return Fn.addonFaceTo(pos, force)
     end,
     -- ตีเป้าหมายแบบ Auto Farm (tween เข้าจุดยืนด้านที่เลือก + หันหน้า + ตีระหว่าง tween) ให้ addon ใช้
     combatAttack = function(partFn, opts)
@@ -11031,7 +11033,7 @@ Addons.ms = {
     end,
     -- ยกเลิก tween/hover ปัจจุบัน (ใช้ก่อนเกมวาร์ป จะได้ไม่ lock CFrame ตัวละคร)
     cancelTween = function()
-        releaseHover()
+        Fn.releaseHover()
     end,
     getHitDelay = function()
         return CFG.hitDelay
@@ -11041,7 +11043,7 @@ Addons.ms = {
     end,
     -- ให้ addon ดึงข้อความตามภาษาที่เลือก (L) แทนการ hardcode
     getText = function(key)
-        local ok, v = pcall(L, key)
+        local ok, v = pcall(Fn.L, key)
         if ok and type(v) == "string" then return v end
         return nil
     end,
@@ -11155,7 +11157,7 @@ local alive = true
 -- forcedOwners = เจ้าของที่บังคับเปิด parry ชั่วคราว (Boss ใช้ "boss", Raid ใช้ "raid")
 -- ไม่แตะ CFG.enabled จึงไม่ถูกเซฟลงไฟล์ และหลายเจ้าของไม่กดทับกัน
 local forcedOwners = {}
-local function parryActive()
+function Fn.parryActive()
     if CFG.enabled then return true end
     return next(forcedOwners) ~= nil
 end
@@ -11226,7 +11228,7 @@ end
 
 
 local function findTool(wantPickaxe)
-    for _, t in ipairs(allTools()) do
+    for _, t in ipairs(Fn.allTools()) do
         if isPickaxe(t) == wantPickaxe and (wantPickaxe or not isPotion(t)) then return t end
     end
     return nil
@@ -11243,11 +11245,11 @@ local function isMonster(m)
     if m:IsA("Model") and Players:GetPlayerFromCharacter(m) then return false end
     local living = workspace:FindFirstChild("Living")
     if living and not m:IsDescendantOf(living) then return false end
-    return monsterAlive(m)
+    return Fn.monsterAlive(m)
 end
 
 -- Status.Attacking อยู่ใต้โมเดลมอน หรือบางตัวอยู่ใต้ Humanoid.Status
-local function findAttacking(m)
+function Fn.findAttacking(m)
     local status = m:FindFirstChild("Status")
     local a = status and status:FindFirstChild("Attacking")
     if a and a:IsA("BoolValue") then return a end
@@ -11267,7 +11269,7 @@ local IGNORE_WORDS = {
     "spawn", "equip", "block", "parry", "dodge", "jump", "fall",
 }
 
-local function isAttackAnim(track)
+function Fn.isAttackAnim(track)
     local name = tostring(track.Name or ""):lower()
     local id = ""
     if track.Animation then
@@ -11288,7 +11290,7 @@ end
 ------------------------------------------------------------
 local parryButton = nil
 
-local function findParryButton()
+function Fn.findParryButton()
     local pg = lp:FindFirstChildOfClass("PlayerGui")
     if not pg then return nil end
     for _, d in ipairs(pg:GetDescendants()) do
@@ -11302,9 +11304,9 @@ local function findParryButton()
     return nil
 end
 
-local function clickParryButton()
+function Fn.clickParryButton()
     if not parryButton or not parryButton:IsDescendantOf(game) then
-        parryButton = findParryButton()
+        parryButton = Fn.findParryButton()
     end
     if not parryButton then return false end
     if firesignal then
@@ -11327,7 +11329,7 @@ local blockStopRemote = nil
 local blockRemoteAt = 0
 local blockHeld = false
 
-local function getBlockRemotes()
+function Fn.getBlockRemotes()
     local now = os.clock()
     if (blockStartRemote and blockStopRemote) and now - blockRemoteAt < 5 then
         return blockStartRemote, blockStopRemote
@@ -11341,12 +11343,12 @@ local function getBlockRemotes()
     return blockStartRemote, blockStopRemote
 end
 
-local function invokeBlockRemote(remote)
+function Fn.invokeBlockRemote(remote)
     if not remote then return false end
     return invokeWithTimeout(remote, 8)
 end
 
-local function tapParry()
+function Fn.tapParry()
     local now = os.clock()
     if now - lastTap < 0.06 then return end
     lastTap = now
@@ -11359,13 +11361,13 @@ local function tapParry()
 
     -- วิธีหลัก: เรียก remote บล็อกของเกมตรงๆ (ToolService.RF.StartBlock / StopBlock)
     -- ต้องมีทั้งคู่ ไม่งั้นบล็อกค้าง
-    local startB, stopB = getBlockRemotes()
+    local startB, stopB = Fn.getBlockRemotes()
     if startB and stopB then
-        sent = invokeBlockRemote(startB)
+        sent = Fn.invokeBlockRemote(startB)
         if sent then
             blockHeld = true
             task.delay(CFG.holdMs / 1000, function()
-                invokeBlockRemote(stopB)
+                Fn.invokeBlockRemote(stopB)
                 blockHeld = false
             end)
         end
@@ -11396,7 +11398,7 @@ local function tapParry()
     end
 
     if not sent then
-        sent = clickParryButton()
+        sent = Fn.clickParryButton()
     end
 
     if sent then
@@ -11411,9 +11413,9 @@ end
 local faceTarget = nil
 local faceUntil = 0
 
-local function faceMonster(m)
+function Fn.faceMonster(m)
     if not CFG.face then return end
-    local part = monsterPart(m)
+    local part = Fn.monsterPart(m)
     if not part then return end
     faceTarget = part
     faceUntil = os.clock() + 1.2
@@ -11441,12 +11443,12 @@ end)
 ------------------------------------------------------------
 local lastByMob = setmetatable({}, { __mode = "k" })
 
-local function onAttack(m, animName)
-    if not alive or not parryActive() or not farmRunning() then return end
-    if not playerAlive() or not monsterAlive(m) then return end
+function Fn.onAttack(m, animName)
+    if not alive or not Fn.parryActive() or not farmRunning() then return end
+    if not playerAlive() or not Fn.monsterAlive(m) then return end
 
     local root = hrp()
-    local part = monsterPart(m)
+    local part = Fn.monsterPart(m)
     if not root or not part then return end
 
     local dist = (part.Position - root.Position).Magnitude
@@ -11483,14 +11485,14 @@ local function onAttack(m, animName)
 
         if not heldWeapon() then
             local weapon = findTool(false)
-            if not weapon or not equipTool(weapon) then
+            if not weapon or not Fn.equipTool(weapon) then
                 if hadPickaxe then Addons.toolSwapUntil = os.clock() + 0.2 end
                 if CFG.debug then print("[AutoParry] cannot equip weapon -> skip") end
                 return
             end
         end
 
-        faceMonster(m)
+        Fn.faceMonster(m)
 
         local retry = math.max(40, CFG.retryMs)
         -- เริ่มแตะก่อน delay หนึ่งจังหวะ กันกรณีมอนตีเร็วกว่าที่ตั้งไว้
@@ -11501,17 +11503,17 @@ local function onAttack(m, animName)
         for i = 0, taps - 1 do
             local wait = (first + i * retry) / 1000
             task.delay(wait, function()
-                if not alive or not parryActive() or not farmRunning() then return end
-                if not playerAlive() or not monsterAlive(m) then return end
+                if not alive or not Fn.parryActive() or not farmRunning() then return end
+                if not playerAlive() or not Fn.monsterAlive(m) then return end
                 if not heldWeapon() then return end
 
                 local r = hrp()
-                local p = monsterPart(m)
+                local p = Fn.monsterPart(m)
                 if not r or not p then return end
                 if (p.Position - r.Position).Magnitude > CFG.range + 4 then return end
 
-                faceMonster(m)
-                tapParry()
+                Fn.faceMonster(m)
+                Fn.tapParry()
             end)
         end
 
@@ -11520,7 +11522,7 @@ local function onAttack(m, animName)
                 if not alive then return end
                 if heldWeapon() then
                     local pick = findTool(true)
-                    if pick then equipTool(pick) end
+                    if pick then Fn.equipTool(pick) end
                 end
             end)
         end
@@ -11535,16 +11537,16 @@ local conns = {}
 local watchState = setmetatable({}, { __mode = "k" })
 local attackState = setmetatable({}, { __mode = "k" })
 
-local function watch(m)
+function Fn.watch(m)
     if watched[m] then
         -- มอนตัวเดิมอาจมี Animator/Attacking โผล่มาทีหลัง: ผูก signal ที่ยังขาด
         local st = watchState[m]
         if st then
             if not st.attackingConn then
-                local a = findAttacking(m)
+                local a = Fn.findAttacking(m)
                 if a then
                     st.attackingConn = a:GetPropertyChangedSignal("Value"):Connect(function()
-                        if a.Value then onAttack(m, "Attacking") end
+                        if a.Value then Fn.onAttack(m, "Attacking") end
                     end)
                     table.insert(conns[m], st.attackingConn)
                 end
@@ -11554,8 +11556,8 @@ local function watch(m)
                 local animator = hum and hum:FindFirstChildOfClass("Animator")
                 if animator then
                     st.animConn = animator.AnimationPlayed:Connect(function(track)
-                        if isAttackAnim(track) then
-                            onAttack(m, track.Name)
+                        if Fn.isAttackAnim(track) then
+                            Fn.onAttack(m, track.Name)
                         elseif CFG.debug then
                             local id = track.Animation and track.Animation.AnimationId or ""
                             print(string.format(
@@ -11575,11 +11577,11 @@ local function watch(m)
     conns[m] = list
     watchState[m] = { attackingConn = nil, animConn = nil }
 
-    local a = findAttacking(m)
+    local a = Fn.findAttacking(m)
     if a then
         local st = watchState[m]
         st.attackingConn = a:GetPropertyChangedSignal("Value"):Connect(function()
-            if a.Value then onAttack(m, "Attacking") end
+            if a.Value then Fn.onAttack(m, "Attacking") end
         end)
         table.insert(list, st.attackingConn)
     end
@@ -11589,8 +11591,8 @@ local function watch(m)
     if animator then
         local st = watchState[m]
         st.animConn = animator.AnimationPlayed:Connect(function(track)
-            if isAttackAnim(track) then
-                onAttack(m, track.Name)
+            if Fn.isAttackAnim(track) then
+                Fn.onAttack(m, track.Name)
             elseif CFG.debug then
                 local id = track.Animation and track.Animation.AnimationId or ""
                 print(string.format(
@@ -11603,7 +11605,7 @@ local function watch(m)
     end
 end
 
-local function unwatch(m)
+function Fn.unwatch(m)
     local list = conns[m]
     if list then
         for _, c in ipairs(list) do
@@ -11621,12 +11623,12 @@ local function scan()
 
     for _, m in ipairs(living:GetChildren()) do
         if isMonster(m) then
-            watch(m)
-            local a = findAttacking(m)
+            Fn.watch(m)
+            local a = Fn.findAttacking(m)
             local isAttacking = a ~= nil and a.Value == true
             if isAttacking and not attackState[m] then
                 if heldWeapon() or CFG.equipWeapon then
-                    onAttack(m, "Attacking")
+                    Fn.onAttack(m, "Attacking")
                     attackState[m] = true
                 end
             elseif not isAttacking then
@@ -11637,7 +11639,7 @@ local function scan()
 
     for m in pairs(watched) do
         if not m:IsDescendantOf(workspace) then
-            unwatch(m)
+            Fn.unwatch(m)
             attackState[m] = nil
         end
     end
@@ -11645,7 +11647,7 @@ end
 
 task.spawn(function()
     while alive do
-        if parryActive() and farmRunning() then
+        if Fn.parryActive() and farmRunning() then
             local ok, err = pcall(scan)
             if not ok and CFG.debug then
                 print("[AutoParry] scan error: " .. tostring(err))
@@ -11658,10 +11660,10 @@ end)
 -- เกมสร้าง Attachment ชื่อ ParryWindow ตอนที่การโจมตี parry ได้ (จาก ParryIndicator)
 -- ถ้าเห็น ให้แตะ parry ทันที
 local parryWindowConn = workspace.DescendantAdded:Connect(function(d)
-    if not alive or not parryActive() or not farmRunning() then return end
+    if not alive or not Fn.parryActive() or not farmRunning() then return end
     if d.Name ~= "ParryWindow" then return end
     task.delay(0.02, function()
-        if not alive or not parryActive() or not farmRunning() then return end
+        if not alive or not Fn.parryActive() or not farmRunning() then return end
         if not playerAlive() then return end
         if not heldWeapon() then
             if not CFG.equipWeapon then return end
@@ -11669,18 +11671,18 @@ local parryWindowConn = workspace.DescendantAdded:Connect(function(d)
             if not weapon then return end
             -- ตั้งก่อน equipTool (yield): กัน main loop แย่งหยิบที่ขุดระหว่างสลับมือ
             Addons.toolSwapUntil = os.clock() + (CFG.windowMs + 350) / 1000
-            if not equipTool(weapon) then return end
-            tapParry()
+            if not Fn.equipTool(weapon) then return end
+            Fn.tapParry()
             task.delay((CFG.windowMs + 350) / 1000, function()
                 if not alive then return end
                 if heldWeapon() then
                     local pick = findTool(true)
-                    if pick then equipTool(pick) end
+                    if pick then Fn.equipTool(pick) end
                 end
             end)
             return
         end
-        tapParry()
+        Fn.tapParry()
     end)
 end)
 
@@ -11706,15 +11708,15 @@ Addons.parry = {
         alive = false
         -- ปล่อยบล็อกที่ค้างอยู่ก่อนปิด
         if blockHeld then
-            local _, stopB = getBlockRemotes()
-            if stopB then invokeBlockRemote(stopB) end
+            local _, stopB = Fn.getBlockRemotes()
+            if stopB then Fn.invokeBlockRemote(stopB) end
             blockHeld = false
         end
         if faceConn then faceConn:Disconnect() end
         if parryWindowConn then parryWindowConn:Disconnect() end
         if keyConn then keyConn:Disconnect() end
         for m in pairs(watched) do
-            unwatch(m)
+            Fn.unwatch(m)
         end
     end,
     -- ค่าที่ผู้ใช้ตั้งเอง (ไม่รวมที่ Boss บังคับเปิด)
@@ -11744,7 +11746,7 @@ Addons.parry = {
         syncUI()
     end,
     getStatus = function()
-        return parryActive() and ("Parry: " .. tostring(parryCount)) or "ปิด / off"
+        return Fn.parryActive() and ("Parry: " .. tostring(parryCount)) or "ปิด / off"
     end,
 }
 task.defer(syncUI)
@@ -11825,7 +11827,7 @@ local BOSSES = {
     ["Asura's Incarnate"] = { island = 4, waypoint = "Asura's Temple", tierKey = "asuraTier", usesShield = false },
 }
 
-local function bossDef()
+function Fn.bossDef()
     return BOSSES[CFG.bossName] or BOSSES["Skeleton King"]
 end
 
@@ -11833,7 +11835,7 @@ end
 local BOSS_ORDER = { "Skeleton King", "Golem", "Asura's Incarnate" }
 
 -- คัดรายชื่อบอสที่เลือกให้เหลือเฉพาะชื่อที่รู้จัก ไม่ซ้ำ และเรียงตาม BOSS_ORDER
-local function normalizeBossList(list)
+function Fn.normalizeBossList(list)
     local has = {}
     if type(list) == "table" then
         for _, v in ipairs(list) do
@@ -11892,7 +11894,7 @@ if CFG.cooldownUntil > 0 then
     CFG.cooldownUntil = 0
     needMigrate = true
 end
-CFG.bossList = normalizeBossList(CFG.bossList)
+CFG.bossList = Fn.normalizeBossList(CFG.bossList)
 if #CFG.bossList == 0 then
     CFG.bossList = { CFG.bossName }
     needMigrate = true
@@ -11952,13 +11954,13 @@ local function setStatus(s)
 end
 
 -- cooldown / การพักหลังล้ม แยกตามบอส (แต่ละบอสมีเวลาของตัวเอง)
-local function bossCooldownUntil(name)
+function Fn.bossCooldownUntil(name)
     local t = CFG.cooldownUntilBy and CFG.cooldownUntilBy[name]
     return type(t) == "number" and t or 0
 end
 
 local failStates = {}
-local function failState(name)
+function Fn.failState(name)
     local s = failStates[name]
     if not s then
         s = { streak = 0, pauses = 0, pausedUntil = 0 }
@@ -11967,7 +11969,7 @@ local function failState(name)
     return s
 end
 -- ไม่ส่งชื่อ = ล้างค่าล้มของทุกบอส
-local function resetFail(name)
+function Fn.resetFail(name)
     if name then
         failStates[name] = { streak = 0, pauses = 0, pausedUntil = 0 }
     else
@@ -11975,14 +11977,14 @@ local function resetFail(name)
     end
 end
 -- บอสชื่อนี้พร้อมลุยไหม ณ เวลาที่ส่งเข้ามา (ไม่ติด cooldown และไม่ได้ถูกพักเพราะล้ม)
-local function bossReadyAt(name, now)
+function Fn.bossReadyAt(name, now)
     local untilT = tonumber(CFG.cooldownUntilBy[name]) or 0
     local s = failStates[name]
     local pausedUntil = s and s.pausedUntil or 0
     return now >= untilT and now >= pausedUntil
 end
 -- บอสตัวถัดไปในลิสต์หลังจบรอบ (ดูจากบอสที่เพิ่งทำ)
-local function nextBossName(cur)
+function Fn.nextBossName(cur)
     local list = CFG.bossList
     if #list == 0 then return cur end
     for i, n in ipairs(list) do
@@ -11991,11 +11993,11 @@ local function nextBossName(cur)
     return list[1]
 end
 -- หาเป้าที่จะทำต่อ: เริ่มเช็คจากบอสที่ค้างอยู่ก่อน แล้ววนตามลิสต์ ตัวไหนพร้อมคืนตัวนั้น
-local function pickBoss()
+function Fn.pickBoss()
     local now = os.time()
     local list = CFG.bossList
     if #list == 0 then
-        if bossReadyAt(CFG.bossName, now) then return CFG.bossName end
+        if Fn.bossReadyAt(CFG.bossName, now) then return CFG.bossName end
         return nil
     end
     local startIdx = 1
@@ -12004,7 +12006,7 @@ local function pickBoss()
     end
     for step = 0, #list - 1 do
         local name = list[((startIdx - 1 + step) % #list) + 1]
-        if bossReadyAt(name, now) then return name end
+        if Fn.bossReadyAt(name, now) then return name end
     end
     return nil
 end
@@ -12065,7 +12067,7 @@ end
 
 
 local function findTool(wantPickaxe)
-    for _, t in ipairs(allTools()) do
+    for _, t in ipairs(Fn.allTools()) do
         if isPickaxe(t) == wantPickaxe then
             if wantPickaxe or not isPotion(t) then return t end
         end
@@ -12074,12 +12076,12 @@ local function findTool(wantPickaxe)
 end
 
 
-local function equipKind(wantPickaxe)
+function Fn.equipKind(wantPickaxe)
     if wantPickaxe and isPickaxe(heldTool()) then return true end
     if not wantPickaxe and heldWeapon() then return true end
     local t = findTool(wantPickaxe)
     if not t then return false end
-    return equipTool(t)
+    return Fn.equipTool(t)
 end
 
 ------------------------------------------------------------
@@ -12089,21 +12091,21 @@ local function getKnitRF(serviceName, rfName)
     return Addons.findKnitRemote(serviceName, rfName)
 end
 
-local function getKnitRE(serviceName, eventName)
+function Fn.getKnitRE(serviceName, eventName)
     return Addons.findKnitRemote(serviceName, eventName)
 end
 
-local function callRemote(remote, ...)
+function Fn.callRemote(remote, ...)
     if not remote then return false, "no remote" end
     return invokeWithTimeout(remote, 8, ...)
 end
 
-local function partyAccepted(res)
+function Fn.partyAccepted(res)
     return res == true or (type(res) == "table" and res[1] == true)
 end
 
 -- remote สำเร็จแบบไม่ error แต่ผลลัพธ์บอกว่าล้มเหลว (false / {success=false} / {ok=false})
-local function isFailResult(res)
+function Fn.isFailResult(res)
     if res == false then return true end
     if type(res) == "table" and (res.success == false or res.ok == false) then return true end
     return false
@@ -12120,7 +12122,7 @@ local function partOf(obj)
 end
 
 -- จุดสร้างห้องบอสแต่ละตัว (ตามไฟล์บันทึกของเกม) ถ้าไม่เจอจุดหลักจะลองจุดสำรองจากโค้ดรุ่นก่อน
-local function bossGate()
+function Fn.bossGate()
     local prox = workspace:FindFirstChild("Proximity")
     if CFG.bossName == "Golem" then
         -- เกาะ 3: Workspace.Proximity.CreateParty.Golem
@@ -12165,7 +12167,7 @@ local function bossGate()
     end
 end
 
-local function isBossModel(m)
+function Fn.isBossModel(m)
     if not (m:IsA("Model") or m:IsA("BasePart")) then return false end
     if not m:IsDescendantOf(workspace) then return false end
     local living = workspace:FindFirstChild("Living")
@@ -12178,19 +12180,19 @@ local function isBossModel(m)
     return partOf(m) ~= nil
 end
 
-local function findBoss()
+function Fn.findBoss()
     local living = workspace:FindFirstChild("Living")
     if not living then return nil end
     for _, m in ipairs(living:GetChildren()) do
-        if isBossModel(m) then return m end
+        if Fn.isBossModel(m) then return m end
     end
     for _, m in ipairs(living:GetDescendants()) do
-        if isBossModel(m) then return m end
+        if Fn.isBossModel(m) then return m end
     end
     return nil
 end
 
-local function bossPart(boss)
+function Fn.bossPart(boss)
     if not boss or not boss.Parent then return nil end
     local lower = boss:FindFirstChild("LowerTorso", true)
     if lower and lower:IsA("BasePart") then return lower end
@@ -12200,19 +12202,19 @@ local function bossPart(boss)
 end
 
 -- จุดยึดตีบอส: ใช้ part hitbox ของบอสก่อน (แบบเดียวกับหินที่มี Hitbox) ถ้าไม่มีใช้จุดตัวบอสเดิม
-local function bossHitbox(boss)
+function Fn.bossHitbox(boss)
     if not boss or not boss.Parent then return nil end
     local hit = boss:FindFirstChild("Hitbox", true)
     if hit and hit:IsA("BasePart") then return hit end
-    return bossPart(boss)
+    return Fn.bossPart(boss)
 end
 
-local function shieldFolder()
+function Fn.shieldFolder()
     local rocks = workspace:FindFirstChild("Rocks")
     return rocks and rocks:FindFirstChild("BossShields")
 end
 
-local function readHpValue(v)
+function Fn.readHpValue(v)
     if type(v) == "number" then return v end
     if type(v) == "string" then
         local cleaned = v:gsub(",", "")
@@ -12222,63 +12224,63 @@ local function readHpValue(v)
     return nil
 end
 
-local function healthFromObject(obj, take)
+function Fn.healthFromObject(obj, take)
     if not obj then return end
     for _, key in ipairs({ "Health", "HP", "CurrentHealth", "health", "hp" }) do
         local ok, v = pcall(function() return obj:GetAttribute(key) end)
-        if ok then take(readHpValue(v)) end
+        if ok then take(Fn.readHpValue(v)) end
     end
     if obj:IsA("Humanoid") then take(obj.Health) end
     if obj:IsA("ValueBase") then
         local n = obj.Name
         if n == "Health" or n == "HP" or n == "CurrentHealth" or n == "rockHP" then
-            take(readHpValue(obj.Value))
+            take(Fn.readHpValue(obj.Value))
         end
     end
     if obj:IsA("TextLabel") or obj:IsA("TextBox") then
         local n = obj.Name
         if n == "rockHP" or n == "HP" or n == "Health" then
             local ok, t = pcall(function() return obj.Text end)
-            if ok then take(readHpValue(t)) end
+            if ok then take(Fn.readHpValue(t)) end
         end
     end
 end
 
 -- อ่านเลือด totem/เสาโล่จากทุกที่ที่เกมเก็บ (attribute, Humanoid, Value, ข้อความ rockHP)
-local function readShieldHealth(part)
+function Fn.readShieldHealth(part)
     local best = nil
     local function take(v)
         v = tonumber(v)
         if v and (best == nil or v < best) then best = v end
     end
-    local folder = shieldFolder()
+    local folder = Fn.shieldFolder()
     local root = part
     local depth = 0
     while root and root.Parent and root.Parent ~= folder and root.Parent ~= workspace and depth < 4 do
         root = root.Parent
         depth = depth + 1
     end
-    healthFromObject(part, take)
-    if root and root ~= part then healthFromObject(root, take) end
+    Fn.healthFromObject(part, take)
+    if root and root ~= part then Fn.healthFromObject(root, take) end
     local seen = {}
     for _, anc in ipairs({ part, root }) do
         if anc and not seen[anc] then
             seen[anc] = true
             for _, d in ipairs(anc:GetDescendants()) do
-                healthFromObject(d, take)
+                Fn.healthFromObject(d, take)
             end
         end
     end
     return best
 end
 
-local function looksBroken(part)
+function Fn.looksBroken(part)
     if not part or not part.Parent then return true end
     if part.Transparency >= 0.9 then return true end
     local okB, isB = pcall(function() return part:GetAttribute("Broken") end)
     local okD, isD = pcall(function() return part:GetAttribute("Dead") end)
     if (okB and isB == true) or (okD and isD == true) then return true end
-    local h = readShieldHealth(part)
+    local h = Fn.readShieldHealth(part)
     if type(h) == "number" and h <= 0 then return true end
     for _, d in ipairs(part:GetDescendants()) do
         if d:IsA("Humanoid") and d.Health <= 0 then return true end
@@ -12287,7 +12289,7 @@ local function looksBroken(part)
     return false
 end
 
-local function isShieldPart(part, folder)
+function Fn.isShieldPart(part, folder)
     local n = part.Name:lower()
     if n:find("shield", 1, true) then return true end
     local anc = part.Parent
@@ -12300,16 +12302,16 @@ local function isShieldPart(part, folder)
     return false
 end
 
-local function findShieldParts()
-    local folder = shieldFolder()
+function Fn.findShieldParts()
+    local folder = Fn.shieldFolder()
     if not folder or not folder:IsDescendantOf(workspace) then return {} end
 
     local named = {}
     local anyNamed = false
     for _, d in ipairs(folder:GetDescendants()) do
-        if d:IsA("BasePart") and isShieldPart(d, folder) then
+        if d:IsA("BasePart") and Fn.isShieldPart(d, folder) then
             anyNamed = true
-            if not looksBroken(d) then table.insert(named, d) end
+            if not Fn.looksBroken(d) then table.insert(named, d) end
         end
     end
     if anyNamed then return named end
@@ -12317,7 +12319,7 @@ local function findShieldParts()
     -- ไม่มีชื่อ Shield ให้ใช้ทุกส่วนที่ยังไม่แตกในโฟลเดอร์
     local list = {}
     for _, d in ipairs(folder:GetDescendants()) do
-        if d:IsA("BasePart") and not looksBroken(d)
+        if d:IsA("BasePart") and not Fn.looksBroken(d)
             and d.Name:lower() ~= "spawnlocation" then
             table.insert(list, d)
         end
@@ -12325,9 +12327,9 @@ local function findShieldParts()
     return list
 end
 
-local function nearestShield(pos)
+function Fn.nearestShield(pos)
     local best, bestD = nil, math.huge
-    for _, p in ipairs(findShieldParts()) do
+    for _, p in ipairs(Fn.findShieldParts()) do
         if p and p.Parent then
             local d = (p.Position - pos).Magnitude
             if d < bestD then
@@ -12348,7 +12350,7 @@ end
 local bossCycleActive = false
 
 local cometCheckAt, cometCheckVal = -math.huge, false
-local function cometActive()
+function Fn.cometActive()
     if bossCycleActive then return false end
     -- flyTo เรียกฟังก์ชันนี้ทุกเฟรม: จำผลไว้ 0.3 วิ กันไล่หา comet ทั้งแผนที่ทุกเฟรม
     local now = os.clock()
@@ -12366,7 +12368,7 @@ local function flyTo(targetPos, stopDist, timeout, extraCheck)
     local ms = Addons.ms
     if not (ms and ms.tweenTo) then return false end
     return ms.tweenTo(targetPos, stopDist or 3, timeout or 30, function()
-        if cometActive() then return false end
+        if Fn.cometActive() then return false end
         if extraCheck and not extraCheck() then return false end
         return alive and CFG.enabled and farmRunning() and playerAlive()
     end)
@@ -12374,7 +12376,7 @@ end
 
 -- ระหว่างสร้างห้อง/รอวาร์ป: ห้าม tween/hover เพื่อไม่ lock CFrame ทับการวาร์ป
 local roomLock = false
-local function setRoomLock(v)
+function Fn.setRoomLock(v)
     roomLock = v
     if not v then return end
     local ms = Addons.ms
@@ -12384,7 +12386,7 @@ end
 ------------------------------------------------------------
 -- 6) cooldown notification
 ------------------------------------------------------------
-local function feedRoot()
+function Fn.feedRoot()
     local pg = lp:FindFirstChildOfClass("PlayerGui")
     if not pg then return nil end
     local notifications = pg:FindFirstChild("Notifications")
@@ -12397,8 +12399,8 @@ local function feedRoot()
     return pg
 end
 
-local function cooldownLabels()
-    local root = feedRoot()
+function Fn.cooldownLabels()
+    local root = Fn.feedRoot()
     if not root then return {} end
     local out = {}
     for _, d in ipairs(root:GetDescendants()) do
@@ -12413,7 +12415,7 @@ local function cooldownLabels()
     return out
 end
 
-local function labelVisible(l)
+function Fn.labelVisible(l)
     if not l or not l.Parent then return false end
     if l.Visible == false then return false end
     if l.TextTransparency and l.TextTransparency >= 0.99 then return false end
@@ -12427,12 +12429,12 @@ local function labelVisible(l)
     return true
 end
 
-local function notificationTexts()
+function Fn.notificationTexts()
     local out = {}
-    local root = feedRoot()
+    local root = Fn.feedRoot()
     if not root then return out end
     for _, d in ipairs(root:GetDescendants()) do
-        if d:IsA("TextLabel") and labelVisible(d) then
+        if d:IsA("TextLabel") and Fn.labelVisible(d) then
             local t = tostring(d.Text or "")
             if t ~= "" then out[d] = t end
         end
@@ -12440,24 +12442,24 @@ local function notificationTexts()
     return out
 end
 
-local function snapshotCooldown()
+function Fn.snapshotCooldown()
     local set = {}
-    for _, l in ipairs(cooldownLabels()) do
-        if labelVisible(l) then set[l] = true end
+    for _, l in ipairs(Fn.cooldownLabels()) do
+        if Fn.labelVisible(l) then set[l] = true end
     end
     return set
 end
 
-local function hasNewCooldown(baseline)
-    for _, l in ipairs(cooldownLabels()) do
-        if labelVisible(l) and not baseline[l] then
+function Fn.hasNewCooldown(baseline)
+    for _, l in ipairs(Fn.cooldownLabels()) do
+        if Fn.labelVisible(l) and not baseline[l] then
             return true
         end
     end
     return false
 end
 
-local function onCooldown(name)
+function Fn.onCooldown(name)
     name = name or CFG.bossName
     -- บอสรีสpawn ตามเวลาจริงเป็นรอบ ๆ (ค่าเริ่มต้นทุก 10 นาที เช่น 00:00, 00:10, 00:20)
     -- โดน cooldown ระหว่าง 00:00-00:10 -> รอถึง 00:11 (รอบถัดไป + 1 นาที)
@@ -12631,30 +12633,30 @@ end)()
 
 -- โหมดทดสอบเล็ก ๆ: เช็คว่าติด cooldown บอสได้ผ่าน PartyService.CreateParty โดยไม่ต้องบินไปประตูไหม
 local lastCooldownTestUntil = -1
-local function fmtRet(v)
+function Fn.fmtRet(v)
     if type(v) == "table" then
         local ok, s = pcall(function() return HttpService:JSONEncode(v) end)
         if ok and s then return s end
     end
     return tostring(v)
 end
-local function testCooldownRemote()
+function Fn.testCooldownRemote()
     if not CFG.testCooldown then return end
-    local cu = bossCooldownUntil(CFG.bossName)
+    local cu = Fn.bossCooldownUntil(CFG.bossName)
     if lastCooldownTestUntil == cu then return end
     lastCooldownTestUntil = cu
     local rf = getKnitRF("PartyService", "CreateParty")
     local leaveRf = getKnitRF("PartyService", "Leave")
     pcall(bossScan.run)
-    local before = notificationTexts()
+    local before = Fn.notificationTexts()
     print("[AutoBoss][TestCooldown] CreateParty from far (not at gate)...")
-    local ok, ret = callRemote(rf, CFG.bossName)
-    print(("[AutoBoss][TestCooldown] CreateParty ok=%s return=%s"):format(tostring(ok), fmtRet(ret)))
+    local ok, ret = Fn.callRemote(rf, CFG.bossName)
+    print(("[AutoBoss][TestCooldown] CreateParty ok=%s return=%s"):format(tostring(ok), Fn.fmtRet(ret)))
     -- รอข้อความแจ้งเตือนใหม่สูงสุด 2 วิ
     local newOnes, t0 = {}, os.clock()
     while os.clock() - t0 < 2 and alive do
         task.wait(0.1)
-        for l, t in pairs(notificationTexts()) do
+        for l, t in pairs(Fn.notificationTexts()) do
             if before[l] ~= t and not newOnes[t] then
                 newOnes[t] = true
                 print(("[AutoBoss][TestCooldown] notification=%q"):format(t))
@@ -12666,8 +12668,8 @@ local function testCooldownRemote()
         print("[AutoBoss][TestCooldown] no new notification text seen")
     end
     local sawCooldown = false
-    for _, l in ipairs(cooldownLabels()) do
-        if labelVisible(l) then
+    for _, l in ipairs(Fn.cooldownLabels()) do
+        if Fn.labelVisible(l) then
             sawCooldown = true
             print(("[AutoBoss][TestCooldown] cooldown label=%q"):format(tostring(l.Text)))
         end
@@ -12677,8 +12679,8 @@ local function testCooldownRemote()
     local created = ok and ret ~= nil and ret ~= false
         and not (type(ret) == "table" and (ret.success == false or ret.ok == false or ret.error ~= nil))
     if created or sawCooldown then
-        local lok, lret = callRemote(leaveRf)
-        print(("[AutoBoss][TestCooldown] Leave ok=%s return=%s"):format(tostring(lok), fmtRet(lret)))
+        local lok, lret = Fn.callRemote(leaveRf)
+        print(("[AutoBoss][TestCooldown] Leave ok=%s return=%s"):format(tostring(lok), Fn.fmtRet(lret)))
     else
         print("[AutoBoss][TestCooldown] CreateParty did not create a party -> skip Leave")
     end
@@ -12687,7 +12689,7 @@ end
 ------------------------------------------------------------
 -- 7) parry integration
 ------------------------------------------------------------
-local function parryApi()
+function Fn.parryApi()
     local ap = Addons.parry
     if ap and ap.setEnabled then return ap end
     return nil
@@ -12697,7 +12699,7 @@ end
 -- คืน true ถ้าเราเป็นคนบังคับเปิด (ต้องเรียก forceParryRestore ตอนจบ)
 local function forceParryOn()
     if not CFG.forceParry then return false end
-    local ap = parryApi()
+    local ap = Fn.parryApi()
     if not ap or not ap.setForced then return false end
     local userOn = false
     if ap.getEnabled then
@@ -12711,19 +12713,19 @@ end
 
 local function forceParryRestore(changed)
     if not changed then return end
-    local ap = parryApi()
+    local ap = Fn.parryApi()
     if ap and ap.setForced then pcall(ap.setForced, false, "boss") end
 end
 
 ------------------------------------------------------------
 -- 8) fight
 ------------------------------------------------------------
-local function fightBoss()
+function Fn.fightBoss()
     local parryChanged = forceParryOn()
     local t0 = os.clock()
 
     while alive and CFG.enabled and farmRunning() do
-        if cometActive() then break end
+        if Fn.cometActive() then break end
         if not playerAlive() then
             setStatus(T("bossDeadWait"))
             task.wait(0.5)
@@ -12731,7 +12733,7 @@ local function fightBoss()
             setStatus(T("bossFightTimeout"))
             break
         else
-            local boss = findBoss()
+            local boss = Fn.findBoss()
             if not boss then
                 setStatus(T("bossGone"))
                 break
@@ -12746,21 +12748,21 @@ local function fightBoss()
                 local function shouldKeep()
                     return alive and CFG.enabled and farmRunning() and playerAlive()
                 end
-                local shield = bossDef().usesShield and nearestShield(root.Position) or nil
+                local shield = Fn.bossDef().usesShield and Fn.nearestShield(root.Position) or nil
                 if shield then
                     -- ขุดเสาโล่ก่อน บอสจะหายอมตะ (ใช้วิธีเดียวกับขุดหิน: ยึดจุดกึ่งกลาง + ด้านที่ตี + offset)
                     setStatus(T("bossMiningShield"))
                     if not isPickaxe(heldTool()) then
-                        equipKind(true)
+                        Fn.equipKind(true)
                     end
                     if ms and ms.combatAttack then
                         ms.combatAttack(function()
-                            if shield.Parent and not looksBroken(shield) then return shield end
+                            if shield.Parent and not Fn.looksBroken(shield) then return shield end
                             return nil
                         end, {
                             toolArg = CFG.mineArg,
                             skills = false,
-                            isAlive = function() return shield.Parent ~= nil and not looksBroken(shield) end,
+                            isAlive = function() return shield.Parent ~= nil and not Fn.looksBroken(shield) end,
                             shouldContinue = shouldKeep,
                             keepHover = true,
                             timeout = remaining,
@@ -12772,7 +12774,7 @@ local function fightBoss()
                     -- ตีบอส (ใช้วิธีเดียวกับตีมอน: ยึดจุด hitbox + ด้านที่ตี + offset)
                     setStatus(T("bossAttack"))
                     if not heldWeapon() then
-                        equipKind(false)
+                        Fn.equipKind(false)
                     end
                     if not heldWeapon() then
                         setStatus(T("bossNoWeapon"))
@@ -12781,12 +12783,12 @@ local function fightBoss()
                         local cached = nil
                         local function bossCenter()
                             if cached and cached:IsDescendantOf(workspace) then return cached end
-                            cached = bossHitbox(boss)
+                            cached = Fn.bossHitbox(boss)
                             return cached
                         end
                         ms.combatAttack(bossCenter, {
                             isAlive = function()
-                                return isBossModel(boss) and bossCenter() ~= nil
+                                return Fn.isBossModel(boss) and bossCenter() ~= nil
                             end,
                             shouldContinue = shouldKeep,
                             keepHover = true,
@@ -12811,9 +12813,9 @@ end
 ------------------------------------------------------------
 -- รอบบอสตัวไหนล้มติดกันหลายครั้ง (ไม่เจอ gate / บินไปไม่ถึง / ไม่เจอบอสในห้อง ฯลฯ) = พักบอสตัวนั้นชั่วคราว
 -- ระหว่างพัก pickBoss() จะข้ามไปบอสตัวถัดไป ถ้าไม่มีตัวไหนพร้อม farm ของ TheForge จะได้ทำงานต่อ
-local function noteFail(name)
+function Fn.noteFail(name)
     name = name or CFG.bossName
-    local s = failState(name)
+    local s = Fn.failState(name)
     s.streak = s.streak + 1
     if s.streak < math.max(1, CFG.failLimit) then return end
     s.pauses = s.pauses + 1
@@ -12826,14 +12828,14 @@ local function noteFail(name)
 end
 
 -- 2-4) สร้างห้อง + รอวาร์ป (คืน "ok" / "cooldown" / "none"/"off")
-local function enterRoom(baseline)
-    local tier = CFG[bossDef().tierKey] or 1
+function Fn.enterRoom(baseline)
+    local tier = CFG[Fn.bossDef().tierKey] or 1
     setStatus(T("bossCreatePartyFmt", CFG.bossName))
-    local ok, err = callRemote(getKnitRF("PartyService", "CreateParty"), CFG.bossName)
-    if ok and (isFailResult(err) or not partyAccepted(err)) then ok, err = false, "returned false" end
+    local ok, err = Fn.callRemote(getKnitRF("PartyService", "CreateParty"), CFG.bossName)
+    if ok and (Fn.isFailResult(err) or not Fn.partyAccepted(err)) then ok, err = false, "returned false" end
     if not ok and CFG.debug then print("[AutoBoss] CreateParty: " .. tostring(err)) end
     task.wait(0.5)
-    if hasNewCooldown(baseline) then return "cooldown" end
+    if Fn.hasNewCooldown(baseline) then return "cooldown" end
     if not ok then
         setStatus(T("bossCreatePartyFailFmt", tostring(err)))
         task.wait(1)
@@ -12842,10 +12844,10 @@ local function enterRoom(baseline)
     if not (alive and CFG.enabled and farmRunning()) then return "off" end
 
     setStatus(T("bossSetTierFmt", tier))
-    local okTier, errTier = callRemote(getKnitRF("PartyService", "SetTier"), tier)
-    if okTier and (isFailResult(errTier) or not partyAccepted(errTier)) then okTier, errTier = false, "returned false" end
+    local okTier, errTier = Fn.callRemote(getKnitRF("PartyService", "SetTier"), tier)
+    if okTier and (Fn.isFailResult(errTier) or not Fn.partyAccepted(errTier)) then okTier, errTier = false, "returned false" end
     task.wait(0.4)
-    if hasNewCooldown(baseline) then return "cooldown" end
+    if Fn.hasNewCooldown(baseline) then return "cooldown" end
     if not okTier then
         setStatus(T("bossSetTierFailFmt", tostring(errTier)))
         task.wait(1)
@@ -12857,7 +12859,7 @@ local function enterRoom(baseline)
     local arenaSeen = false
     local arenaConns = {}
     local function listenArena(name)
-        local ev = getKnitRE("BossSpawnService", name)
+        local ev = Fn.getKnitRE("BossSpawnService", name)
         if not ev then return end
         local ok2, conn = pcall(function()
             return ev.OnClientEvent:Connect(function()
@@ -12871,8 +12873,8 @@ local function enterRoom(baseline)
     listenArena("ArenaReady")
 
     setStatus(T("bossActivating"))
-    local okAct, errAct = callRemote(getKnitRF("PartyService", "Activate"))
-    if okAct and (isFailResult(errAct) or not partyAccepted(errAct)) then okAct, errAct = false, "returned false" end
+    local okAct, errAct = Fn.callRemote(getKnitRF("PartyService", "Activate"))
+    if okAct and (Fn.isFailResult(errAct) or not Fn.partyAccepted(errAct)) then okAct, errAct = false, "returned false" end
     if not okAct then
         setStatus(T("bossActivateFailFmt", tostring(errAct)))
         for _, c in ipairs(arenaConns) do pcall(function() c:Disconnect() end) end
@@ -12883,14 +12885,14 @@ local function enterRoom(baseline)
     local t0 = os.clock()
     local waitLimit = 7.5 -- รอเกมดึงตัวเข้าห้องบอส 7.5 วิ
     while os.clock() - t0 < waitLimit and alive and CFG.enabled and farmRunning() do
-        if hasNewCooldown(baseline) then break end
-        if findBoss() then break end
+        if Fn.hasNewCooldown(baseline) then break end
+        if Fn.findBoss() then break end
         task.wait(0.1)
     end
     for _, c in ipairs(arenaConns) do pcall(function() c:Disconnect() end) end
-    if hasNewCooldown(baseline) then return "cooldown" end
+    if Fn.hasNewCooldown(baseline) then return "cooldown" end
     if not (alive and CFG.enabled and farmRunning()) then return "off" end
-    if not findBoss() then
+    if not Fn.findBoss() then
         setStatus(T("bossNoBossInRoom"))
         task.wait(1)
         return "none"
@@ -12901,7 +12903,7 @@ end
 local function cycle()
     if not (alive and CFG.enabled and farmRunning()) then return end
     if sellRunning then return end
-    if cometActive() then return end
+    if Fn.cometActive() then return end
     if Addons.potion and Addons.potion.isBusy and Addons.potion.isBusy() then return end
     if Addons.forge and Addons.forge.isBusy and Addons.forge.isBusy() then return end
     if not playerAlive() then
@@ -12918,8 +12920,8 @@ local function cycle()
         return "fail"
     end
 
-    local def = bossDef()
-    local _, curNum = currentIsland()
+    local def = Fn.bossDef()
+    local _, curNum = Fn.currentIsland()
     if not curNum then
         setStatus(T("bossIslandWait"))
         task.wait(0.5)
@@ -12928,7 +12930,7 @@ local function cycle()
     if curNum ~= def.island then
         -- อยู่ผิดเกาะ: ตั้งธงไว้ก่อนย้าย เพื่อให้สคริปต์ตัวใหม่เปิด Auto Boss + farm ต่อเอง
         bossCycleActive = true
-        setRoomLock(true)
+        Fn.setRoomLock(true)
         setStatus(T("bossTravelIslandFmt", def.island))
         CFG.resumeBoss, CFG.resumeFarm = true, true
         saveConfig()
@@ -12936,7 +12938,7 @@ local function cycle()
         if not okTravel then
             CFG.resumeBoss, CFG.resumeFarm = false, false
             saveConfig()
-            setRoomLock(false)
+            Fn.setRoomLock(false)
             bossCycleActive = false
             setStatus(T(reasonKey or "bossTravelFailed"))
             return "fail"
@@ -12946,12 +12948,12 @@ local function cycle()
         local waitLeft = 15
         local arrived = false
         while waitLeft > 0 and alive and CFG.enabled and farmRunning() do
-            local _, nowNum = currentIsland()
+            local _, nowNum = Fn.currentIsland()
             if nowNum == def.island then arrived = true; break end
             task.wait(0.2)
             waitLeft = waitLeft - 0.2
         end
-        setRoomLock(false)
+        Fn.setRoomLock(false)
         bossCycleActive = false
         if not (alive and CFG.enabled and farmRunning()) then return end
         if not arrived then
@@ -12964,7 +12966,7 @@ local function cycle()
         if not (alive and CFG.enabled and farmRunning() and playerAlive()) then return end
     end
 
-    local gate = bossGate()
+    local gate = Fn.bossGate()
     if not gate then
         setStatus(T("bossGateMissing"))
         task.wait(1)
@@ -12979,13 +12981,13 @@ local function cycle()
             return "fail"
         end
         bossCycleActive = true
-        setRoomLock(true)
+        Fn.setRoomLock(true)
         setStatus(T("bossWaypointFmt", def.waypoint))
         local beforeRoot = hrp()
         local beforePos = beforeRoot and beforeRoot.Position
-        local okWp, replyWp = callRemote(waypointRF, def.waypoint)
-        if not okWp or not partyAccepted(replyWp) then
-            setRoomLock(false)
+        local okWp, replyWp = Fn.callRemote(waypointRF, def.waypoint)
+        if not okWp or not Fn.partyAccepted(replyWp) then
+            Fn.setRoomLock(false)
             bossCycleActive = false
             setStatus(T("bossWaypointFailFmt", def.waypoint, tostring(replyWp)))
             task.wait(1)
@@ -13001,7 +13003,7 @@ local function cycle()
             end
         end
         task.wait(0.3)
-        setRoomLock(false)
+        Fn.setRoomLock(false)
         bossCycleActive = false
         if not (alive and CFG.enabled and farmRunning() and playerAlive()) then return end
     end
@@ -13009,7 +13011,7 @@ local function cycle()
     setStatus(T("bossFly"))
     if not flyTo(gate.Position, 6, 30) then
         -- ถูก comet ตัดกลางคัน: เลิกรอบเงียบๆ แบบเดียวกับบอสอื่น ไม่นับรอบล้ม
-        if cometActive() then return end
+        if Fn.cometActive() then return end
         if not (alive and CFG.enabled and farmRunning() and playerAlive()) then return end
         setStatus(T("bossFlyFailed"))
         return "fail"
@@ -13019,27 +13021,27 @@ local function cycle()
     bossCycleActive = true
     task.wait(0.25)
     if not (alive and CFG.enabled and farmRunning() and playerAlive()) then
-        setRoomLock(false)
+        Fn.setRoomLock(false)
         bossCycleActive = false
         return
     end
-    local baseline = snapshotCooldown()
+    local baseline = Fn.snapshotCooldown()
 
     -- ระหว่างสร้างห้อง/รอวาร์ป ห้าม tween/hover (กัน CFrame lock ทับการวาร์ป)
-    setRoomLock(true)
-    local ok, res = pcall(enterRoom, baseline)
-    setRoomLock(false)
+    Fn.setRoomLock(true)
+    local ok, res = pcall(Fn.enterRoom, baseline)
+    Fn.setRoomLock(false)
     if not ok then bossCycleActive = false; error(res) end
     if res == "cooldown" then
         bossCycleActive = false
-        onCooldown(CFG.bossName)
+        Fn.onCooldown(CFG.bossName)
         return "ok"
     end
     if res ~= "ok" then bossCycleActive = false; return (res == "none") and "fail" or nil end
 
     -- 5-6) ตีบอส / ขุดเสาโล่
     setStatus(T("bossInRoom"))
-    fightBoss()
+    Fn.fightBoss()
     -- รอเกมดึงตัวกลับเกาะเริ่มต้น 7.5 วิ ก่อนคืนการทำงานให้ฟาร์ม/รอบถัดไป
     -- (กัน tween ไป lock CFrame ทับการวาร์ป)
     local waitLeft = 7.5
@@ -13049,7 +13051,7 @@ local function cycle()
         waitLeft = waitLeft - step
     end
     bossCycleActive = false
-    if hasNewCooldown(baseline) then onCooldown(CFG.bossName) end
+    if Fn.hasNewCooldown(baseline) then Fn.onCooldown(CFG.bossName) end
     return "ok"
 end
 
@@ -13061,11 +13063,11 @@ task.spawn(function()
             -- กำลังขายของ/อยู่ dungeon: ไม่แย่งเวลา
             task.wait(0.3)
         else
-            local target = pickBoss()
+            local target = Fn.pickBoss()
             if not target then
                 -- ทุกบอสที่เลือกติด cooldown หรือถูกพักอยู่: ปล่อยให้ farm ของ TheForge ทำงานต่อ
                 if CFG.testCooldown then
-                    local okTest, errTest = pcall(testCooldownRemote)
+                    local okTest, errTest = pcall(Fn.testCooldownRemote)
                     if not okTest then print("[AutoBoss][TestCooldown] error: " .. tostring(errTest)) end
                 end
                 task.wait(1)
@@ -13082,14 +13084,14 @@ task.spawn(function()
                     end
                     setStatus(T("bossErrorFmt", tostring(res)))
                     if CFG.debug then print("[AutoBoss] error: " .. tostring(res)) end
-                    noteFail(target)
+                    Fn.noteFail(target)
                     task.wait(1.5)
                 elseif res == "fail" then
-                    noteFail(target)
+                    Fn.noteFail(target)
                 elseif res == "ok" then
-                    resetFail(target)
+                    Fn.resetFail(target)
                     -- จบรอบของบอสตัวนี้แล้ว: ต่อด้วยบอสตัวถัดไปในลิสต์ (ถ้ามี)
-                    local nextName = nextBossName(target)
+                    local nextName = Fn.nextBossName(target)
                     if nextName ~= CFG.bossName then
                         CFG.bossName = nextName
                         saveConfig()
@@ -13113,7 +13115,7 @@ local keyConn = UserInputService.InputBegan:Connect(function(input, gameProcesse
     if gameProcessed or not alive then return end
     if input.KeyCode == Enum.KeyCode.B then
         CFG.enabled = not CFG.enabled
-        resetFail()
+        Fn.resetFail()
         updateStatus()
         syncUI()
     end
@@ -13132,7 +13134,7 @@ Addons.boss = {
     end,
     setEnabled = function(v)
         CFG.enabled = v and true or false
-        resetFail() -- เปิด/ปิดเอง = เริ่มนับรอบล้มใหม่
+        Fn.resetFail() -- เปิด/ปิดเอง = เริ่มนับรอบล้มใหม่
         updateStatus()
         syncUI()
     end,
@@ -13149,7 +13151,7 @@ Addons.boss = {
     end,
     -- true เมื่อเปิด AutoBoss และมีบอสในลิสต์อย่างน้อย 1 ตัวที่พร้อมทำ (ไม่ติด cooldown/ไม่ถูกพัก)
     shouldRun = function()
-        return CFG.enabled and farmRunning() and pickBoss() ~= nil
+        return CFG.enabled and farmRunning() and Fn.pickBoss() ~= nil
     end,
     getBossName = function()
         return CFG.bossName
@@ -13160,7 +13162,7 @@ Addons.boss = {
         return out
     end,
     setBossList = function(names)
-        local list = normalizeBossList(names)
+        local list = Fn.normalizeBossList(names)
         if #list == 0 then return false end
         if CFG.enabled or bossCycleActive or roomLock then
             setStatus(T("bossTargetBusy"))
@@ -13180,16 +13182,16 @@ Addons.boss = {
             if n == CFG.bossName then inList = true end
         end
         if not inList then CFG.bossName = list[1] end
-        resetFail()
+        Fn.resetFail()
         saveConfig()
         syncUI()
         return true
     end,
     getTier = function()
-        return CFG[bossDef().tierKey] or 1
+        return CFG[Fn.bossDef().tierKey] or 1
     end,
     setTier = function(v)
-        local key = bossDef().tierKey
+        local key = Fn.bossDef().tierKey
         local n = math.floor(tonumber(v) or CFG[key] or 1)
         CFG[key] = math.clamp(n, 1, 4)
         saveConfig()
@@ -13197,7 +13199,7 @@ Addons.boss = {
     end,
     -- ค่า Tier แยกตามชื่อบอส (ใช้กับช่อง Tier ทั้ง 3 ช่องใน UI)
     getTierFor = function(name)
-        local def = BOSSES[name] or bossDef()
+        local def = BOSSES[name] or Fn.bossDef()
         return CFG[def.tierKey] or 1
     end,
     setTierFor = function(name, v)
@@ -13241,7 +13243,7 @@ task.defer(function()
     if not alive then return end
     if resumeBoss then
         CFG.enabled = true
-        resetFail()
+        Fn.resetFail()
         updateStatus()
     end
     if resumeFarm then
@@ -13380,17 +13382,17 @@ local function isPickaxe(t)
 end
 
 
-local function findPickaxe()
-    for _, t in ipairs(allTools()) do
+function Fn.findPickaxe()
+    for _, t in ipairs(Fn.allTools()) do
         if isPickaxe(t) then return t end
     end
     return nil
 end
 
 
-local function equipPickaxe()
+function Fn.equipPickaxe()
     if isPickaxe(heldTool()) then return true end
-    return equipTool(findPickaxe())
+    return Fn.equipTool(Fn.findPickaxe())
 end
 
 ------------------------------------------------------------
@@ -13403,7 +13405,7 @@ end
 local toolRemote = nil
 local toolRemoteAt = 0
 
-local function activatePickaxe()
+function Fn.activatePickaxe()
     local now = os.clock()
     if not toolRemote or now - toolRemoteAt > 2 then
         toolRemote = getToolRemote()
@@ -13431,11 +13433,11 @@ local function partOf(obj)
     return obj:FindFirstChildWhichIsA("BasePart", true)
 end
 
-local function isCometName(name)
+function Fn.isCometName(name)
     return name == "CometRock" or name:match("^CometRock%d+$") ~= nil
 end
 
-local function looksGone(obj)
+function Fn.looksGone(obj)
     if not obj or not obj.Parent then return true end
     local mainPart = obj:IsA("BasePart") and obj or partOf(obj)
     if not mainPart or not mainPart.Parent then return true end
@@ -13459,7 +13461,7 @@ local function looksGone(obj)
     return false
 end
 
-local function findComets()
+function Fn.findComets()
     local folder = workspace:FindFirstChild("CometRocks")
     if not folder then return {} end
 
@@ -13474,29 +13476,29 @@ local function findComets()
             if seen[anc] then return end
             anc = anc.Parent
         end
-        if looksGone(obj) then return end
+        if Fn.looksGone(obj) then return end
         local part = partOf(obj)
-        if not part or not part.Parent or looksGone(part) then return end
+        if not part or not part.Parent or Fn.looksGone(part) then return end
         seen[obj] = true
         table.insert(list, { model = obj, part = part })
     end
 
     for _, c in ipairs(folder:GetChildren()) do
-        if isCometName(c.Name) then
+        if Fn.isCometName(c.Name) then
             add(c)
         end
     end
     -- สแกนลูกซ้อนเสมอ (ไม่ใช่เฉพาะตอนไม่มี comet ชั้นบน) กัน comet ซ้อนถูกข้าม
     for _, d in ipairs(folder:GetDescendants()) do
-        if (d:IsA("BasePart") or d:IsA("Model")) and isCometName(d.Name) then
+        if (d:IsA("BasePart") or d:IsA("Model")) and Fn.isCometName(d.Name) then
             add(d)
         end
     end
     return list
 end
 
-local function hasComet()
-    return alive and CFG.enabled and farmRunning() and #findComets() > 0
+function Fn.hasComet()
+    return alive and CFG.enabled and farmRunning() and #Fn.findComets() > 0
 end
 
 local bossBusy -- forward decl: checkTimeout อยู่ก่อนตัวจริง (ถ้าไม่ประกาศ จะกลายเป็น global nil)
@@ -13522,7 +13524,7 @@ end
 ------------------------------------------------------------
 -- 5) chase / mine comet
 ------------------------------------------------------------
-local function facePosition(pos)
+function Fn.facePosition(pos)
     local ms = Addons.ms
     if ms and ms.faceTo then
         ms.faceTo(pos, true) -- AutoComet เป็นเจ้าของการหัน (สิทธิ์สูงกว่า AutoParry)
@@ -13551,23 +13553,23 @@ end
 
 -- ใช้ tween เดียวกับ TheForge (hoverCF + CFG.tweenSpeed) ผ่าน __ForgeMS.tweenTo
 -- บินตามตำแหน่งล่าสุดของ comet (comet ตกจากฟ้า ตำแหน่งเปลี่ยนได้)
-local function flyToComet(entry)
+function Fn.flyToComet(entry)
     local ms = Addons.ms
     if not (ms and ms.tweenTo) then return false end
     return ms.tweenTo(function()
         local part = entry.part
-        if not part or not part.Parent or looksGone(entry.model) or looksGone(part) then return nil end
+        if not part or not part.Parent or Fn.looksGone(entry.model) or Fn.looksGone(part) then return nil end
         return part.Position
     end, CFG.standoff + 1.5, 15, function()
         local part = entry.part
         return alive and CFG.enabled and farmRunning() and playerAlive() and not bossBusy()
             and not sellRunning and not sellBusy and not (Addons.dungeonBusy and Addons.dungeonBusy()) and not (Addons.raidBusy and Addons.raidBusy())
             and part ~= nil and part.Parent ~= nil
-            and not looksGone(entry.model) and not looksGone(part)
+            and not Fn.looksGone(entry.model) and not Fn.looksGone(part)
     end)
 end
 
-local function huntComet()
+function Fn.huntComet()
     while alive and CFG.enabled and farmRunning() and not sellRunning and not sellBusy
         and not (Addons.dungeonBusy and Addons.dungeonBusy()) and not (Addons.raidBusy and Addons.raidBusy()) do
         -- AutoBoss กำลังสู้บอส/สร้างห้อง/วาร์ป: หยุดพักก่อน อย่าไป tween หรือตีทับ
@@ -13575,7 +13577,7 @@ local function huntComet()
             active = false
             return
         end
-        local comets = findComets()
+        local comets = Fn.findComets()
         if #comets == 0 then
             active = false
             setStatus("รอ Comet Rock")
@@ -13611,7 +13613,7 @@ local function huntComet()
                     local tp = target.part and target.part.Parent and target.part.Position
                     local dist = tp and (root.Position - tp).Magnitude or 0
                     if tp and dist > CFG.standoff + 3 then
-                        flyToComet(target)
+                        Fn.flyToComet(target)
                         -- ระหว่างบิน AutoBoss อาจเริ่มทำงาน (หรือมี addon อื่นแทรก) -> หยุดทันที
                         if bossBusy() or (Addons.dungeonBusy and Addons.dungeonBusy()) or (Addons.raidBusy and Addons.raidBusy()) then
                             active = false
@@ -13620,11 +13622,11 @@ local function huntComet()
                     end
 
                     if not (alive and CFG.enabled and farmRunning()) then break end
-                    if tp and target.part.Parent and not looksGone(target.model) and not looksGone(target.part) then
-                        if equipPickaxe() then
+                    if tp and target.part.Parent and not Fn.looksGone(target.model) and not Fn.looksGone(target.part) then
+                        if Fn.equipPickaxe() then
                             local r2 = hrp()
-                            if r2 then facePosition(target.part.Position) end
-                            activatePickaxe()
+                            if r2 then Fn.facePosition(target.part.Position) end
+                            Fn.activatePickaxe()
                         else
                             setStatus("ไม่มีพิกแอกซ์ในกระเป๋า")
                             task.wait(0.5)
@@ -13650,8 +13652,8 @@ task.spawn(function()
             task.wait(0.2)
         else
             local ok, err = pcall(function()
-                if #findComets() > 0 then
-                    huntComet()
+                if #Fn.findComets() > 0 then
+                    Fn.huntComet()
                 else
                     active = false
                     if statusText ~= "รอ Comet Rock" then
@@ -13694,7 +13696,7 @@ Addons.comet = {
         if keyConn then keyConn:Disconnect() end
     end,
     hasComet = function()
-        return hasComet()
+        return Fn.hasComet()
     end,
     isActive = function()
         return active
@@ -13831,13 +13833,13 @@ end
 local ignored = setmetatable({}, { __mode = "k" })
 local firstSeen = setmetatable({}, { __mode = "k" })
 
-local function giftFolder()
+function Fn.giftFolder()
     local debris = workspace:FindFirstChild("Debris")
     return debris and debris:FindFirstChild("SantaGifts")
 end
 
 -- Part ที่ต้องบินไปชน: ใช้ลูกชื่อBox ก่อน ถ้าไม่มีค่อย fallback part หลักของ Model
-local function boxPart(gift)
+function Fn.boxPart(gift)
     if not gift or not gift.Parent then return nil end
     if gift:IsA("BasePart") then return gift end
     local box = gift:FindFirstChild("Box")
@@ -13848,14 +13850,14 @@ end
 
 -- ทุกชิ้นที่อยู่ใน SantaGifts ยกเว้น GiftCollected (ของที่เปิด/เก็บแล้ว) และที่ข้ามไปแล้ว
 -- ไม่กรอง Transparency ของ Box เพราะ Box อาจเป็น hitbox โปร่งใสได้
-local function findGifts()
-    local folder = giftFolder()
+function Fn.findGifts()
+    local folder = Fn.giftFolder()
     if not folder then return {} end
     local list = {}
     for _, c in ipairs(folder:GetChildren()) do
         if (c:IsA("Model") or c:IsA("BasePart")) and c.Parent == folder and not ignored[c]
             and not c.Name:find("Collected", 1, true) then
-            local part = boxPart(c)
+            local part = Fn.boxPart(c)
             if part and part.Parent then
                 list[#list + 1] = { model = c, part = part }
             end
@@ -13864,26 +13866,26 @@ local function findGifts()
     return list
 end
 
-local function hasGift()
-    return alive and CFG.enabled and farmRunning() and #findGifts() > 0
+function Fn.hasGift()
+    return alive and CFG.enabled and farmRunning() and #Fn.findGifts() > 0
 end
 
-local function callBool(fn)
+function Fn.callBool(fn)
     if type(fn) ~= "function" then return false end
     local ok, v = pcall(fn)
     return ok and v == true
 end
 
-local function dungeonBusyNow()
-    return Addons.dungeon ~= nil and callBool(Addons.dungeon.isBusy)
+function Fn.dungeonBusyNow()
+    return Addons.dungeon ~= nil and Fn.callBool(Addons.dungeon.isBusy)
 end
 
-local function raidBusyNow()
-    return Addons.raid ~= nil and callBool(Addons.raid.isBusy)
+function Fn.raidBusyNow()
+    return Addons.raid ~= nil and Fn.callBool(Addons.raid.isBusy)
 end
 
 -- addon ที่ได้คิวก่อน santa: ระหว่างนั้นห้ามขยับ/แย่ง tween
-local function higherBusy()
+function Fn.higherBusy()
     if sellRunning or sellBusy then return true end
     local ap = Addons.potion
     if ap and ap.isBusy and ap.isBusy() then return true end
@@ -13899,14 +13901,14 @@ local function higherBusy()
         local ok, v = pcall(ac.hasComet)
         if ok and v then return true end
     end
-    if dungeonBusyNow() or raidBusyNow() then return true end
+    if Fn.dungeonBusyNow() or Fn.raidBusyNow() then return true end
     return false
 end
 
 local function checkTimeout(entry)
     local now = os.clock()
     -- ระหว่างรอ addon อื่น ไม่นับเวลาเข้า timeout ของ gift
-    if higherBusy() then
+    if Fn.higherBusy() then
         firstSeen[entry.model] = now
         return false
     end
@@ -13926,30 +13928,30 @@ end
 -- 4) fly / collect
 ------------------------------------------------------------
 -- บินไปที่ Box ของ gift (ติดตามตำแหน่งล่าสุด) แล้ว hover ค้างเพื่อให้ Touched ทำงาน
-local function flyToGift(entry)
+function Fn.flyToGift(entry)
     local ms = Addons.ms
     if not (ms and ms.tweenTo) then return false end
     return ms.tweenTo(function()
         local part = entry.part
-        if not part or not part.Parent or entry.model.Parent ~= giftFolder() then return nil end
+        if not part or not part.Parent or entry.model.Parent ~= Fn.giftFolder() then return nil end
         return part.Position
     end, 1, 10, function()
         local part = entry.part
-        return alive and CFG.enabled and farmRunning() and playerAlive() and not higherBusy()
-            and not sellRunning and not sellBusy and not dungeonBusyNow() and not raidBusyNow()
+        return alive and CFG.enabled and farmRunning() and playerAlive() and not Fn.higherBusy()
+            and not sellRunning and not sellBusy and not Fn.dungeonBusyNow() and not Fn.raidBusyNow()
             and part ~= nil and part.Parent ~= nil
-            and entry.model.Parent == giftFolder()
+            and entry.model.Parent == Fn.giftFolder()
     end)
 end
 
-local function huntGifts()
+function Fn.huntGifts()
     while alive and CFG.enabled and farmRunning() and not sellRunning and not sellBusy
-        and not dungeonBusyNow() and not raidBusyNow() do
-        if higherBusy() then
+        and not Fn.dungeonBusyNow() and not Fn.raidBusyNow() do
+        if Fn.higherBusy() then
             active = false
             return
         end
-        local gifts = findGifts()
+        local gifts = Fn.findGifts()
         if #gifts == 0 then
             active = false
             setStatus(T("santaStatusWait", "รอ Santa Gift"))
@@ -13984,8 +13986,8 @@ local function huntGifts()
                 else
                     local gp = target.part and target.part.Parent and target.part.Position
                     if gp and (root.Position - gp).Magnitude > 1.5 then
-                        flyToGift(target)
-                        if higherBusy() then
+                        Fn.flyToGift(target)
+                        if Fn.higherBusy() then
                             active = false
                             return
                         end
@@ -14004,16 +14006,16 @@ task.spawn(function()
         if not CFG.enabled or not farmRunning() then
             active = false
             task.wait(0.2)
-        elseif sellRunning or sellBusy or dungeonBusyNow() or raidBusyNow() then
+        elseif sellRunning or sellBusy or Fn.dungeonBusyNow() or Fn.raidBusyNow() then
             active = false
             task.wait(0.2)
-        elseif higherBusy() then
+        elseif Fn.higherBusy() then
             active = false
             task.wait(0.2)
         else
             local ok, err = pcall(function()
-                if #findGifts() > 0 then
-                    huntGifts()
+                if #Fn.findGifts() > 0 then
+                    Fn.huntGifts()
                 else
                     active = false
                     local waitText = T("santaStatusWait", "รอ Santa Gift")
@@ -14039,7 +14041,7 @@ local function syncUI()
 end
 
 -- พิมพ์สาเหตุลง console ครั้งเดียวตอนเปิดสวิตช์ ไว้ไล่สาเหตุว่าทำไมไม่บิน
-local function reportState()
+function Fn.reportState()
     local ms = Addons.ms
     local ac = Addons.comet
     local cometOn = false
@@ -14048,8 +14050,8 @@ local function reportState()
         cometOn = okC and vC == true
     end
     print(("[AutoSanta] enabled=%s farm=%s folder=%s gifts=%d sell=%s/%s dungeon=%s raid=%s comet=%s")
-        :format(tostring(CFG.enabled), tostring(farmRunning()), tostring(giftFolder() ~= nil), #findGifts(),
-            tostring(sellRunning), tostring(sellBusy), tostring(dungeonBusyNow()), tostring(raidBusyNow()),
+        :format(tostring(CFG.enabled), tostring(farmRunning()), tostring(Fn.giftFolder() ~= nil), #Fn.findGifts(),
+            tostring(sellRunning), tostring(sellBusy), tostring(Fn.dungeonBusyNow()), tostring(Fn.raidBusyNow()),
             tostring(cometOn)))
 end
 
@@ -14059,7 +14061,7 @@ Addons.santa = {
         active = false
     end,
     hasGift = function()
-        return hasGift()
+        return Fn.hasGift()
     end,
     isActive = function()
         return active
@@ -14075,7 +14077,7 @@ Addons.santa = {
         else
             task.defer(function()
                 task.wait(0.3)
-                if alive then pcall(reportState) end
+                if alive then pcall(Fn.reportState) end
             end)
         end
         saveConfig()
@@ -14143,12 +14145,12 @@ local POTIONS = {
     { id = "Fungi's Potion", label = "Fungi's Potion", ids = { "Fungi's Potion", "FungiPotion", "FungisPotion" } },
 }
 
-local function potionIds(p)
+function Fn.potionIds(p)
     if type(p.ids) == "table" then return p.ids end
     return { p.id }
 end
 
-local function normName(s)
+function Fn.normName(s)
     return tostring(s or ""):lower():gsub("[^%w]", "")
 end
 
@@ -14181,12 +14183,12 @@ local function playerAlive()
 end
 
 local function getToolRemote()
-    return getRemote("ToolService", "ToolActivated")
+    return Fn.getRemote("ToolService", "ToolActivated")
 end
 
 local toolRemote = nil
 local toolRemoteAt = 0
-local function activatePotion(name)
+function Fn.activatePotion(name)
     local now = os.clock()
     if not toolRemote or now - toolRemoteAt > 5 then
         toolRemote = getToolRemote()
@@ -14197,11 +14199,11 @@ local function activatePotion(name)
     return ok
 end
 
-local function getPurchaseRemote()
-    return getRemote("ProximityService", "Purchase")
+function Fn.getPurchaseRemote()
+    return Fn.getRemote("ProximityService", "Purchase")
 end
 
-local function parseDuration(text)
+function Fn.parseDuration(text)
     local nums = {}
     -- อ่านเลขทศนิยมเป็นก้อนเดียว: "1.5" ต้องเป็น 1.5 ไม่ใช่ 1 กับ 5 (เดิมได้ 65 วิ)
     for n in tostring(text or ""):gmatch("%d+%.?%d*") do
@@ -14213,7 +14215,7 @@ local function parseDuration(text)
     return nil
 end
 
-local function perkRemaining(name)
+function Fn.perkRemaining(name)
     -- TODO(Garnt): เฟรม Perks อาจอยู่ PlayerGui ไม่ใช่ workspace — ยืนยันว่าอยู่ workspace จริง (ถ้าอยู่ PlayerGui ตัวนี้จะอ่านไม่เจอ)
     local perks = workspace:FindFirstChild("Perks")
     if not perks then return nil end
@@ -14221,23 +14223,23 @@ local function perkRemaining(name)
     if not frame then return nil end
     local lab = frame:FindFirstChild("Duration", true)
     if not lab then return nil end
-    return parseDuration(lab.Text)
+    return Fn.parseDuration(lab.Text)
 end
 
 -- ลองกิน potion: ดูจาก Perks.Duration ว่าเวลารีเซ็ตขึ้นหรือมีผลขึ้นมาใหม่
 -- ถ้าไม่มีผลโผล่มา = ของหมด
-local function consumePotion(p)
-    local ids = potionIds(p)
+function Fn.consumePotion(p)
+    local ids = Fn.potionIds(p)
     -- อ่านเวลาคงเหลือของทุกชื่อก่อน activate (กัน alias ที่เป็นชื่อเดียวกัน/คนละชื่อ)
     local before = {}
-    for _, id in ipairs(ids) do before[id] = perkRemaining(id) end
+    for _, id in ipairs(ids) do before[id] = Fn.perkRemaining(id) end
     for _, id in ipairs(ids) do
-        if activatePotion(id) then
+        if Fn.activatePotion(id) then
             task.wait(1.1)
             -- ต้องมีผลขึ้นใหม่จริง: after > 0 และมากกว่า before อย่างชัดเจน
             -- (เดิม after >= before ทำให้ potion หมดแต่ยังมี buff เดิมค้างอยู่ถือว่าสำเร็จ)
             for _, id2 in ipairs(ids) do
-                local after = perkRemaining(id2)
+                local after = Fn.perkRemaining(id2)
                 local b = before[id2]
                 if after ~= nil and after > 0 and (b == nil or after > b + 0.5) then
                     return true
@@ -14277,11 +14279,11 @@ local function higherPriorityBusy()
 end
 
 -- นับ potion ที่มีในตัว (Backpack + Character) ก่อนตัดสินใจไปซื้อ
-local function countPotionInBag(p)
+function Fn.countPotionInBag(p)
     local ids = {}
-    for _, id in ipairs(potionIds(p)) do ids[normName(id)] = true end
-    if p.id then ids[normName(p.id)] = true end
-    if p.label then ids[normName(p.label)] = true end
+    for _, id in ipairs(Fn.potionIds(p)) do ids[Fn.normName(id)] = true end
+    if p.id then ids[Fn.normName(p.id)] = true end
+    if p.label then ids[Fn.normName(p.label)] = true end
     local count = 0
     local roots = {}
     local bp = lp:FindFirstChild("Backpack")
@@ -14292,7 +14294,7 @@ local function countPotionInBag(p)
         if ok and type(list) == "table" then
             for _, d in ipairs(list) do
                 if d:IsA("Tool") then
-                    local key = normName(d.Name)
+                    local key = Fn.normName(d.Name)
                     local match = false
                     for id in pairs(ids) do
                         if key:sub(1, #id) == id then
@@ -14320,10 +14322,10 @@ local function countPotionInBag(p)
     return count
 end
 
-local function findShop(p)
-    local names = potionIds(p)
+function Fn.findShop(p)
+    local names = Fn.potionIds(p)
     local keySet = {}
-    for _, n in ipairs(names) do keySet[normName(n)] = true end
+    for _, n in ipairs(names) do keySet[Fn.normName(n)] = true end
     local folder = workspace:FindFirstChild("Proximity")
     local model = nil
     if folder then
@@ -14333,7 +14335,7 @@ local function findShop(p)
         end
         if not model then
             for _, c in ipairs(folder:GetChildren()) do
-                if keySet[normName(c.Name)] then model = c; break end
+                if keySet[Fn.normName(c.Name)] then model = c; break end
             end
         end
     end
@@ -14350,7 +14352,7 @@ local function findShop(p)
                     else
                         local nameOk = false
                         for _, n in ipairs(names) do
-                            if d.Name == n or normName(d.Name) == normName(n) then nameOk = true; break end
+                            if d.Name == n or Fn.normName(d.Name) == Fn.normName(n) then nameOk = true; break end
                         end
                         -- ต้องมี ProximityPrompt ด้วย ถึงจะเป็นร้านจริง
                         if nameOk and d:FindFirstChildWhichIsA("ProximityPrompt", true) then
@@ -14385,12 +14387,12 @@ local function firePrompt(prompt)
     return ok
 end
 
-local function shopAlive()
+function Fn.shopAlive()
     return alive and CFG.enabled and farmRunning() and playerAlive() and tripActive
 end
 
-local function buyPotion(p)
-    local part, prompt, shopName = findShop(p)
+function Fn.buyPotion(p)
+    local part, prompt, shopName = Fn.findShop(p)
     if not part then
         setStatus("Potion: ไม่เจอร้าน " .. p.label)
         return false
@@ -14398,7 +14400,7 @@ local function buyPotion(p)
     local ms = Addons.ms
     if not (ms and ms.tweenTo) then return false end
     setStatus("Potion หมด — บินไปซื้อ " .. p.label)
-    local ok = ms.tweenTo(part.Position, 5, 25, shopAlive)
+    local ok = ms.tweenTo(part.Position, 5, 25, Fn.shopAlive)
     if not ok then return false end
     setStatus(("Potion: ซื้อ %s x%d"):format(p.label, CFG.buyCount))
     -- ชื่อ id ที่จะลอง: ชื่อ model ร้านจริงก่อน แล้วตามด้วยชื่อในรายการ
@@ -14410,14 +14412,14 @@ local function buyPotion(p)
         end
     end
     addId(shopName)
-    for _, id in ipairs(potionIds(p)) do addId(id) end
+    for _, id in ipairs(Fn.potionIds(p)) do addId(id) end
     -- วิธีหลัก: เรียก remote ซื้อของร้านโดยตรง (ProximityService.RF.Purchase)
     -- เช็คผลจริงจากจำนวน potion ในกระเป๋าหลังเรียก (ไม่เชื่อค่า return อย่างเดียว)
-    local bagBefore = countPotionInBag(p)
+    local bagBefore = Fn.countPotionInBag(p)
     local function boughtNow()
-        return countPotionInBag(p) > bagBefore
+        return Fn.countPotionInBag(p) > bagBefore
     end
-    local purchase = getPurchaseRemote()
+    local purchase = Fn.getPurchaseRemote()
     local function callPurchase(args)
         invokeWithTimeout(purchase, 8, table.unpack(args))
         task.wait(0.8)
@@ -14444,7 +14446,7 @@ local function buyPotion(p)
     local fired = 0
     for _ = 1, math.max(1, math.floor(tonumber(CFG.buyCount) or 1)) do
         if not (alive and CFG.enabled and farmRunning()) then break end
-        local _, pr = findShop(p)
+        local _, pr = Fn.findShop(p)
         prompt = pr or prompt
         local okF = firePrompt(prompt)
         if okF then fired = fired + 1 end
@@ -14452,15 +14454,15 @@ local function buyPotion(p)
         if boughtNow() then return true end
     end
     print(("[AutoPotion] buy FAILED for %s fired=%d bag=%d"):format(
-        p.label, fired, countPotionInBag(p)))
+        p.label, fired, Fn.countPotionInBag(p)))
     return boughtNow()
 end
 
-local function returnToFarm(startPos)
+function Fn.returnToFarm(startPos)
     local ms = Addons.ms
     if not (startPos and ms and ms.tweenTo) then return end
     setStatus("Potion: กลับไป farm ต่อ")
-    ms.tweenTo(startPos, 4, 25, shopAlive)
+    ms.tweenTo(startPos, 4, 25, Fn.shopAlive)
 end
 
 local function cycle()
@@ -14469,9 +14471,9 @@ local function cycle()
     local missing = {}
     for _, p in ipairs(POTIONS) do
         if not (alive and CFG.enabled and farmRunning()) then return false end
-        if not consumePotion(p) then
+        if not Fn.consumePotion(p) then
             -- เช็คในตัวก่อน: ยังมี potion อยู่ในกระเป๋า = ไม่ต้องไปซื้อ
-            local bag = countPotionInBag(p)
+            local bag = Fn.countPotionInBag(p)
             if bag > 0 then
                 setStatus(("Potion: ในตัวมี %s x%d (ยังกินไม่ได้)"):format(p.label, bag))
                 if CFG.debug then print(("[AutoPotion] %s in bag x%d -> skip buying"):format(p.label, bag)) end
@@ -14491,14 +14493,14 @@ local function cycle()
     for _, p in ipairs(missing) do
         if not (alive and CFG.enabled and farmRunning()) then break end
         -- เช็คในตัวอีกครั้งก่อนซื้อ (อาจมีเพื่อนเติม/ของเข้าช่องระหว่างทาง)
-        if countPotionInBag(p) > 0 then
-            pcall(consumePotion, p)
-        elseif buyPotion(p) then
-            pcall(consumePotion, p)
+        if Fn.countPotionInBag(p) > 0 then
+            pcall(Fn.consumePotion, p)
+        elseif Fn.buyPotion(p) then
+            pcall(Fn.consumePotion, p)
         end
     end
     if startPos and alive and CFG.enabled and farmRunning() then
-        returnToFarm(startPos)
+        Fn.returnToFarm(startPos)
     end
     tripActive = false
     return true
@@ -14647,9 +14649,9 @@ local lastPhase = nil
 local hammerClickAt = 0
 
 local knownOres = {}
-for _, n in ipairs(WIKI_ORES) do knownOres[oreNameKey(n)] = true end
-local function isKnownOre(name)
-    return oreRarity[name] ~= nil or knownOres[oreNameKey(name)] == true
+for _, n in ipairs(WIKI_ORES) do knownOres[Fn.oreNameKey(n)] = true end
+function Fn.isKnownOre(name)
+    return oreRarity[name] ~= nil or knownOres[Fn.oreNameKey(name)] == true
 end
 
 local function farmRunning()
@@ -14659,18 +14661,18 @@ end
 
 local function log(msg)
     print("[ForgeMS][AutoForge] " .. tostring(msg))
-    logToFile("[Forge] " .. tostring(msg))
+    Fn.logToFile("[Forge] " .. tostring(msg))
 end
 
 local lastOnceMsg = ""
-local function logOnce(msg)
+function Fn.logOnce(msg)
     if msg ~= lastOnceMsg then
         lastOnceMsg = msg
         log(msg)
     end
 end
 
-local function recipeText(recipe)
+function Fn.recipeText(recipe)
     local parts = {}
     for k, v in pairs(recipe or {}) do parts[#parts + 1] = tostring(k) .. " x" .. tostring(v) end
     table.sort(parts)
@@ -14689,14 +14691,14 @@ local function syncUI()
     if ms and ms.refreshUI then pcall(ms.refreshUI) end
 end
 
-local function charParts(): (any, any, any)
+function Fn.charParts(): (any, any, any)
     local c = lp.Character
     if not c then return nil, nil, nil end
     return c, c:FindFirstChild("HumanoidRootPart"), c:FindFirstChildOfClass("Humanoid")
 end
 
 local function playerAlive()
-    local _, _, hum = charParts()
+    local _, _, hum = Fn.charParts()
     return hum ~= nil and hum.Health > 0
 end
 
@@ -14704,16 +14706,16 @@ local function active()
     return alive and CFG.enabled and farmRunning() and playerAlive()
 end
 
-local function serviceRF(service, name)
-    return getRemote(service, name)
+function Fn.serviceRF(service, name)
+    return Fn.getRemote(service, name)
 end
 
-local function forgeGui()
+function Fn.forgeGui()
     local pg = lp:FindFirstChildOfClass("PlayerGui")
     return pg and pg:FindFirstChild("Forge")
 end
 
-local function findIn(root, name, class, visibleOnly)
+function Fn.findIn(root, name, class, visibleOnly)
     if not root then return nil end
     for _, d in ipairs(root:GetDescendants()) do
         if d.Name == name and (not class or d:IsA(class)) and (not visibleOnly or guiShown(d)) then
@@ -14723,8 +14725,8 @@ local function findIn(root, name, class, visibleOnly)
     return nil
 end
 
-local function forgeMainButton(root)
-    root = root or forgeGui()
+function Fn.forgeMainButton(root)
+    root = root or Fn.forgeGui()
     if not root then return nil end
     for _, d in ipairs(root:GetDescendants()) do
         if d:IsA("GuiButton") and d.Name == "Forge" then
@@ -14743,11 +14745,11 @@ local function forgeMainButton(root)
     return nil
 end
 
-local function isForgeUiOpen(fg)
-    fg = fg or forgeGui()
+function Fn.isForgeUiOpen(fg)
+    fg = fg or Fn.forgeGui()
     if not fg then return false, nil end
     if fg:IsA("ScreenGui") and fg.Enabled == false then return false, nil end
-    local btn = forgeMainButton(fg)
+    local btn = Fn.forgeMainButton(fg)
     if btn and guiShown(btn) then return true, "button" end
     for _, d in ipairs(fg:GetDescendants()) do
         if (d.Name == "Ores" or d.Name == "ItemTypes") and d:IsA("GuiObject") and guiShown(d) then
@@ -14758,14 +14760,14 @@ local function isForgeUiOpen(fg)
 end
 
 local esCache, esCacheAt = nil, 0
-local function endScreen()
+function Fn.endScreen()
     local now = os.clock()
     -- จำผลสั้นๆ 0.2 วิ: RenderStepped เรียกทุกเฟรม เดิมต้องไล่หาทั้ง GUI ทุกครั้ง
     if esCache and esCache.Parent and guiShown(esCache) and now - esCacheAt < 0.2 then return esCache end
     esCache, esCacheAt = nil, now
-    local fg = forgeGui()
+    local fg = Fn.forgeGui()
     if not fg then return nil end
-    local es = fg:FindFirstChild("EndScreen") or findIn(fg, "EndScreen")
+    local es = fg:FindFirstChild("EndScreen") or Fn.findIn(fg, "EndScreen")
     if es and guiShown(es) then
         esCache = es
         return es
@@ -14773,17 +14775,17 @@ local function endScreen()
     return nil
 end
 
-local function minigameVisible()
-    local fg = forgeGui()
+function Fn.minigameVisible()
+    local fg = Fn.forgeGui()
     if not fg then return nil end
     for _, n in ipairs({ "MeltMinigame", "PourMinigame", "HammerMinigame" }) do
-        local f = fg:FindFirstChild(n) or findIn(fg, n)
+        local f = fg:FindFirstChild(n) or Fn.findIn(fg, n)
         if f and guiShown(f) then return n end
     end
     return nil
 end
 
-local function forgeStation(): (any, any, any)
+function Fn.forgeStation(): (any, any, any)
     local prox = workspace:FindFirstChild("Proximity")
     local model = prox and prox:FindFirstChild("Forge")
     if not model and prox then
@@ -14814,19 +14816,19 @@ local function firePrompt(prompt)
     end)
 end
 
-local function openForge(stopCheck)
+function Fn.openForge(stopCheck)
     log("step 1: open forge UI")
-    if minigameVisible() or endScreen() then
+    if Fn.minigameVisible() or Fn.endScreen() then
         log("forge already in minigame/EndScreen")
         return true, "in_progress"
     end
-    local fg = forgeGui()
-    local isOpen, openKind = isForgeUiOpen(fg)
+    local fg = Fn.forgeGui()
+    local isOpen, openKind = Fn.isForgeUiOpen(fg)
     if isOpen then
         log("forge UI is already open (" .. tostring(openKind) .. ")")
         return true, "already_open"
     end
-    local model, part, prompt = forgeStation()
+    local model, part, prompt = Fn.forgeStation()
     if not part or not model then
         log("forge station NOT found in workspace.Proximity")
         setStatus("Forge: ไม่เจอเตา forge")
@@ -14838,7 +14840,7 @@ local function openForge(stopCheck)
         log("tweenTo API missing (Addons.ms)")
         return false
     end
-    local _, root = charParts()
+    local _, root = Fn.charParts()
     if root and (root.Position - part.Position).Magnitude > 10 then
         log(("flying to station dist=%.1f"):format((root.Position - part.Position).Magnitude))
         setStatus("Forge: บินไปเตา forge")
@@ -14858,12 +14860,12 @@ local function openForge(stopCheck)
             log("open forge aborted (feature off/dead)")
             return false
         end
-        if minigameVisible() or endScreen() then
+        if Fn.minigameVisible() or Fn.endScreen() then
             log(("forge entered minigame/EndScreen via %s (%.2fs)"):format(via, os.clock() - t0))
             return true, "in_progress"
         end
-        local g = forgeGui()
-        local openedNow, openWhy = isForgeUiOpen(g)
+        local g = Fn.forgeGui()
+        local openedNow, openWhy = Fn.isForgeUiOpen(g)
         if openedNow then
             log(("forge UI opened via %s (%s, %.2fs)"):format(via, tostring(openWhy), os.clock() - t0))
             return true, via
@@ -14871,7 +14873,7 @@ local function openForge(stopCheck)
         if not remoteTried and os.clock() - t0 > 1.2 then
             remoteTried = true
             via = "remote"
-            local proxRF = serviceRF("ProximityService", "Forge")
+            local proxRF = Fn.serviceRF("ProximityService", "Forge")
             if proxRF then
                 log("trying ProximityService.RF.Forge fallback")
                 local ok, res = invokeWithTimeout(proxRF, 8, model)
@@ -14882,7 +14884,7 @@ local function openForge(stopCheck)
         end
         task.wait(0.1)
     end
-    local gDump = forgeGui()
+    local gDump = Fn.forgeGui()
     local visList = {}
     if gDump then
         for _, c in ipairs(gDump:GetChildren()) do
@@ -14897,14 +14899,14 @@ local function openForge(stopCheck)
     return false
 end
 
-local function selectItemType(kind)
-    local fg = forgeGui()
+function Fn.selectItemType(kind)
+    local fg = Fn.forgeGui()
     if not fg then
         log("selectItemType: forge UI missing")
         return false
     end
     local btn
-    local folder = findIn(fg, "ItemTypes")
+    local folder = Fn.findIn(fg, "ItemTypes")
     if folder then
         for _, c in ipairs(folder:GetChildren()) do
             if c.Name == kind then btn = c; break end
@@ -14931,8 +14933,8 @@ local function selectItemType(kind)
     return okClick and true or false
 end
 
-local function forgeOreCards(fg)
-    fg = fg or forgeGui()
+function Fn.forgeOreCards(fg)
+    fg = fg or Fn.forgeGui()
     if not fg then return {} end
     local list
     for _, d in ipairs(fg:GetDescendants()) do
@@ -14947,7 +14949,7 @@ local function forgeOreCards(fg)
         if c:IsA("GuiObject") then
             local nameObj = c:FindFirstChild("ItemName", true)
             if nameObj then
-                local nm = cleanOreName(nameObj.Text)
+                local nm = Fn.cleanOreName(nameObj.Text)
                 local qObj = c:FindFirstChild("Quantity", true)
                 local qty = tonumber(qObj and tostring(qObj.Text):match("(%d+)") or "") or 1
                 if nm ~= "" and nm ~= "Empty" then
@@ -14959,12 +14961,12 @@ local function forgeOreCards(fg)
     return cards
 end
 
-local function readOrePool()
+function Fn.readOrePool()
     local pool, seen = {}, {}
     local function add(nm, cnt)
-        nm = cleanOreName(nm or "")
+        nm = Fn.cleanOreName(nm or "")
         cnt = math.floor(tonumber(cnt) or 0)
-        if nm == "" or cnt < 1 or not isKnownOre(nm) then return end
+        if nm == "" or cnt < 1 or not Fn.isKnownOre(nm) then return end
         local e = seen[nm]
         if e then
             if cnt > e.count then e.count = cnt end
@@ -14980,13 +14982,13 @@ local function readOrePool()
         end
     end)
     pcall(function()
-        for _, c in ipairs(forgeOreCards()) do add(c.name, c.count) end
+        for _, c in ipairs(Fn.forgeOreCards()) do add(c.name, c.count) end
     end)
     return pool
 end
 
-local function buildRecipe()
-    local pool = readOrePool()
+function Fn.buildRecipe()
+    local pool = Fn.readOrePool()
     if #pool == 0 then return nil end
     local wantedKeys = {}
     local hasFilter = false
@@ -14994,7 +14996,7 @@ local function buildRecipe()
         for k, v in pairs(CFG.selectedOres) do
             local name = (type(k) == "number") and v or (v and k or nil)
             if type(name) == "string" and name ~= "" then
-                wantedKeys[oreNameKey(name)] = true
+                wantedKeys[Fn.oreNameKey(name)] = true
                 hasFilter = true
             end
         end
@@ -15002,7 +15004,7 @@ local function buildRecipe()
     if hasFilter then
         local filtered = {}
         for _, p in ipairs(pool) do
-            if wantedKeys[oreNameKey(p.name)] then
+            if wantedKeys[Fn.oreNameKey(p.name)] then
                 filtered[#filtered + 1] = p
             end
         end
@@ -15055,36 +15057,36 @@ local function buildRecipe()
         log(("not enough ores: pool=%d total=%d (need >=%d)"):format(#pool, total, minWant))
         return nil
     end
-    log(("recipe ready: type=%s | ores=%s | pool=%d"):format(CFG.itemType, recipeText(recipe), #pool))
+    log(("recipe ready: type=%s | ores=%s | pool=%d"):format(CFG.itemType, Fn.recipeText(recipe), #pool))
     return recipe, total
 end
 
-local function waitForForgeStart(timeout)
+function Fn.waitForForgeStart(timeout)
     local t0 = os.clock()
     while os.clock() - t0 < (timeout or 1.5) do
         if not active() then return nil end
-        local mg = minigameVisible()
+        local mg = Fn.minigameVisible()
         if mg then return mg end
-        if endScreen() then return "EndScreen" end
+        if Fn.endScreen() then return "EndScreen" end
         task.wait(0.06)
     end
     return nil
 end
 
-local function clickForgeByUi(recipe)
+function Fn.clickForgeByUi(recipe)
     log("fallback: start forge via UI clicks")
-    local fg = forgeGui()
+    local fg = Fn.forgeGui()
     if not fg then
         log("UI fallback: forge UI missing")
         return false
     end
-    local okSel, selRes = pcall(selectItemType, CFG.itemType)
+    local okSel, selRes = pcall(Fn.selectItemType, CFG.itemType)
     if not (okSel and selRes) then
         log("UI fallback: cannot select item type " .. tostring(CFG.itemType) .. " -> abort")
         return false
     end
     task.wait(0.1)
-    local oreCards = forgeOreCards(fg)
+    local oreCards = Fn.forgeOreCards(fg)
     local cards = {}
     for _, c in ipairs(oreCards) do cards[c.name] = c end
     log(("UI ore cards visible: %d"):format(#oreCards))
@@ -15106,7 +15108,7 @@ local function clickForgeByUi(recipe)
         end
     end
     task.wait(0.15)
-    local btn = forgeMainButton(fg)
+    local btn = Fn.forgeMainButton(fg)
     if not btn or not guiShown(btn) then
         log("UI fallback: FORGE! button not visible")
         return false
@@ -15114,7 +15116,7 @@ local function clickForgeByUi(recipe)
     local sig = guiSignalClick(btn)
     local okClick = sig or guiClick(btn)
     log(("FORGE! button clicked via %s"):format(sig and "signal" or (okClick and "VIM" or "failed")))
-    local seen = waitForForgeStart(2)
+    local seen = Fn.waitForForgeStart(2)
     if seen then
         log("UI start SUCCESS, detected phase: " .. tostring(seen))
         return true, "ui"
@@ -15123,13 +15125,13 @@ local function clickForgeByUi(recipe)
     return false
 end
 
-local function tryRemoteStart(recipe)
-    log(("step 3: start forge via remote | type=%s | ores=%s"):format(CFG.itemType, recipeText(recipe)))
-    local seqRF = serviceRF("ForgeService", "ChangeSequence")
-    local startRF = serviceRF("ForgeService", "StartForge")
+function Fn.tryRemoteStart(recipe)
+    log(("step 3: start forge via remote | type=%s | ores=%s"):format(CFG.itemType, Fn.recipeText(recipe)))
+    local seqRF = Fn.serviceRF("ForgeService", "ChangeSequence")
+    local startRF = Fn.serviceRF("ForgeService", "StartForge")
     log(("remotes: ForgeService.RF.StartForge=%s ChangeSequence=%s"):format(startRF and "found" or "NOT FOUND", seqRF and "found" or "NOT FOUND"))
     if not seqRF then return false end
-    local model = forgeStation()
+    local model = Fn.forgeStation()
     if startRF then
         local ok, res = invokeWithTimeout(startRF, 8, model)
         log(("StartForge(%s) -> ok=%s result=%s"):format(tostring(model and model.Name or "nil"), tostring(ok), tostring(res)))
@@ -15140,7 +15142,7 @@ local function tryRemoteStart(recipe)
     local ok, res = invokeWithTimeout(seqRF, 8, "Melt", payload)
     log(("ChangeSequence('Melt') -> ok=%s result=%s"):format(tostring(ok), tostring(res)))
     if not ok then return false end
-    local seen = waitForForgeStart(1.5)
+    local seen = Fn.waitForForgeStart(1.5)
     if seen then
         log("remote start SUCCESS, detected phase: " .. tostring(seen))
         return true, "remote"
@@ -15149,7 +15151,7 @@ local function tryRemoteStart(recipe)
     return false
 end
 
-local function findMinigameModules()
+function Fn.findMinigameModules()
     local out = {}
     for _, d in ipairs(RS:GetDescendants()) do
         if d:IsA("ModuleScript") then
@@ -15162,7 +15164,7 @@ local function findMinigameModules()
     return out
 end
 
-local function minigamePerfectResult(modName, data, phase)
+function Fn.minigamePerfectResult(modName, data, phase)
     -- แบบชัวร์ (ตรงกับสคริปต์อ้างอิงที่ได้ 100%): รอจนครบ RequiredTime แล้วคืน server time ตอนจบ (StartTime + RequiredTime)
     local startTime = tonumber(data and data.StartTime) or workspace:GetServerTimeNow()
     local req = tonumber(data and data.RequiredTime) or 0
@@ -15176,7 +15178,7 @@ local function minigamePerfectResult(modName, data, phase)
 end
 
 -- คืน Start เดิมของ mod หลอม/เท ให้เกม (เรียกตอน stop กัน hook ค้าง)
-local function restorePerfectHooks()
+function Fn.restorePerfectHooks()
     for modKey, info in pairs(hookedInfo) do
         local restored = true
         if info.kind == "table" then
@@ -15200,14 +15202,14 @@ local function restorePerfectHooks()
     end
 end
 
-local function installPerfectHooks()
+function Fn.installPerfectHooks()
     if not CFG.perfect then
-        logOnce("perfect mode OFF (hooks skipped)")
+        Fn.logOnce("perfect mode OFF (hooks skipped)")
         return
     end
-    local mods = findMinigameModules()
+    local mods = Fn.findMinigameModules()
     if #mods == 0 then
-        logOnce("Melt/Pour minigame modules not found yet (hooks not installed)")
+        Fn.logOnce("Melt/Pour minigame modules not found yet (hooks not installed)")
         return
     end
     for _, mod in ipairs(mods) do
@@ -15243,7 +15245,7 @@ local function installPerfectHooks()
                                     if original then return original(...) end
                                     return target(...)
                                 end
-                                return minigamePerfectResult(mod.Name, data, isMelt and "melt" or "pour")
+                                return Fn.minigamePerfectResult(mod.Name, data, isMelt and "melt" or "pour")
                             end)
                         end)
                         if okH then
@@ -15267,7 +15269,7 @@ local function installPerfectHooks()
                             local stageOn = (isMelt and CFG.doMelt) or (isPour and CFG.doPour) or (not isMelt and not isPour)
                             if not (alive and CFG.enabled and farmRunning() and CFG.perfect and stageOn) then return old(...) end
                             if type(data) ~= "table" or type(data.RequiredTime) ~= "number" then return old(...) end
-                            return minigamePerfectResult(mod.Name, data, isMelt and "melt" or "pour")
+                            return Fn.minigamePerfectResult(mod.Name, data, isMelt and "melt" or "pour")
                         end
                         tbl.Start = wrapper
                         hookedModules[modKey] = true
@@ -15278,7 +15280,7 @@ local function installPerfectHooks()
                 else
                     hookedModules[modKey] = true
                     hookedModules[mod] = true
-                    logOnce("no Start function in " .. mod.Name)
+                    Fn.logOnce("no Start function in " .. mod.Name)
                 end
             else
                 log("failed to load " .. tostring(mod.Name) .. ": " .. tostring(tbl))
@@ -15290,7 +15292,7 @@ end
 local PERFECT_MIN_RATIO = 0.95 -- Perfect zone: วงในใกล้/เท่าวงนอก (ratio >= 0.95)
 local lastHammerGrade = nil
 
-local function hammerFire(btn)
+function Fn.hammerFire(btn)
     if not alive or not btn or not btn.Parent then return false end
     local ok = false
     pcall(function() ok = guiSignalClick(btn) end)
@@ -15309,9 +15311,9 @@ local function hammerFire(btn)
     return ok
 end
 
-local function hammerClickNote(btn)
+function Fn.hammerClickNote(btn)
     clickedNotes[btn] = true
-    local ok = hammerFire(btn)
+    local ok = Fn.hammerFire(btn)
     -- ยิงซ้ำเฉพาะตอนคลิกแรกไม่ติด (เดิมยิงซ้ำเสมอจนอาจโดน note อื่น/ข้ามจังหวะ)
     if ok then return 1 end
     task.spawn(function()
@@ -15319,14 +15321,14 @@ local function hammerClickNote(btn)
             task.wait(0.03)
             if not (alive and CFG.enabled and farmRunning() and CFG.perfect and CFG.doHammer) then return end
             if not btn.Parent then return end
-            hammerFire(btn)
+            Fn.hammerFire(btn)
             log(("hammer retry click #%d (note still alive)"):format(i))
         end
     end)
     return 0
 end
 
-local function logHammerGrade(layout)
+function Fn.logHammerGrade(layout)
     task.defer(function()
         task.wait(0.06)
         if not layout or not layout.Parent then return end
@@ -15348,7 +15350,7 @@ end
 
 -- จำตำแหน่ง HammerMinigame ไว้ ไม่ต้องไล่ทั้ง GUI ทุกเฟรม
 local hammerLayoutRef, hammerLayoutAt = nil, -math.huge
-local function hammerLayout(fg)
+function Fn.hammerLayout(fg)
     local now = os.clock()
     if hammerLayoutRef and hammerLayoutRef.Parent and now - hammerLayoutAt < 0.5 then return hammerLayoutRef end
     if now - hammerLayoutAt < 0.5 then
@@ -15357,15 +15359,15 @@ local function hammerLayout(fg)
         return hammerLayoutRef and hammerLayoutRef.Parent and hammerLayoutRef or nil
     end
     hammerLayoutAt = now
-    hammerLayoutRef = fg:FindFirstChild("HammerMinigame") or findIn(fg, "HammerMinigame")
+    hammerLayoutRef = fg:FindFirstChild("HammerMinigame") or Fn.findIn(fg, "HammerMinigame")
     return hammerLayoutRef
 end
 
-local function hammerPulse()
+function Fn.hammerPulse()
     if not (alive and CFG.enabled and farmRunning() and CFG.perfect and CFG.doHammer) then return end
-    local fg = forgeGui()
+    local fg = Fn.forgeGui()
     if not fg then return end
-    local layout = hammerLayout(fg)
+    local layout = Fn.hammerLayout(fg)
     if not layout or not guiShown(layout) then
         lastHammerGrade = nil
         return
@@ -15387,12 +15389,12 @@ local function hammerPulse()
                 if sx > 0 and sy > 0 and fx > 0 and fy > 0
                     and sx <= fx and sy <= fy
                     and (sx / fx) >= PERFECT_MIN_RATIO and (sy / fy) >= PERFECT_MIN_RATIO then
-                    local fired = hammerClickNote(child)
+                    local fired = Fn.hammerClickNote(child)
                     local ratio = math.min(sx / fx, sy / fy)
                     if lastHammerGrade == nil then
                         log(("hammer click ratio=%.3f (circle=%.2f/%.2f frame=%.2f/%.2f) fired=%d"):format(ratio, sx, sy, fx, fy, fired))
                     end
-                    logHammerGrade(layout)
+                    Fn.logHammerGrade(layout)
                 end
             end
         end
@@ -15402,8 +15404,8 @@ local function hammerPulse()
     end
 end
 
-local function screenClickPart(part)
-    if endScreen() then return false, "endscreen" end
+function Fn.screenClickPart(part)
+    if Fn.endScreen() then return false, "endscreen" end
     local cam = workspace.CurrentCamera
     if not (part and cam and SellVIM) then return false, "no cam/vim" end
     local sp, onScreen = cam:WorldToViewportPoint(part.Position)
@@ -15418,7 +15420,7 @@ local function screenClickPart(part)
     return ok, ("x=%d,y=%d"):format(x, y)
 end
 
-local function pickPart(model)
+function Fn.pickPart(model)
     if model:IsA("BasePart") then return model end
     local best = model.PrimaryPart
     if not best then
@@ -15433,7 +15435,7 @@ local function pickPart(model)
     return best
 end
 
-local function clickDebrisModel(model, label)
+function Fn.clickDebrisModel(model, label)
     if not model then return false, "none" end
     if not model.Parent then return false, "gone" end
     if model:IsA("ClickDetector") then
@@ -15464,13 +15466,13 @@ local function clickDebrisModel(model, label)
         local ok = pcall(fireproximityprompt, prompt)
         if ok then return true, "proximityprompt" end
     end
-    local part = pickPart(model)
+    local part = Fn.pickPart(model)
     if not part then return false, "no BasePart" end
-    local ok, info = screenClickPart(part)
+    local ok, info = Fn.screenClickPart(part)
     return ok, (ok and ("VIM " .. info) or info)
 end
 
-local function findHammerTarget(debris)
+function Fn.findHammerTarget(debris)
     if not debris then return nil, nil end
     for _, c in ipairs(debris:GetChildren()) do
         if c.Name ~= "Mold" then
@@ -15483,7 +15485,7 @@ local function findHammerTarget(debris)
     return nil, nil
 end
 
-local function findMold()
+function Fn.findMold()
     local debris = workspace:FindFirstChild("Debris")
     if not debris then return nil end
     local m = debris:FindFirstChild("Mold")
@@ -15500,7 +15502,7 @@ end
 --   3) getconnections ...:Fire: เรียก handler ที่ต่ออยู่กับ MouseClick ตรงๆ
 -- คืน (ok, ข้อความบอกว่าแต่ละทางติดไหม) ไว้ลง log
 local moldRemotesLogged = false
-local function moldClick(mold, n)
+function Fn.moldClick(mold, n)
     if not (mold and mold.Parent) then return false, "gone" end
     local cd = mold:FindFirstChildOfClass("ClickDetector") or mold:FindFirstChildWhichIsA("ClickDetector", true)
     if not cd then return false, "no ClickDetector" end
@@ -15572,7 +15574,7 @@ task.spawn(function()
         if not (alive and CFG.enabled and farmRunning() and CFG.doMold and playerAlive()) then
             moldObj, moldClicks, moldDone = nil, 0, false
         else
-            local mold = findMold()
+            local mold = Fn.findMold()
             if not mold then
                 if moldObj then log("mold gone: " .. tostring(moldObj.Name) .. " after " .. tostring(moldClicks) .. " clicks") end
                 moldObj, moldClicks, moldDone = nil, 0, false
@@ -15585,7 +15587,7 @@ task.spawn(function()
                 if not moldDone and mold.Parent and (os.clock() - moldLastClick >= MOLD_CLICK_INTERVAL) then
                     moldLastClick = os.clock()
                     local ok, how = false, "error"
-                    pcall(function() ok, how = moldClick(mold, moldClicks + 1) end)
+                    pcall(function() ok, how = Fn.moldClick(mold, moldClicks + 1) end)
                     moldClicks = moldClicks + 1
                     if moldClicks <= 3 then
                         log(("mold click #%d -> ok=%s how=%s"):format(moldClicks, tostring(ok), tostring(how)))
@@ -15600,20 +15602,20 @@ task.spawn(function()
     end
 end)
 
-local function debrisPulse()
+function Fn.debrisPulse()
     if Boot.loading or not alive then return end
     local now = os.clock()
     local debris = workspace:FindFirstChild("Debris")
     if not debris then return end
     if CFG.doHammer and (now - hammerClickAt >= 0.035) then
         hammerClickAt = now
-        local model, glow = findHammerTarget(debris)
+        local model, glow = Fn.findHammerTarget(debris)
         if glow then
             local first = lastSword ~= glow
             if first then lastSword = glow end
             for _ = 1, 3 do
                 if not glow.Parent then break end
-                clickDebrisModel(glow, "SwordGlow")
+                Fn.clickDebrisModel(glow, "SwordGlow")
             end
             if first then
                 log(("hammer spam click: workspace.Debris.%s.SwordGlow"):format(tostring(model and model.Name or "?")))
@@ -15624,25 +15626,25 @@ local function debrisPulse()
     end
 end
 
-local function craftOnce()
+function Fn.craftOnce()
     local cycleStart = os.clock()
     log(("craft cycle start at %.3f"):format(cycleStart))
-    local opened, openMode = openForge(active)
+    local opened, openMode = Fn.openForge(active)
     if not opened then
         log("step 1 FAILED: could not open forge UI")
         setStatus("Forge: เปิดหน้า forge ไม่ได้")
         return false
     end
-    pcall(installPerfectHooks)
+    pcall(Fn.installPerfectHooks)
     if openMode ~= "in_progress" then
     log("step 2: choose ores")
-    local recipe = buildRecipe()
+    local recipe = Fn.buildRecipe()
     if not recipe then
         log("step 2 FAILED: not enough ores in Stash/forge ore list (need >=3)")
         setStatus("Forge: ไม่มีแร่พอ (ต้องมีอย่างน้อย 3 ชิ้น)")
         return false
     end
-    local typeOk = selectItemType(CFG.itemType)
+    local typeOk = Fn.selectItemType(CFG.itemType)
     task.wait(0.15)
     if CFG.itemType == "Golem" and not typeOk then
         log("abort: cannot select Golem item type (locked?)")
@@ -15654,24 +15656,24 @@ local function craftOnce()
         return false
     end
     setStatus("Forge: เริ่ม forge (" .. CFG.itemType .. ")")
-    local started, startVia = tryRemoteStart(recipe)
+    local started, startVia = Fn.tryRemoteStart(recipe)
     if not started then
         log("remote start did not work -> switching to UI fallback")
-        started, startVia = clickForgeByUi(recipe)
+        started, startVia = Fn.clickForgeByUi(recipe)
     end
     if not started then
         log("step 3 FAILED: could not start forge (remote + UI both failed)")
         setStatus("Forge: เริ่ม forge ไม่ได้")
         return false
     end
-    log(("step 3 OK: forge started via %s | type=%s | ores=%s"):format(tostring(startVia), CFG.itemType, recipeText(recipe)))
+    log(("step 3 OK: forge started via %s | type=%s | ores=%s"):format(tostring(startVia), CFG.itemType, Fn.recipeText(recipe)))
     end
     log("step 4: waiting for minigames / EndScreen (auto perfect ON)")
     local t0 = os.clock()
     lastPhase = nil
     while os.clock() - t0 < 45 and active() do
-        local mg = minigameVisible()
-        local es = endScreen()
+        local mg = Fn.minigameVisible()
+        local es = Fn.endScreen()
         local phase = mg or (es and "EndScreen") or "waiting"
         local changed = phase ~= lastPhase
         if changed then
@@ -15685,8 +15687,8 @@ local function craftOnce()
                     setStatus("Forge: รอกด Accept เอง")
                 end
                 local t1 = os.clock()
-                while os.clock() - t1 < 30 and active() and endScreen() do task.wait(0.15) end
-                if not endScreen() then
+                while os.clock() - t1 < 30 and active() and Fn.endScreen() do task.wait(0.15) end
+                if not Fn.endScreen() then
                     crafted = crafted + 1
                     return true
                 end
@@ -15726,7 +15728,7 @@ local function craftOnce()
                 crafted = crafted + 1
                 setStatus(("Forge: สำเร็จ #%d %s"):format(crafted, itemName))
                 local t1 = os.clock()
-                while os.clock() - t1 < 3 and endScreen() do task.wait(0.1) end
+                while os.clock() - t1 < 3 and Fn.endScreen() do task.wait(0.1) end
                 log(("forge cycle complete (#%d) total=%.2fs"):format(crafted, os.clock() - cycleStart))
                 return true
             elseif changed then
@@ -15776,14 +15778,14 @@ end
 forgeRenderConn = RunService.RenderStepped:Connect(function()
     if not alive then return end
     -- เรียก endScreen ครั้งเดียวต่อเฟรม (เดิมเรียกซ้ำ 2 ครั้ง)
-    local es = endScreen()
+    local es = Fn.endScreen()
     if CFG.doHammer and CFG.enabled and farmRunning() and not es then
-        pcall(debrisPulse)
+        pcall(Fn.debrisPulse)
     end
     if not (busy or CFG.perfect) then return end
     if es then return end
     if CFG.perfect then
-        pcall(hammerPulse)
+        pcall(Fn.hammerPulse)
     end
 end)
 
@@ -15794,7 +15796,7 @@ task.spawn(function()
         local now = os.clock()
         if CFG.perfect and now >= nextHookAt then
             nextHookAt = now + 2
-            pcall(installPerfectHooks)
+            pcall(Fn.installPerfectHooks)
         end
         if not (alive and CFG.enabled and farmRunning()) then
             busy = false
@@ -15814,15 +15816,15 @@ task.spawn(function()
                 if sellRunning or sellBusy or higherPriorityBusy() then
                     nextTryAt = now + 1
                 else
-                    local recipe = buildRecipe()
+                    local recipe = Fn.buildRecipe()
                     if not recipe then
-                        logOnce("waiting for ores: not enough ore in Stash/forge list (need >=3)")
+                        Fn.logOnce("waiting for ores: not enough ore in Stash/forge list (need >=3)")
                         setStatus("Forge: รอแร่ใน Stash (ต้องมี ≥3 ชิ้น)")
                         nextTryAt = now + 2
                     else
-                        logOnce("auto forge running")
+                        Fn.logOnce("auto forge running")
                         busy = true
-                        local ok, res = pcall(craftOnce)
+                        local ok, res = pcall(Fn.craftOnce)
                         busy = false
                         if not ok then
                             failed = failed + 1
@@ -15849,7 +15851,7 @@ Addons.forge = {
         log("addon stopped")
         alive = false
         busy = false
-        pcall(restorePerfectHooks)
+        pcall(Fn.restorePerfectHooks)
         if forgeRenderConn then
             pcall(function() forgeRenderConn:Disconnect() end)
             forgeRenderConn = nil
@@ -15891,7 +15893,7 @@ Addons.forge = {
         log("perfect mode: " .. (CFG.perfect and "ON" or "OFF"))
         if CFG.perfect then
             nextHookAt = 0
-            pcall(installPerfectHooks)
+            pcall(Fn.installPerfectHooks)
         end
         saveConfig()
         syncUI()
@@ -15923,8 +15925,8 @@ Addons.forge = {
             for k, v in pairs(listOrSet) do
                 local name = (type(k) == "number") and v or (v and k or nil)
                 if type(name) == "string" and name ~= "" then
-                    local c = cleanOreName(name)
-                    local key = oreNameKey(c)
+                    local c = Fn.cleanOreName(name)
+                    local key = Fn.oreNameKey(c)
                     if key ~= "" and not seen[key] then
                         seen[key] = true
                         arr[#arr + 1] = c
@@ -16007,7 +16009,7 @@ end
 
 -- เรียก RemoteFunction พร้อมเวลาหมด กันลูปค้างถ้าเซิร์ฟเวอร์ไม่ตอบ
 local function invoke(service, name, ...)
-    local rf = getRemote(service, name)
+    local rf = Fn.getRemote(service, name)
     if not rf then return false, "remote not found" end
     local ok, res = invokeWithTimeout(rf, 8, ...)
     if ok then return true, res end
@@ -16017,7 +16019,7 @@ end
 -- แปลงผลที่เซิร์ฟเวอร์คืนจาก remote claim: list ของ { Ok = bool, Message = string }
 -- (trace จริง: MailService.RF.Claim(guid) -> {{Message="Claimed!", Ok=true}})
 -- คืน claimed (จำนวน Ok == true), failed, ข้อความล่าสุด — nil ถ้าไม่ใช่รูปแบบนี้
-local function claimReply(res)
+function Fn.claimReply(res)
     if type(res) ~= "table" then return nil end
     local entries = res
     if type(res.Ok) == "boolean" then entries = { res } end
@@ -16034,10 +16036,10 @@ end
 
 -- เรียก remote claim 1 ครั้ง + ตีความผล -> (success, ข้อความ log)
 -- success = remote ไม่ error และ (ถ้าเซิร์ฟเวอร์คืน {Ok, Message}) มีรายการ Ok == true อย่างน้อย 1
-local function claimCall(service, name, ...)
+function Fn.claimCall(service, name, ...)
     local ok, res = invoke(service, name, ...)
     if not ok then return false, ("%s.%s error: %s"):format(service, name, tostring(res)) end
-    local okN, failN, msg = claimReply(res)
+    local okN, failN, msg = Fn.claimReply(res)
     if okN then
         return okN > 0, ("%s.%s claimed=%d failed=%d msg=%s"):format(service, name, okN, failN, tostring(msg))
     end
@@ -16047,7 +16049,7 @@ end
 local clickUi = Addons.gameUi.guiSignalClick
 
 -- อ่านรายการที่รับได้จากผลของ MedalQuestService.RF.Check
-local function medalEntries(res)
+function Fn.medalEntries(res)
     local out, seen = {}, {}
     local function add(v)
         if type(v) == "string" or type(v) == "number" then
@@ -16072,12 +16074,12 @@ local function medalEntries(res)
     return out
 end
 
-local function runCodex()
-    local ok, msg = claimCall("CodexService", "ClaimAll")
+function Fn.runCodex()
+    local ok, msg = Fn.claimCall("CodexService", "ClaimAll")
     return ok, ("Codex " .. msg)
 end
 
-local function runMail()
+function Fn.runMail()
     if not alive or not CFG.mail then return false, "Mail: stopped" end
     local ok, res = invoke("MailService", "GetMailbox")
     if not ok then return false, ("Mail GetMailbox error: %s"):format(tostring(res)) end
@@ -16092,7 +16094,7 @@ local function runMail()
             and mail.Claimable == true and mail.Claimed ~= true and mail.Expired ~= true then
             attempted = attempted + 1
             local okClaim, reply = invoke("MailService", "Claim", mail.Id)
-            local okN, _, msg = claimReply(reply)
+            local okN, _, msg = Fn.claimReply(reply)
             if okClaim and okN and okN > 0 then claimed = claimed + 1 end
             last = msg or tostring(reply)
             task.wait(CFG.mailDelaySec)
@@ -16101,60 +16103,60 @@ local function runMail()
     return attempted == 0 or claimed > 0, ("Mail claimed %d/%d last=%s"):format(claimed, attempted, tostring(last))
 end
 
-local function runLevel()
-    local ok, msg = claimCall("LevelRewardsService", "ClaimAll")
+function Fn.runLevel()
+    local ok, msg = Fn.claimCall("LevelRewardsService", "ClaimAll")
     return ok, ("LevelRewards " .. msg)
 end
 
-local function runMedal()
+function Fn.runMedal()
     local okCheck, resCheck = invoke("MedalQuestService", "Check")
     if not okCheck then
         return false, ("MedalQuest Check failed res=%s"):format(tostring(resCheck))
     end
-    local entries = medalEntries(resCheck)
+    local entries = Fn.medalEntries(resCheck)
     if #entries > 0 then
         local claimed, last = 0, nil
         for _, entry in ipairs(entries) do
             if not alive then break end
-            local okClaim, msg = claimCall("MedalQuestService", "Claim", entry)
+            local okClaim, msg = Fn.claimCall("MedalQuestService", "Claim", entry)
             if okClaim then claimed = claimed + 1 end
             last = msg
             task.wait(0.2)
         end
         return claimed > 0, ("MedalQuest Claim %d/%d last=%s"):format(claimed, #entries, tostring(last))
     end
-    local okClaim, msg = claimCall("MedalQuestService", "Claim")
+    local okClaim, msg = Fn.claimCall("MedalQuestService", "Claim")
     return okClaim, ("MedalQuest Claim(no arg) " .. msg)
 end
 
-local function runQuestBoard()
-    local okQuest, msgQuest = claimCall("QuestBoardService", "ClaimQuest")
+function Fn.runQuestBoard()
+    local okQuest, msgQuest = Fn.claimCall("QuestBoardService", "ClaimQuest")
     task.wait(0.2)
-    local okChest, msgChest = claimCall("QuestBoardService", "ClaimChest")
+    local okChest, msgChest = Fn.claimCall("QuestBoardService", "ClaimChest")
     return (okQuest or okChest), ("QuestBoard ClaimQuest=%s ClaimChest=%s"):format(tostring(msgQuest), tostring(msgChest))
 end
 
-local function runDaily()
-    local ok, msg = claimCall("DailyLoginService", "Claim")
+function Fn.runDaily()
+    local ok, msg = Fn.claimCall("DailyLoginService", "Claim")
     return ok, ("DailyLogin " .. msg)
 end
 
-local function runAltar()
-    local okOffer, msgOffer = claimCall("TwilightAltarService", "Offer")
+function Fn.runAltar()
+    local okOffer, msgOffer = Fn.claimCall("TwilightAltarService", "Offer")
     task.wait(0.2)
-    local okClaim, msgClaim = claimCall("TwilightAltarService", "ClaimDaily")
+    local okClaim, msgClaim = Fn.claimCall("TwilightAltarService", "ClaimDaily")
     return (okOffer or okClaim), ("TwilightAltar Offer=%s ClaimDaily=%s"):format(tostring(msgOffer), tostring(msgClaim))
 end
 
-local function runGroup()
-    local okCheck, msgCheck = claimCall("GroupRewardService", "Check")
+function Fn.runGroup()
+    local okCheck, msgCheck = Fn.claimCall("GroupRewardService", "Check")
     task.wait(0.2)
-    local okClaim, msgClaim = claimCall("GroupRewardService", "Claim")
+    local okClaim, msgClaim = Fn.claimCall("GroupRewardService", "Claim")
     return (okCheck or okClaim), ("GroupReward Check=%s Claim=%s"):format(tostring(msgCheck), tostring(msgClaim))
 end
 
 -- ปุ่มรับรางวัลอีเวนต์: PlayerGui.EventPageV2.Window.Frame.Content.Frostforge.Pages.Hearth.Open1..3
-local function eventOpenButtons()
+function Fn.eventOpenButtons()
     local pg = lp:FindFirstChildOfClass("PlayerGui")
     local cur = pg
     for _, n in ipairs({ "EventPageV2", "Window", "Frame", "Content", "Frostforge", "Pages", "Hearth" }) do
@@ -16169,9 +16171,9 @@ local function eventOpenButtons()
     return out
 end
 
-local function runSeasonal()
+function Fn.runSeasonal()
     if not alive or not CFG.seasonal then return false, "Seasonal Hearth: stopped" end
-    local btns = eventOpenButtons()
+    local btns = Fn.eventOpenButtons()
     if not btns then
         return false, "EventPageV2.Window.Frame.Content.Frostforge.Pages.Hearth not found (open event page first?)"
     end
@@ -16192,24 +16194,24 @@ local function runSeasonal()
     return clicked > 0, ("Seasonal Hearth clicked Open %d/%d"):format(clicked, #btns)
 end
 
-local function runReturning()
-    local okQ, msgQ = claimCall("ReturningEventService", "ClaimQuest")
+function Fn.runReturning()
+    local okQ, msgQ = Fn.claimCall("ReturningEventService", "ClaimQuest")
     task.wait(0.2)
-    local okT, msgT = claimCall("ReturningEventService", "ClaimTier")
+    local okT, msgT = Fn.claimCall("ReturningEventService", "ClaimTier")
     return (okQ or okT), ("ReturningEvent ClaimQuest=%s ClaimTier=%s"):format(tostring(msgQ), tostring(msgT))
 end
 
 local TASKS = {
-    { key = "codex", label = "Codex", enabled = function() return CFG.codex end, run = runCodex },
-    { key = "mail", label = "Mail", enabled = function() return CFG.mail end, run = runMail },
-    { key = "level", label = "LevelRewards", enabled = function() return CFG.level end, run = runLevel },
-    { key = "medal", label = "MedalQuest", enabled = function() return CFG.medal end, run = runMedal },
-    { key = "questBoard", label = "QuestBoard", enabled = function() return CFG.questBoard end, run = runQuestBoard },
-    { key = "daily", label = "DailyLogin", enabled = function() return CFG.daily end, run = runDaily },
-    { key = "altar", label = "TwilightAltar", enabled = function() return CFG.altar end, run = runAltar },
-    { key = "group", label = "GroupReward", enabled = function() return CFG.group end, run = runGroup },
-    { key = "seasonal", label = "SeasonalEvent", enabled = function() return CFG.seasonal end, run = runSeasonal, interval = function() return CFG.seasonalPollSec end },
-    { key = "returning", label = "ReturningEvent", enabled = function() return CFG.returning end, run = runReturning },
+    { key = "codex", label = "Codex", enabled = function() return CFG.codex end, run = Fn.runCodex },
+    { key = "mail", label = "Mail", enabled = function() return CFG.mail end, run = Fn.runMail },
+    { key = "level", label = "LevelRewards", enabled = function() return CFG.level end, run = Fn.runLevel },
+    { key = "medal", label = "MedalQuest", enabled = function() return CFG.medal end, run = Fn.runMedal },
+    { key = "questBoard", label = "QuestBoard", enabled = function() return CFG.questBoard end, run = Fn.runQuestBoard },
+    { key = "daily", label = "DailyLogin", enabled = function() return CFG.daily end, run = Fn.runDaily },
+    { key = "altar", label = "TwilightAltar", enabled = function() return CFG.altar end, run = Fn.runAltar },
+    { key = "group", label = "GroupReward", enabled = function() return CFG.group end, run = Fn.runGroup },
+    { key = "seasonal", label = "SeasonalEvent", enabled = function() return CFG.seasonal end, run = Fn.runSeasonal, interval = function() return CFG.seasonalPollSec end },
+    { key = "returning", label = "ReturningEvent", enabled = function() return CFG.returning end, run = Fn.runReturning },
 }
 
 task.spawn(function()
@@ -16373,14 +16375,14 @@ local function fmt(v)
 end
 
 local function invoke(service, name, ...)
-    local rf = getRemote(service, name)
+    local rf = Fn.getRemote(service, name)
     if not rf then return false, "remote not found" end
     local ok, res = invokeWithTimeout(rf, 8, ...)
     return ok, res
 end
 
 -- หา ProximityPrompt ของ DungeonReturn / DungeonSealed ใน Workspace
-local function promptKind(d)
+function Fn.promptKind(d)
     local anc = d.Parent
     local depth = 0
     while anc and depth < 5 do
@@ -16398,19 +16400,19 @@ local function promptKind(d)
     return nil
 end
 
-local function promptPath(d)
+function Fn.promptPath(d)
     local ok, full = pcall(function() return d:GetFullName() end)
     return ok and tostring(full) or "?"
 end
 
-local function scanPrompts()
+function Fn.scanPrompts()
     local found = { DungeonReturn = nil, DungeonSealed = nil, total = 0 }
     local ok, list = pcall(function() return workspace:GetDescendants() end)
     if ok and type(list) == "table" then
         for _, d in ipairs(list) do
             if d:IsA("ProximityPrompt") then
                 found.total = found.total + 1
-                local kind = promptKind(d)
+                local kind = Fn.promptKind(d)
                 if kind and not found[kind] then found[kind] = d end
             end
         end
@@ -16440,27 +16442,27 @@ local function firePrompt(p, label)
         end)
     end
     log(("prompt %s enabled=%s method=%s ok=%s err=%s path=%s"):format(
-        tostring(label), tostring(p.Enabled), method, tostring(ok), tostring(err), promptPath(p)))
+        tostring(label), tostring(p.Enabled), method, tostring(ok), tostring(err), Fn.promptPath(p)))
     return ok, err
 end
 
-local function findDeep(root, name)
+function Fn.findDeep(root, name)
     if not root then return nil end
     local ok, d = pcall(function() return root:FindFirstChild(name, true) end)
     return ok and d or nil
 end
 
-local function scanUI()
+function Fn.scanUI()
     local pg = lp:FindFirstChild("PlayerGui")
-    local view = findDeep(pg, "DungeonView")
+    local view = Fn.findDeep(pg, "DungeonView")
     local cardName = "Dungeon_" .. tostring(CFG.index)
-    local card = (view and findDeep(view, cardName)) or (pg and findDeep(pg, cardName)) or nil
+    local card = (view and Fn.findDeep(view, cardName)) or (pg and Fn.findDeep(pg, cardName)) or nil
     -- ใช้ปุ่ม Hit ใน card ของ index นี้เท่านั้น (ไม่ fallback ไปปุ่ม Hit ทั่วไปใน view ซึ่งอาจเป็นดันเจี้ยนอื่น)
-    local hit = card and findDeep(card, "Hit") or nil
+    local hit = card and Fn.findDeep(card, "Hit") or nil
     return { pg = pg, view = view, card = card, hit = hit }
 end
 
-local function clickButton(btn, label)
+function Fn.clickButton(btn, label)
     if not btn then
         log(("click %s skipped: button not found"):format(tostring(label)))
         return false, "no button"
@@ -16472,7 +16474,7 @@ local function clickButton(btn, label)
     return ok, err
 end
 
-local function diagLine(prompts, ui)
+function Fn.diagLine(prompts, ui)
     local rem = {}
     local pairsToCheck = {
         { "DungeonService", "Enter" },
@@ -16482,7 +16484,7 @@ local function diagLine(prompts, ui)
         { "MatchmakingService", "GetState" },
     }
     for _, def in ipairs(pairsToCheck) do
-        local r = getRemote(def[1], def[2])
+        local r = Fn.getRemote(def[1], def[2])
         rem[#rem + 1] = def[2] .. "=" .. (r and "yes" or "no")
     end
     local proxDefs = RS:FindFirstChild("Proximities")
@@ -16498,8 +16500,8 @@ end
 
 local function attemptEnter(prompts)
     if not (alive and CFG.enabled) then return false end
-    local ui = scanUI()
-    diagLine(prompts, ui)
+    local ui = Fn.scanUI()
+    Fn.diagLine(prompts, ui)
 
     if prompts.DungeonSealed then
         firePrompt(prompts.DungeonSealed, "DungeonSealed(outside)")
@@ -16509,9 +16511,9 @@ local function attemptEnter(prompts)
 
     local cardName = "Dungeon_" .. tostring(CFG.index)
     if ui.hit then
-        clickButton(ui.hit, cardName .. ".Hit")
+        Fn.clickButton(ui.hit, cardName .. ".Hit")
     elseif ui.card then
-        clickButton(ui.card, cardName)
+        Fn.clickButton(ui.card, cardName)
     else
         log(("UI: %s not found in PlayerGui; continue with remotes"):format(cardName))
     end
@@ -16542,7 +16544,7 @@ local function attemptEnter(prompts)
     task.wait(1.5)
 
     -- verify เข้าดันสำเร็จ: ต้องเจอ DungeonReturn เท่านั้น (DungeonSealed = prompt ทางเข้าด้านนอก ไม่ใช่หลักฐานว่าอยู่ในดัน)
-    local after = scanPrompts()
+    local after = Fn.scanPrompts()
     if after.DungeonReturn then
         log("enter verify: inside dungeon (DungeonReturn prompt found)")
         return true
@@ -16610,7 +16612,7 @@ task.spawn(function()
                     tostring(CFG.index), tostring(CFG.tier), tostring(CFG.delaySec), tostring(CFG.staySec)))
             end
 
-            local prompts = scanPrompts()
+            local prompts = Fn.scanPrompts()
             local inDungeon = prompts.DungeonReturn ~= nil
             if inDungeon then
                 busy = true
@@ -16618,7 +16620,7 @@ task.spawn(function()
                     insideAt = now
                     nextExitAt = 0
                     log(("in dungeon detected prompt=%s; wait %ss then press DungeonReturn"):format(
-                        promptPath(prompts.DungeonReturn), tostring(CFG.staySec)))
+                        Fn.promptPath(prompts.DungeonReturn), tostring(CFG.staySec)))
                 end
                 -- แยก nextExitAt จาก nextAt: ถ้า firePrompt ล้มเหลวให้ลองใหม่ทุก 1 วิ โดยไม่รีเซ็ต insideAt
                 if now >= nextExitAt and now - insideAt >= CFG.staySec then
@@ -16695,19 +16697,19 @@ Addons.dungeon = {
     end,
     -- กดปุ่มออกจาก dungeon ทันที (DungeonReturn / DungeonSealed)
     leave = function()
-        local prompts = scanPrompts()
+        local prompts = Fn.scanPrompts()
         local p = prompts.DungeonReturn or prompts.DungeonSealed
         if p then
-            return firePrompt(p, promptKind(p) or "dungeon prompt")
+            return firePrompt(p, Fn.promptKind(p) or "dungeon prompt")
         end
         log("leave: no DungeonReturn/DungeonSealed prompt found")
         return false, "no prompt"
     end,
     -- สั่งพิมพ์ log วินิจฉัยทันที (ใช้เช็ค remote/UI/prompt)
     diag = function()
-        local prompts = scanPrompts()
-        local ui = scanUI()
-        diagLine(prompts, ui)
+        local prompts = Fn.scanPrompts()
+        local ui = Fn.scanUI()
+        Fn.diagLine(prompts, ui)
     end,
     getStatus = function()
         return ("AutoDungeon: %s index=%s tier=%s delay=%ss stay=%ss"):format(
@@ -16844,7 +16846,7 @@ local function fmt(v, depth)
 end
 
 local function invoke(service, name, ...)
-    local rf = getRemote(service, name)
+    local rf = Fn.getRemote(service, name)
     if not rf then return false, "remote not found" end
     local ok, res = invokeWithTimeout(rf, 8, ...)
     return ok, res
@@ -16878,19 +16880,19 @@ local function isPotion(t)
     local n = tostring(t.Name):lower()
     return n:find("potion", 1, true) ~= nil or n:find("elixir", 1, true) ~= nil or n:find("heal", 1, true) ~= nil
 end
-local function isWeaponTool(t)
+function Fn.isWeaponTool(t)
     return t ~= nil and not isPickaxe(t) and not isPotion(t)
 end
 local function equipWeapon()
-    if isWeaponTool(heldTool()) then return true end
-    for _, t in ipairs(allTools()) do
-        if isWeaponTool(t) then return equipTool(t) end
+    if Fn.isWeaponTool(heldTool()) then return true end
+    for _, t in ipairs(Fn.allTools()) do
+        if Fn.isWeaponTool(t) then return Fn.equipTool(t) end
     end
     return false
 end
 
-local function activateTool(kind)
-    local rf = getRemote("ToolService", "ToolActivated")
+function Fn.activateTool(kind)
+    local rf = Fn.getRemote("ToolService", "ToolActivated")
     if rf then invokeWithTimeout(rf, 8, kind) end
     local t = heldTool()
     if t then pcall(function() t:Activate() end) end
@@ -16947,7 +16949,7 @@ end
 ------------------------------------------------------------
 local arenaCache, arenaCacheAt, arenaCacheKind = nil, 0, nil
 
-local function markersOf(model)
+function Fn.markersOf(model)
     local a = { bossSpawns = {}, mobSpawns = {}, goals = {}, healOrbs = {}, points = {} }
     local function addPart(p, list)
         if p and p:IsA("BasePart") then
@@ -17020,14 +17022,14 @@ local function markersOf(model)
     return a
 end
 
-local function scanArenas(kind)
+function Fn.scanArenas(kind)
     local folderName = (kind == "Abyss") and "AbyssArenas" or "RaidLevels"
     local folder = workspace:FindFirstChild(folderName)
     local list = {}
     if folder then
         for _, child in ipairs(folder:GetChildren()) do
             if child:IsA("Model") or child:IsA("Folder") then
-                local a = markersOf(child)
+                local a = Fn.markersOf(child)
                 a.kind = kind
                 a.name = child.Name
                 a.model = child
@@ -17039,7 +17041,7 @@ local function scanArenas(kind)
     if #list == 0 and kind == "Raid" then
         local old = workspace:FindFirstChild("OldRaidLevel")
         if old then
-            local a = markersOf(old)
+            local a = Fn.markersOf(old)
             a.kind = kind
             a.name = "OldRaidLevel"
             a.model = old
@@ -17049,19 +17051,19 @@ local function scanArenas(kind)
     return list
 end
 
-local function getArenas(kind, force)
+function Fn.getArenas(kind, force)
     local now = os.clock()
     if force or not arenaCache or arenaCacheKind ~= kind or now - arenaCacheAt > 5 then
-        arenaCache = scanArenas(kind)
+        arenaCache = Fn.scanArenas(kind)
         arenaCacheAt = now
         arenaCacheKind = kind
     end
     return arenaCache
 end
 
-local function arenaAt(pos)
+function Fn.arenaAt(pos)
     if not pos then return nil end
-    local list = getArenas(CFG.mode)
+    local list = Fn.getArenas(CFG.mode)
     for _, a in ipairs(list) do
         local b = a.box
         if b and pos.X >= b.min.X - 30 and pos.X <= b.max.X + 30
@@ -17089,12 +17091,12 @@ local function modelPart(m)
     return m:FindFirstChildWhichIsA("BasePart", true)
 end
 
-local function healthAlive(m)
+function Fn.healthAlive(m)
     local hum = m:FindFirstChildOfClass("Humanoid")
     return hum == nil or hum.Health > 0
 end
 
-local function findTarget(a, pos)
+function Fn.findTarget(a, pos)
     local living = workspace:FindFirstChild("Living")
     local b = a and a.box
     if not (living and b) then return nil end
@@ -17120,7 +17122,7 @@ local function findTarget(a, pos)
     return best
 end
 
-local function waitGoal(a, pos)
+function Fn.waitGoal(a, pos)
     -- Raid ผีเสื้อ/Eclipse Temple: เดินตาม Goal_ ตามห้อง (Goal_Hall -> Goal_Sanctum -> ...)
     if #a.goals > 0 then
         for _, g in ipairs(a.goals) do
@@ -17139,7 +17141,7 @@ local function waitGoal(a, pos)
     return a.center
 end
 
-local function healPos(a, pos)
+function Fn.healPos(a, pos)
     if #a.healOrbs == 0 then return nil end
     local best, bestD = nil, math.huge
     for _, h in ipairs(a.healOrbs) do
@@ -17149,7 +17151,7 @@ local function healPos(a, pos)
     return best and best.Position or nil
 end
 
-local function fightInArena(a)
+function Fn.fightInArena(a)
     local parryChanged = forceParryOn()
     local okRun, errRun = pcall(function()
     local t0 = os.clock()
@@ -17186,11 +17188,11 @@ local function fightInArena(a)
                 local now = os.clock()
                 if now - lastCheck > 1 then
                     lastCheck = now
-                    local cur = arenaAt(root.Position)
+                    local cur = Fn.arenaAt(root.Position)
                     if cur then a = cur else break end
                 end
                 local hum = humanoid()
-                local hpPos = (hum and hum.Health < hum.MaxHealth * (CFG.abyssHealPct / 100)) and healPos(a, root.Position) or nil
+                local hpPos = (hum and hum.Health < hum.MaxHealth * (CFG.abyssHealPct / 100)) and Fn.healPos(a, root.Position) or nil
                 if hpPos and (hpPos - root.Position).Magnitude > 6 then
                     setStatus("Raid: HP ต่ำ ไปกิน HealOrb")
                     flyTo(hpPos, 3, 10, function()
@@ -17198,7 +17200,7 @@ local function fightInArena(a)
                         return h2 ~= nil and h2.Health >= h2.MaxHealth * 0.7
                     end)
                 end
-                local target = findTarget(a, root.Position)
+                local target = Fn.findTarget(a, root.Position)
                 if target then
                     local tp = modelPart(target)
                     if tp then
@@ -17209,16 +17211,16 @@ local function fightInArena(a)
                             if (root.Position - tp.Position).Magnitude > 10 then
                                 setStatus("Raid: วิ่งไปตี " .. tostring(target.Name))
                                 flyTo(tp.Position, 6, 12, function()
-                                    return target.Parent ~= nil and healthAlive(target)
+                                    return target.Parent ~= nil and Fn.healthAlive(target)
                                 end)
                             end
                             local r2 = hrp()
                             if r2 then
                                 setStatus("Raid: ตี " .. tostring(target.Name))
                                 faceTo(tp.Position)
-                                activateTool("Weapon")
-                                skillUse("Z", "SkillA", 6)
-                                skillUse("X", "SkillB", 10)
+                                Fn.activateTool("Weapon")
+                                Fn.skillUse("Z", "SkillA", 6)
+                                Fn.skillUse("X", "SkillB", 10)
                             end
                             task.wait(CFG.swingDelay)
                         end
@@ -17226,7 +17228,7 @@ local function fightInArena(a)
                         task.wait(0.15)
                     end
                 else
-                    local goal = waitGoal(a, root.Position)
+                    local goal = Fn.waitGoal(a, root.Position)
                     if goal and (goal - root.Position).Magnitude > 25 then
                         setStatus("Raid: ไปจุดบอส/จุดรวมพล")
                         flyTo(goal, 8, 15)
@@ -17271,7 +17273,7 @@ local function firePrompt(p)
     return ok
 end
 
-local function promptOf(node)
+function Fn.promptOf(node)
     if not node then return nil end
     if node:IsA("ProximityPrompt") then return node end
     local p = node:FindFirstChildOfClass("ProximityPrompt")
@@ -17279,11 +17281,11 @@ local function promptOf(node)
     return node:FindFirstChildWhichIsA("ProximityPrompt", true)
 end
 
-local function findPrompt(names)
+function Fn.findPrompt(names)
     local prox = workspace:FindFirstChild("Proximity")
     if prox then
         for _, nm in ipairs(names) do
-            local p = promptOf(prox:FindFirstChild(nm))
+            local p = Fn.promptOf(prox:FindFirstChild(nm))
             if p then return p end
         end
     end
@@ -17312,13 +17314,13 @@ local function findPrompt(names)
     return nil
 end
 
-local function entrancePromptNames()
+function Fn.entrancePromptNames()
     if CFG.mode == "Abyss" then return { "AbyssCreateParty", "AbyssEnter" } end
     return { "RaidCreateParty" }
 end
 
-local function findEntrancePrompt()
-    local p = findPrompt(entrancePromptNames())
+function Fn.findEntrancePrompt()
+    local p = Fn.findPrompt(Fn.entrancePromptNames())
     if p then return p end
     -- สำรอง: prompt ที่ชื่อโหนดแม่มีคำว่า raid/abyss (ไม่ใช่ร้าน/ร้านค้า/เควส/ทางออก)
     local prox = workspace:FindFirstChild("Proximity")
@@ -17328,7 +17330,7 @@ local function findEntrancePrompt()
             local low = tostring(c.Name):lower()
             if low:find(want, 1, true) and not low:find("shop", 1, true)
                 and not low:find("return", 1, true) and not low:find("quest", 1, true) then
-                local pr = promptOf(c)
+                local pr = Fn.promptOf(c)
                 if pr then return pr end
             end
         end
@@ -17336,7 +17338,7 @@ local function findEntrancePrompt()
     return nil
 end
 
-local function tryGoRaidWaypoint()
+function Fn.tryGoRaidWaypoint()
     -- RaidCreateParty อยู่แค่ Island 4: ถ้าไม่เจอ prompt ให้ลองวาร์ปผ่าน Waypoint "Raids"
     local wp = workspace:FindFirstChild("Waypoints")
     local node = wp and wp:FindFirstChild("Raids")
@@ -17349,7 +17351,7 @@ end
 
 -- ชื่อห้อง + ค่าที่ส่งใน MatchmakingService.RF.Search(name, diff, size, 0)
 -- TODO(Garnt): ยืนยันชื่อห้องจริงของ Abyss/Raid ("Tower Of Hell" / "Eclipse Temple") ว่าเซิร์ฟเวอร์รับชื่อนี้เป๊ะ
-local function roomSearchArgs()
+function Fn.roomSearchArgs()
     if CFG.mode == "Abyss" then
         return "Tower Of Hell", CFG.abyssDiff, CFG.abyssSize
     end
@@ -17357,8 +17359,8 @@ local function roomSearchArgs()
 end
 
 -- สร้าง/เข้าห้องผ่าน MatchmakingService.RF.Search คืน true ถ้าเซิร์ฟเวอร์ตอบรับ
-local function searchRoom()
-    local name, diff, size = roomSearchArgs()
+function Fn.searchRoom()
+    local name, diff, size = Fn.roomSearchArgs()
     local ok, res = invoke("MatchmakingService", "Search", name, diff, size, 0)
     log(("enter: Search(%s, diff=%s, size=%s, 0) ok=%s res=%s"):format(tostring(name), tostring(diff), tostring(size), tostring(ok), fmt(res)))
     -- TODO(Garnt): Search อาจตอบ nil ทั้งที่เข้าคิวสำเร็จ — ต้องดูของจริงว่า nil หมายถึง fail หรือ accept
@@ -17366,18 +17368,18 @@ local function searchRoom()
 end
 
 local function attemptEnter()
-    local searched = searchRoom()
+    local searched = Fn.searchRoom()
     if not searched then
         log("enter: Search failed -> fallback prompt")
-        local prompt = findEntrancePrompt()
+        local prompt = Fn.findEntrancePrompt()
         if not prompt then
             if CFG.mode == "Abyss" then
                 local ok, res = invoke("AbyssService", "Enter")
                 log(("enter: no prompt -> AbyssService.Enter ok=%s res=%s"):format(tostring(ok), fmt(res)))
                 if not ok then return false end
             else
-                log(("entrance prompt not found (%s)"):format(table.concat(entrancePromptNames(), "/")))
-                tryGoRaidWaypoint()
+                log(("entrance prompt not found (%s)"):format(table.concat(Fn.entrancePromptNames(), "/")))
+                Fn.tryGoRaidWaypoint()
                 return false
             end
         else
@@ -17399,7 +17401,7 @@ local function attemptEnter()
         if playerAlive() then
             local root = hrp()
             if root then
-                local a = arenaAt(root.Position)
+                local a = Fn.arenaAt(root.Position)
                 if a then
                     log(("enter: inside %s %s"):format(a.kind, a.name))
                     return true
@@ -17412,9 +17414,9 @@ local function attemptEnter()
     return false
 end
 
-local function exitArena()
+function Fn.exitArena()
     if CFG.mode == "Abyss" then
-        local prompt = findPrompt({ "AbyssReturn" })
+        local prompt = Fn.findPrompt({ "AbyssReturn" })
         if prompt and firePrompt(prompt) then
             log("exit: AbyssReturn prompt fired")
             return true
@@ -17432,7 +17434,7 @@ end
 -- events (RaidService / AbyssService)
 ------------------------------------------------------------
 local hookedEvents = {}
-local function hookRE(service, name, fn)
+function Fn.hookRE(service, name, fn)
     local key = tostring(service) .. "." .. tostring(name)
     local old = hookedEvents[key]
     if old then
@@ -17440,7 +17442,7 @@ local function hookRE(service, name, fn)
         if old.Connected ~= false then return true end
         hookedEvents[key] = nil
     end
-    local ev = getRemote(service, name)
+    local ev = Fn.getRemote(service, name)
     if not (ev and ev:IsA("RemoteEvent")) then return false end
     local ok, c = pcall(function() return ev.OnClientEvent:Connect(fn) end)
     if ok and c then
@@ -17452,7 +17454,7 @@ local function hookRE(service, name, fn)
 end
 
 local voteBusyUntil = 0
-local function autoVote()
+function Fn.autoVote()
     if not (alive and CFG.enabled and CFG.mode == "Raid") then return end
     if os.clock() < voteBusyUntil then return end
     voteBusyUntil = os.clock() + 3
@@ -17487,7 +17489,7 @@ local function autoVote()
 end
 
 local cardBusyUntil = 0
-local function autoPickCard()
+function Fn.autoPickCard()
     if os.clock() < cardBusyUntil then return end
     cardBusyUntil = os.clock() + 1.5
     if CFG.abyssReroll then
@@ -17501,8 +17503,8 @@ local function autoPickCard()
     log(("PickCard(1) ok=%s res=%s"):format(tostring(ok), fmt(res)))
 end
 
-local function hookEvents()
-    hookRE("RaidService", "ReviveOffer", function(...)
+function Fn.hookEvents()
+    Fn.hookRE("RaidService", "ReviveOffer", function(...)
         if not (alive and CFG.enabled and CFG.mode == "Raid") then return end
         dlog("event RaidService.ReviveOffer " .. fmt({ ... }))
         if CFG.autoRevive then
@@ -17513,43 +17515,43 @@ local function hookEvents()
             end)
         end
     end)
-    hookRE("RaidService", "VoteUpdated", function(...)
+    Fn.hookRE("RaidService", "VoteUpdated", function(...)
         if not (alive and CFG.enabled and CFG.mode == "Raid") then return end
         dlog("event RaidService.VoteUpdated")
-        if CFG.autoVote then task.delay(0.5, autoVote) end
+        if CFG.autoVote then task.delay(0.5, Fn.autoVote) end
     end)
-    hookRE("RaidService", "RaidEnded", function(...)
+    Fn.hookRE("RaidService", "RaidEnded", function(...)
         if not (alive and CFG.enabled and CFG.mode == "Raid") then return end
         dlog("event RaidService.RaidEnded " .. fmt({ ... }))
         task.delay(2, function()
             if not (alive and CFG.enabled and CFG.mode == "Raid") then return end
             local root = hrp()
-            if root and arenaAt(root.Position) then exitArena() end
+            if root and Fn.arenaAt(root.Position) then Fn.exitArena() end
         end)
     end)
-    hookRE("AbyssService", "CardOffer", function(...)
+    Fn.hookRE("AbyssService", "CardOffer", function(...)
         if not (alive and CFG.enabled and CFG.mode == "Abyss") then return end
         dlog("event AbyssService.CardOffer " .. fmt({ ... }))
-        if CFG.autoPickCard then task.delay(0.8, autoPickCard) end
+        if CFG.autoPickCard then task.delay(0.8, Fn.autoPickCard) end
     end)
-    hookRE("RaidService", "RaidRestarted", function(...)
+    Fn.hookRE("RaidService", "RaidRestarted", function(...)
         if not (alive and CFG.enabled and CFG.mode == "Raid") then return end
         dlog("event RaidService.RaidRestarted")
         task.delay(0.5, function()
             if alive and CFG.enabled and CFG.mode == "Raid" and CFG.autoSkipCutscene then invoke("RaidService", "SkipCutscene") end
         end)
     end)
-    hookRE("RaidService", "WaveCleared", function(...)
+    Fn.hookRE("RaidService", "WaveCleared", function(...)
         if not (alive and CFG.enabled and CFG.mode == "Raid") then return end
         dlog("event RaidService.WaveCleared " .. fmt({ ... }))
     end)
-    hookRE("RaidService", "CurrentWave", function(...)
+    Fn.hookRE("RaidService", "CurrentWave", function(...)
         if not (alive and CFG.enabled and CFG.mode == "Raid") then return end
         dlog("event RaidService.CurrentWave " .. fmt({ ... }))
     end)
 end
 
-hookEvents()
+Fn.hookEvents()
 
 ------------------------------------------------------------
 -- other addon coordination
@@ -17584,9 +17586,9 @@ local function otherAddonBusy()
     return false
 end
 
-local function diag()
+function Fn.diag()
     log(("diag mode=%s enabled=%s delay=%s max=%s"):format(CFG.mode, tostring(CFG.enabled), tostring(CFG.delaySec), tostring(CFG.maxSec)))
-    local list = getArenas(CFG.mode, true)
+    local list = Fn.getArenas(CFG.mode, true)
     log(("diag arenas[%s] found=%d"):format(CFG.mode, #list))
     for _, a in ipairs(list) do
         local c = a.center
@@ -17601,13 +17603,13 @@ local function diag()
         { "AbyssService", "SkipCards" }, { "AbyssService", "GetInfo" }, { "AbyssService", "RerollCards" },
         { "RaidService", "RaidEnded" }, { "RaidService", "ReviveOffer" }, { "RaidService", "VoteUpdated" },
         { "AbyssService", "CardOffer" } }) do
-        local r = getRemote(def[1], def[2])
+        local r = Fn.getRemote(def[1], def[2])
         log(("  remote %s.%s=%s"):format(def[1], def[2], tostring(r ~= nil)))
     end
-    local prompt = findEntrancePrompt()
+    local prompt = Fn.findEntrancePrompt()
     log("  entrance prompt=" .. tostring(prompt ~= nil))
     local root = hrp()
-    local a = root and arenaAt(root.Position)
+    local a = root and Fn.arenaAt(root.Position)
     log("  now inside=" .. tostring(a ~= nil) .. " arena=" .. tostring(a and a.name))
 end
 
@@ -17623,7 +17625,7 @@ task.spawn(function()
         -- remote event อาจโหลดช้า: ลองผูก hook ซ้ำทุก 5 วิ (hookRE ข้ามตัวที่ผูกแล้ว)
         if os.clock() - lastHookTry >= 5 then
             lastHookTry = os.clock()
-            pcall(hookEvents)
+            pcall(Fn.hookEvents)
         end
         if not CFG.enabled then
             if wasOn then log("disabled") end
@@ -17641,7 +17643,7 @@ task.spawn(function()
                 log(("enabled mode=%s delay=%ss max=%ss"):format(CFG.mode, tostring(CFG.delaySec), tostring(CFG.maxSec)))
             end
             local root = hrp()
-            local a = root and arenaAt(root.Position)
+            local a = root and Fn.arenaAt(root.Position)
             if a then
                 if not playerAlive() then
                     busy = false
@@ -17651,12 +17653,12 @@ task.spawn(function()
                     busy = true
                     setStatus(("Raid: อยู่ใน %s %s"):format(a.kind, a.name))
                     local ok, err
-                    ok, err = pcall(fightInArena, a)
+                    ok, err = pcall(Fn.fightInArena, a)
                     if not ok then log("fight error: " .. tostring(err)) end
                     local r2 = hrp()
                     -- ออกจาก arena หลังสู้จบเสมอ แม้ผู้ใช้ปิด addon ระหว่างสู้ (ไม่งั้นตัวค้างใน arena)
-                    if alive and r2 and arenaAt(r2.Position) then
-                        exitArena()
+                    if alive and r2 and Fn.arenaAt(r2.Position) then
+                        Fn.exitArena()
                         task.wait(1.5)
                     end
                     busy = false
@@ -17813,8 +17815,8 @@ Addons.raid = {
         saveConfig()
         syncUI()
     end,
-    leave = exitArena,
-    diag = diag,
+    leave = Fn.exitArena,
+    diag = Fn.diag,
     getStatus = function()
         return ("AutoRaid: %s mode=%s delay=%ss max=%ss"):format(
             CFG.enabled and "on" or "off", CFG.mode, tostring(CFG.delaySec), tostring(CFG.maxSec))
@@ -17865,7 +17867,7 @@ CFG.enhanceMinChance = math.clamp(tonumber(CFG.enhanceMinChance) or 0.5, 0.05, 1
 local alive = true
 local lastRestartWarn = 0
 local inflight = {}
-local function runExclusive(key, fn)
+function Fn.runExclusive(key, fn)
     if inflight[key] then return false, key .. " already running" end
     inflight[key] = true
     local ok, a, b = pcall(fn)
@@ -17904,7 +17906,7 @@ local function fmt(v, depth)
 end
 
 local function invoke(service, name, ...)
-    local rf = getRemote(service, name)
+    local rf = Fn.getRemote(service, name)
     if not rf then return false, "remote not found" end
     local ok, res = invokeWithTimeout(rf, 8, ...)
     if ok then return true, res end
@@ -17912,7 +17914,7 @@ local function invoke(service, name, ...)
 end
 
 -- เก็บ id/ชื่อ จากผลลัพธ์ remote (รองรับ table/list/set)
-local function collectIds(res, onlyGuid)
+function Fn.collectIds(res, onlyGuid)
     local out, seen = {}, {}
     local function add(v)
         if type(v) == "string" or type(v) == "number" then
@@ -17943,7 +17945,7 @@ local function collectIds(res, onlyGuid)
     return out
 end
 
-local function chanceValue(res)
+function Fn.chanceValue(res)
     local c = res
     if type(res) == "table" then
         c = res.chance or res.Chance or res.successChance or res.SuccessChance or res.probability or res.Probability
@@ -17955,19 +17957,19 @@ local function chanceValue(res)
     return nil
 end
 
-local function runMastery()
+function Fn.runMastery()
     local okC, resC = invoke("MasteryService", "Claim")
     task.wait(0.2)
     local okD, resD = invoke("MasteryService", "UseDouble")
     return (okC or okD), ("Mastery Claim ok=%s UseDouble ok=%s res=%s"):format(tostring(okC), tostring(okD), fmt(resD or resC))
 end
 
-local function runCraft()
+function Fn.runCraft()
     local ok, res = invoke("OreCraftService", "CheckCraftCompletions")
     return ok, ("OreCraft CheckCraftCompletions ok=%s res=%s"):format(tostring(ok), fmt(res))
 end
 
-local function runGuild()
+function Fn.runGuild()
     local okH, resH = invoke("GuildService", "HandleRequest")
     task.wait(0.2)
     local okA, resA = invoke("GuildService", "AnswerInvite", true)
@@ -17977,10 +17979,10 @@ local function runGuild()
         tostring(okH), tostring(okA), tostring(okB), fmt(resB or resA or resH))
 end
 
-local function runEventChest()
+function Fn.runEventChest()
     local ok, res = invoke("SignatureEventService", "GetChests")
     if not ok then return false, "GetChests failed res=" .. fmt(res) end
-    local ids = collectIds(res, false)
+    local ids = Fn.collectIds(res, false)
     if #ids == 0 then return true, "GetChests no chests" end
     local claimed = 0
     for _, id in ipairs(ids) do
@@ -17993,7 +17995,7 @@ local function runEventChest()
     return claimed > 0, ("EventChest claimed %d/%d"):format(claimed, #ids)
 end
 
-local function runAccessory()
+function Fn.runAccessory()
     local ok, res = invoke("AccessoryService", "OpenChest")
     if not ok then
         -- หมดเวลา = อาจเปิดไปแล้วแต่เซิร์ฟเวอร์ตอบช้า: ห้ามยิง UseChest ซ้ำ (จะเปิดซองซ้ำ/เปลืองของ)
@@ -18006,7 +18008,7 @@ local function runAccessory()
     return ok, ("Accessory OpenChest ok=%s res=%s"):format(tostring(ok), fmt(res))
 end
 
-local function runRunes()
+function Fn.runRunes()
     local okS, state = invoke("RunesmithService", "GetState")
     if okS then dlog(("Runesmith GetState res=%s"):format(fmt(state))) end
     local okP, price = invoke("RuneService", "GetPriceInfo")
@@ -18043,17 +18045,17 @@ local function runRunes()
     return acted > 0, ("Runes attach attempted=%d"):format(acted)
 end
 
-local function runEnhance()
+function Fn.runEnhance()
     local ok, res = invoke("EnhanceService", "GetUpgradeRequirements")
     if not ok or type(res) ~= "table" then
         return false, ("Enhance no requirements ok=%s res=%s"):format(tostring(ok), fmt(res))
     end
-    local ids = collectIds(res, true)
+    local ids = Fn.collectIds(res, true)
     local acted = 0
     for _, id in ipairs(ids) do
         if acted >= 3 or not alive then break end
         local okCh, chRes = invoke("EnhanceService", "CalculateSuccessChance", id)
-        local ch = okCh and chanceValue(chRes) or nil
+        local ch = okCh and Fn.chanceValue(chRes) or nil
         if ch and ch >= CFG.enhanceMinChance then
             if CFG.sealFailStack and ch < 1 then
                 local okS, resS = invoke("EnhanceService", "SealFailStack", id)
@@ -18070,7 +18072,7 @@ local function runEnhance()
     return acted > 0, ("Enhance items=%d acted=%d minChance=%.2f"):format(#ids, acted, CFG.enhanceMinChance)
 end
 
-local function runRestartWarn()
+function Fn.runRestartWarn()
     local ok, res = invoke("ServerRestartService", "Active")
     local active = ok and res ~= nil and res ~= false
     if active and os.clock() - lastRestartWarn > 30 then
@@ -18081,14 +18083,14 @@ local function runRestartWarn()
 end
 
 local TASKS = {
-    { key = "mastery", label = "Mastery", enabled = function() return CFG.mastery end, run = runMastery },
-    { key = "craft", label = "Craft", enabled = function() return CFG.craft end, run = runCraft },
-    { key = "guild", label = "Guild", enabled = function() return CFG.guild end, run = runGuild },
-    { key = "eventChest", label = "EventChest", enabled = function() return CFG.eventChest end, run = runEventChest },
-    { key = "accessory", label = "Accessory", enabled = function() return CFG.accessory end, run = runAccessory },
-    { key = "enhance", label = "Enhance", enabled = function() return CFG.enhance end, run = runEnhance },
-    { key = "runes", label = "Runes", enabled = function() return CFG.runes end, run = runRunes },
-    { key = "restartWarn", label = "RestartWarn", enabled = function() return CFG.restartWarn end, run = runRestartWarn },
+    { key = "mastery", label = "Mastery", enabled = function() return CFG.mastery end, run = Fn.runMastery },
+    { key = "craft", label = "Craft", enabled = function() return CFG.craft end, run = Fn.runCraft },
+    { key = "guild", label = "Guild", enabled = function() return CFG.guild end, run = Fn.runGuild },
+    { key = "eventChest", label = "EventChest", enabled = function() return CFG.eventChest end, run = Fn.runEventChest },
+    { key = "accessory", label = "Accessory", enabled = function() return CFG.accessory end, run = Fn.runAccessory },
+    { key = "enhance", label = "Enhance", enabled = function() return CFG.enhance end, run = Fn.runEnhance },
+    { key = "runes", label = "Runes", enabled = function() return CFG.runes end, run = Fn.runRunes },
+    { key = "restartWarn", label = "RestartWarn", enabled = function() return CFG.restartWarn end, run = Fn.runRestartWarn },
 }
 
 task.spawn(function()
@@ -18108,7 +18110,7 @@ task.spawn(function()
                 end
                 if now >= (nextAt[taskDef.key] or 0) then
                     nextAt[taskDef.key] = now + CFG.intervalSec
-                    local okRun, success, msg = runExclusive(taskDef.key, taskDef.run)
+                    local okRun, success, msg = Fn.runExclusive(taskDef.key, taskDef.run)
                     if CFG.debug then
                         if okRun then
                             log(("%s -> %s"):format(taskDef.label, tostring(msg)))
@@ -18151,9 +18153,9 @@ Addons.extras = {
     setRunes = function(v) CFG.runes = v and true or false; saveConfig(); syncUI() end,
     getSealFailStack = function() return CFG.sealFailStack end,
     setSealFailStack = function(v) CFG.sealFailStack = v and true or false; saveConfig(); syncUI() end,
-    claimCraftNow = function() local ok, msg = runExclusive("craft", runCraft); return ok, msg end,
-    enhanceNow = function() local ok, msg = runExclusive("enhance", runEnhance); return ok, msg end,
-    runesNow = function() local ok, msg = runExclusive("runes", runRunes); return ok, msg end,
+    claimCraftNow = function() local ok, msg = Fn.runExclusive("craft", Fn.runCraft); return ok, msg end,
+    enhanceNow = function() local ok, msg = Fn.runExclusive("enhance", Fn.runEnhance); return ok, msg end,
+    runesNow = function() local ok, msg = Fn.runExclusive("runes", Fn.runRunes); return ok, msg end,
     getRestartWarn = function() return CFG.restartWarn end,
     setRestartWarn = function(v) CFG.restartWarn = v and true or false; saveConfig(); syncUI() end,
     getInterval = function() return CFG.intervalSec end,
@@ -18218,22 +18220,22 @@ local function syncUI()
     if ms and ms.refreshUI then pcall(ms.refreshUI) end
 end
 
-local function probe(fn)
+function Fn.probe(fn)
     if type(fn) ~= "function" then return false end
     local ok, v = pcall(fn)
     return ok and v == true
 end
 
-local function applyPhase(phase)
+function Fn.applyPhase(phase)
     local r, d = Addons.raid, Addons.dungeon
     if phase == "abyss" then
         -- ออกจาก dungeon ที่กำลังทำอยู่ก่อนปิดสวิตช์ (ไม่งั้นตัวค้างในดันเจี้ยนแล้ว Abyss เข้าไม่ได้)
-        if d and probe(d.isBusy) and d.leave then
+        if d and Fn.probe(d.isBusy) and d.leave then
             local okL, resL = pcall(d.leave)
             log("leave dungeon before switch ok=" .. tostring(okL) .. " " .. tostring(resL))
             task.wait(1)
         end
-        if r and (probe(r.isBusy) or (probe(r.getEnabled) and r.getMode and r.getMode() == "Raid")) and r.leave then
+        if r and (Fn.probe(r.isBusy) or (Fn.probe(r.getEnabled) and r.getMode and r.getMode() == "Raid")) and r.leave then
             local okL, resL = pcall(r.leave)
             log("leave raid before switch ok=" .. tostring(okL) .. " " .. tostring(resL))
             task.wait(1)
@@ -18243,7 +18245,7 @@ local function applyPhase(phase)
         elseif r and r.setMode then pcall(r.setMode, "Abyss"); if r.setEnabled then pcall(r.setEnabled, true) end end
     else
         -- ออกจาก Abyss/Raid ที่กำลังทำอยู่ก่อนปิดสวิตช์ แล้วค่อยเปิด Dungeon
-        if r and (probe(r.isBusy) or probe(r.getEnabled)) and r.leave then
+        if r and (Fn.probe(r.isBusy) or Fn.probe(r.getEnabled)) and r.leave then
             local okL, resL = pcall(r.leave)
             log("leave raid/abyss before switch ok=" .. tostring(okL) .. " " .. tostring(resL))
             task.wait(1)
@@ -18271,7 +18273,7 @@ task.spawn(function()
             if not phase or now >= phaseEndsAt then
                 phase = (phase == "abyss") and "dungeon" or "abyss"
                 phaseEndsAt = now + (phase == "abyss" and CFG.abyssMin or CFG.dungeonMin) * 60
-                applyPhase(phase)
+                Fn.applyPhase(phase)
             end
             task.wait(1)
         end
@@ -18369,35 +18371,35 @@ local function syncUI()
     if ms and ms.refreshUI then pcall(ms.refreshUI) end
 end
 
-local function raceUI()
+function Fn.raceUI()
     local pg = lp:FindFirstChild("PlayerGui")
     local sell = pg and pg:FindFirstChild("Sell")
     return sell and sell:FindFirstChild("RaceUI")
 end
 
-local function trim(s)
+function Fn.trim(s)
     return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
-local function readText(obj)
+function Fn.readText(obj)
     if not obj then return nil end
     local ok, v = pcall(function() return obj.ContentText end)
-    if ok and type(v) == "string" and trim(v) ~= "" then return trim(v) end
+    if ok and type(v) == "string" and Fn.trim(v) ~= "" then return Fn.trim(v) end
     ok, v = pcall(function() return obj.Text end)
-    if ok and type(v) == "string" and trim(v) ~= "" then return trim(v) end
+    if ok and type(v) == "string" and Fn.trim(v) ~= "" then return Fn.trim(v) end
     ok, v = pcall(function() return obj.Value end)
-    if ok and type(v) == "string" and trim(v) ~= "" then return trim(v) end
+    if ok and type(v) == "string" and Fn.trim(v) ~= "" then return Fn.trim(v) end
     local okD, desc = pcall(function() return obj:GetDescendants() end)
     if okD and type(desc) == "table" then
         for _, d in ipairs(desc) do
             if d:IsA("TextLabel") or d:IsA("TextButton") then
                 local ok2, t = pcall(function() return d.ContentText end)
-                if not (ok2 and type(t) == "string" and trim(t) ~= "") then
+                if not (ok2 and type(t) == "string" and Fn.trim(t) ~= "") then
                     ok2, t = pcall(function() return d.Text end)
                 end
-                if ok2 and type(t) == "string" and trim(t) ~= "" then return trim(t) end
-            elseif d:IsA("StringValue") and trim(d.Value) ~= "" then
-                return trim(d.Value)
+                if ok2 and type(t) == "string" and Fn.trim(t) ~= "" then return Fn.trim(t) end
+            elseif d:IsA("StringValue") and Fn.trim(d.Value) ~= "" then
+                return Fn.trim(d.Value)
             end
         end
     end
@@ -18405,42 +18407,42 @@ local function readText(obj)
 end
 
 -- ตัด tag RichText ของเกมออก เช่น '<font color="rgb(123,189,246)">Undead</font>' -> "Undead"
-local function stripRich(s)
-    return trim((tostring(s or ""):gsub("<[^>]+>", "")))
+function Fn.stripRich(s)
+    return Fn.trim((tostring(s or ""):gsub("<[^>]+>", "")))
 end
 
 -- อ่านเผ่าปัจจุบันจาก Sell.RaceUI.CurrentRace (ContentText/Text/Value/attribute)
-local function currentRace()
-    local ui = raceUI()
+function Fn.currentRace()
+    local ui = Fn.raceUI()
     if not ui then return nil end
     local cur = ui:FindFirstChild("CurrentRace") or ui:FindFirstChild("CurrentRace", true)
     if not cur then return nil end
-    local txt = readText(cur)
+    local txt = Fn.readText(cur)
     if txt then
-        txt = stripRich(txt)
+        txt = Fn.stripRich(txt)
         -- ตัด prefix เช่น "Race: Human" / "เผ่า: Human"
         local after = txt:match("[:：]%s*(.+)$")
-        if after and trim(after) ~= "" then txt = trim(after) end
+        if after and Fn.trim(after) ~= "" then txt = Fn.trim(after) end
         if txt ~= "" then return txt end
     end
     local okA, attr = pcall(function() return cur:GetAttribute("Race") or cur:GetAttribute("Value") or cur:GetAttribute("CurrentRace") end)
-    if okA and type(attr) == "string" and trim(attr) ~= "" then return trim(attr) end
+    if okA and type(attr) == "string" and Fn.trim(attr) ~= "" then return Fn.trim(attr) end
     return nil
 end
 
 -- อ่านรายชื่อเผ่าจาก Sell.RaceUI.RaceMain.RaceList
 -- เรียงตาม % โอกาสที่เกมเขียนบนป้าย (เช่น "Human (34.3%)" -> "Krampus (0.1%)")
 -- = เผ่าธรรมดา -> แรร์ โดยไม่ต้องมีข้อมูล rarity ตรง ๆ
-local function getRaceList()
+function Fn.getRaceList()
     local names, seen, chance = {}, {}, {}
     local function add(n, pct)
-        n = trim(n)
+        n = Fn.trim(n)
         if n == "" or #n > 40 then return end
         if n:lower():find("template", 1, true) or n:lower() == "racelist" then return end
         if not seen[n] then seen[n] = true; names[#names + 1] = n end
         if pct and not chance[n] then chance[n] = pct end
     end
-    local ui = raceUI()
+    local ui = Fn.raceUI()
     if not ui then return names end
     local main = ui:FindFirstChild("RaceMain") or ui:FindFirstChild("RaceMain", true)
     local list = main and (main:FindFirstChild("RaceList") or main:FindFirstChild("RaceList", true))
@@ -18449,7 +18451,7 @@ local function getRaceList()
     if okD and type(desc) == "table" then
         for _, d in ipairs(desc) do
             if d:IsA("TextLabel") or d:IsA("TextButton") then
-                local t = readText(d)
+                local t = Fn.readText(d)
                 if t then
                     -- ตัดวงเล็บรายละเอียด เช่น "Krampus (0.1%)" -> "Krampus" + เก็บ 0.1 ไว้เรียงลำดับ
                     local base = t:match("^([^%(]+)") or t
@@ -18476,23 +18478,23 @@ local function getRaceList()
     return names
 end
 
-local function normRace(s)
-    return trim(s):lower()
+function Fn.normRace(s)
+    return Fn.trim(s):lower()
 end
 
-local function isTargetRace(race)
+function Fn.isTargetRace(race)
     if not race then return false end
-    local nr = normRace(race)
+    local nr = Fn.normRace(race)
     for _, t in ipairs(CFG.targets) do
-        if normRace(t) == nr then return true end
+        if Fn.normRace(t) == nr then return true end
     end
     return false
 end
 
-local function parseReturned(ret)
+function Fn.parseReturned(ret)
     local function clean(s)
         if type(s) ~= "string" then return nil end
-        s = stripRich(s)
+        s = Fn.stripRich(s)
         if s == "" then return nil end
         return s
     end
@@ -18511,21 +18513,21 @@ local function parseReturned(ret)
     return nil
 end
 
-local function pickArg1()
+function Fn.pickArg1()
     -- เกมเรียก Reroll(arg1, currentRace) — trace จริง: เผ่าปัจจุบัน Vampire + ไม่เลือกในลิสต์ -> {"Krampus","Vampire"} -> {"Undead"}
     -- เผ่าปัจจุบัน Undead + ไม่เลือกในลิสต์ -> {"Krampus","Undead"} -> {"Elf"}
     -- arg1 = เผ่าที่เลือก/เป้าหมาย (default ของเกมคือ "Krampus" = ตัวแรกในลิสต์) ใช้ตัวแรกใน CFG.targets ก่อน
     for _, t in ipairs(CFG.targets) do
-        local v = trim(t)
+        local v = Fn.trim(t)
         if v ~= "" then return v end
     end
-    local v = trim(CFG.rerollArg)
+    local v = Fn.trim(CFG.rerollArg)
     if v ~= "" then return v end
     return "Krampus"
 end
 
 -- เรียก Reroll 1 ครั้ง: args = { arg1, currentRace } (arg2 ต้องเป็นเผ่าปัจจุบัน ไม่งั้นเซิร์ฟเวอร์คืน nil)
-local function rerollOnce()
+function Fn.rerollOnce()
     if busy then return false, lastRace, "busy" end
     busy = true
     local okFind, remote = pcall(Addons.findKnitRemote, "RaceService", "Reroll")
@@ -18534,8 +18536,8 @@ local function rerollOnce()
         log("RaceService.RF.Reroll not found")
         return false, nil, "no remote"
     end
-    local cur = currentRace() or lastRace or ""
-    local arg1 = pickArg1()
+    local cur = Fn.currentRace() or lastRace or ""
+    local arg1 = Fn.pickArg1()
     local args = { arg1, cur }
     local okCall, ret = invokeWithTimeout(remote, 8, table.unpack(args))
     if not okCall then
@@ -18543,10 +18545,10 @@ local function rerollOnce()
         log("reroll error: " .. tostring(ret))
         return false, nil, tostring(ret)
     end
-    local returned = parseReturned(ret)
+    local returned = Fn.parseReturned(ret)
     task.wait(math.clamp(tonumber(CFG.delaySec) or 0.8, 0.1, 10) * (0.8 + math.random() * 0.4))
     -- ค่าที่ remote คืนมา (เช่น {"Undead"}) เชื่อถือได้กว่า UI จึงอ่านตัวนี้ก่อน
-    local after = returned or currentRace() or lastRace
+    local after = returned or Fn.currentRace() or lastRace
     lastRace = after
     busy = false
     log(("reroll args={%s,%s} ret=%s returned=%s current=%s"):format(tostring(arg1), tostring(cur), tostring(ret), tostring(returned), tostring(after)))
@@ -18560,7 +18562,7 @@ task.spawn(function()
             busy = false
             task.wait(0.25)
         else
-            local ok, race, extra = rerollOnce()
+            local ok, race, extra = Fn.rerollOnce()
             if not alive or not CFG.enabled then
                 -- ถูกปิดระหว่างรอ
             elseif not ok then
@@ -18568,7 +18570,7 @@ task.spawn(function()
                 task.wait(1)
             else
                 local shown = race or extra
-                if isTargetRace(shown) then
+                if Fn.isTargetRace(shown) then
                     log("target race obtained: " .. tostring(shown))
                     setStatus(msg("raceStatusGot", tostring(shown)))
                     CFG.enabled = false
@@ -18603,7 +18605,7 @@ Addons.race = {
         local out, seen = {}, {}
         if type(list) == "table" then
             for _, v in ipairs(list) do
-                if type(v) == "string" and trim(v) ~= "" and not seen[v] then
+                if type(v) == "string" and Fn.trim(v) ~= "" and not seen[v] then
                     seen[v] = true
                     out[#out + 1] = v
                 end
@@ -18614,18 +18616,18 @@ Addons.race = {
         syncUI()
     end,
     setArg = function(v)
-        if type(v) == "string" and trim(v) ~= "" then CFG.rerollArg = trim(v) end
+        if type(v) == "string" and Fn.trim(v) ~= "" then CFG.rerollArg = Fn.trim(v) end
     end,
     getArg = function() return CFG.rerollArg end,
     setDelay = function(v)
         CFG.delaySec = math.clamp(tonumber(v) or CFG.delaySec, 0.1, 10)
     end,
     getDelay = function() return CFG.delaySec end,
-    getCurrentRace = function() return currentRace() or lastRace end,
-    getRaceList = function() return getRaceList() end,
-    refresh = function() return getRaceList() end,
+    getCurrentRace = function() return Fn.currentRace() or lastRace end,
+    getRaceList = function() return Fn.getRaceList() end,
+    refresh = function() return Fn.getRaceList() end,
     rerollOnce = function()
-        local ok, race, extra = rerollOnce()
+        local ok, race, extra = Fn.rerollOnce()
         return ok, race or extra
     end,
     getStatus = function()
