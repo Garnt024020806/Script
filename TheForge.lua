@@ -1,5 +1,5 @@
 --[[
-  The Forge | Mine Rock + Sell Ore + Auto Parry/Boss/Comet/Potion/Forge   (v0.7.28)
+  The Forge | Mine Rock + Sell Ore + Auto Parry/Boss/Comet/Potion/Forge   (v0.7.29)
   ขุดหิน + ขายแร่ / mine rocks + sell ore
 
   >>> แก้อะไรไปในเวอร์ชันนี้ (v0.7.24 -> v0.7.25) - 2026-12-23 <<<
@@ -4416,7 +4416,10 @@ function Fn.trySellOres(force)
         print("[ForgeMS][SellReply]", label, "ok=" .. tostring(okCall), okJson and text or tostring(res))
         local failed = resultFail(okCall, res)
         -- remote ตอบ nil/true แต่ Stash ยืนยันว่าไม่ลดลง = ขายไม่สำเร็จจริง ให้ fallback ตัวถัดไปลอง (เดิมทิ้งค่า verify ไป)
-        if not failed and verify == false then
+        -- ถ้าเกมตอบว่า Resolved (server ทำเสร็จแล้ว) ให้เชื่อคำตอบนั้น
+        -- เพราะจำนวนแร่ใน Stash อัปเดตช้า ถ้าเชื่อ Stash จะคิดว่าขายไม่ติดแล้วยิงซ้ำ
+        local resolved = type(res) == "table" and res._status == "Resolved"
+        if not failed and verify == false and not resolved then
             failed = true
         end
         if failed then
